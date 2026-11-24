@@ -526,10 +526,24 @@ def enable_autostart() -> bool:
         return False
 
 
+def _windows_task_exists() -> bool | None:
+    """True/False if the logon task is (not) registered; None if unknown."""
+    try:
+        result = subprocess.run(
+            [str(_SCHTASKS), "/query", "/tn", TASK_NAME],
+            capture_output=True, text=True, timeout=10,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+    except Exception:
+        return None
+    return result.returncode == 0
+
+
 def disable_autostart() -> bool:
     """Remove the logon scheduled task, if present. Safe to call even if
-    it doesn't exist (schtasks /delete on a missing task just fails
-    quietly, which is fine here)."""
+    it doesn't exist. Returns True only once the task is verifiably gone,
+    so a refused delete (e.g. a task registered from an elevated token)
+    is reported instead of silently leaving startup enabled."""
     if sys.platform.startswith("linux") or sys.platform == "darwin":
         path = (
             _linux_autostart_path()
@@ -549,9 +563,9 @@ def disable_autostart() -> bool:
             capture_output=True, text=True, timeout=15,
             creationflags=_CREATE_NO_WINDOW,
         )
-        return True
     except Exception:
         return False
+    return _windows_task_exists() is False
 
 
 def sync(enabled: bool) -> None:
