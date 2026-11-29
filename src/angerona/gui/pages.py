@@ -10798,6 +10798,9 @@ class SettingsDialog(QDialog):
 
         from angerona.core.autostart import is_enabled as _autostart_is_enabled
         currently_enabled = _autostart_is_enabled()
+        # The checkbox mirrors the OS entry, which can drift from the saved
+        # config; Save compares against this so unchecking always applies.
+        self._autostart_os_state = currently_enabled
 
         self._autostart_chk = QCheckBox(startup_checkbox)
         self._autostart_chk.setChecked(
@@ -13194,8 +13197,11 @@ class SettingsDialog(QDialog):
             )
         }
         previous_autostart = bool(config_before["autostart_enabled"])
+        os_autostart = getattr(self, "_autostart_os_state", None)
         autostart_requested = (
             candidate.autostart_enabled != previous_autostart
+            or (os_autostart is not None
+                and candidate.autostart_enabled != bool(os_autostart))
         )
         # A Windows Task Scheduler query can wait up to ten seconds. The OS
         # state is needed for an actual autostart change and its rollback, but
@@ -13242,6 +13248,7 @@ class SettingsDialog(QDialog):
                 if result is not True:
                     raise RuntimeError("the operating system refused the autostart change")
                 autostart_changed = True
+                self._autostart_os_state = candidate.autostart_enabled
 
             # Commit the detached object only after both durable settings and
             # autostart have succeeded.
@@ -13303,6 +13310,7 @@ class SettingsDialog(QDialog):
                     )
                     if restored is not True:
                         raise RuntimeError("operating system refused restoration")
+                    self._autostart_os_state = current_autostart
                 except Exception as rollback_exc:
                     rollback_errors.append(f"autostart: {rollback_exc}")
             self._cfg.__dict__.clear()
