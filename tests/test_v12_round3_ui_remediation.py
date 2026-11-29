@@ -358,6 +358,10 @@ def test_per_row_cve_analysis_is_owned_nonblocking_and_close_safe(
     from angerona.core import cve_fix_advisor
 
     monkeypatch.setattr(cve_fix_advisor, "analyze", blocking_analysis)
+    # The admission lives on the shared QApplication. An earlier test in the
+    # session may have closed it (aboutToQuit) or left reservations behind, so
+    # this test starts from its own fresh admission.
+    monkeypatch.setattr(QApplication.instance(), "_angerona_cve_detail_admission", None, raising=False)
     dashboard = ThreatIntelDashboard()
     dashboard._timer.stop()
     review = _AnalysisReviewDialog(dashboard)

@@ -192,7 +192,9 @@ def test_dashboard_keeps_durable_stop_and_bounded_cleanup_before_final_self_exit
     owner.tray = SimpleNamespace(hide=lambda: calls.append("hide-tray"))
     for name in ("_shutdown_view_owners", "_hold_shutdown_views", "_retained_shutdown_workers",
                  "_retained_shutdown_custody", "_operator_stop_cleanup",
-                 "_operator_stop_progress", "_operator_stop_finish"):
+                 "_operator_stop_progress", "_operator_stop_finish", "_poll_stop_preparation",
+                 "_complete_prepared_stop", "_operator_stop_exit_after_retirement",
+                 "_poll_stop_finalization"):
         setattr(owner, name, MethodType(getattr(main_window.MainWindow, name), owner))
     assert not action_worker.active_finite_actions()
     assert not breach_display.active_report_exports()

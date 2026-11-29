@@ -315,6 +315,8 @@ def test_core_heartbeat_ring_and_status_start_continue_despite_optional_start_fa
     monkeypatch.setattr(native, "UnsignedWatchdogMonitor", FailedMonitor)
     manager = ResilienceManager.__new__(ResilienceManager)
     manager._stop = threading.Event()
+    manager._shutdown_lock = threading.RLock()
+    manager._shutdown_requested = False
     manager._core_beat = SimpleNamespace(beat=lambda: events.append("core-beat"))
     manager._unsigned_watchdog_enabled = True
     manager._unsigned_watchdog = None

@@ -84,7 +84,9 @@ def test_late_stop_after_ensure_inspection_is_not_cleared_by_guarded_fallback(he
     # assistant consumes its inherited inhibition-only marker.
     monkeypatch.setenv("ANGERONA_SUPERVISED_RECOVERY", captured["env"]["ANGERONA_SUPERVISED_RECOVERY"])
     monkeypatch.setenv("ANGERONA_STARTUP_SUPERVISED", "1")
-    monkeypatch.setattr(startup, "platform_plan", lambda: SimpleNamespace(storage=tmp_path))
+    from angerona.resilience import source_stop
+    monkeypatch.setattr(startup, "platform_plan", lambda: SimpleNamespace(storage=tmp_path, frozen=False))
+    monkeypatch.setattr(source_stop, "source_runtime_admitted", lambda: False)
     monkeypatch.setattr(shutdown_token, "standdown_active_for_storage", lambda _: True)
     monkeypatch.setattr(shutdown_token, "clear_standdown_for_storage", lambda _: pytest.fail("Ensure fallback cleared a new STOP"))
     monkeypatch.setattr(startup, "run_startup", lambda *_args, **_kwargs: pytest.fail("Late STOP launched startup work"))

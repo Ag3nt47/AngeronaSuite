@@ -354,7 +354,13 @@ def test_reviewed_upgrade_preserves_the_known_legacy_version_for_rollback(tmp_pa
     tools._atomic_bytes_write(legacy / "operator-note.txt", b"preserve legacy review", root=root)
     result = instance.prepare(tools.ToolOperation(), allow_download=False)
     preserved = list((root / "preserved").glob("*/operator-note.txt"))
-    assert result["state"] == "ready"
+    # An elevated runner (GitHub's Windows image) holds execution by design; the
+    # reviewed upgrade itself must still be verified and the legacy copy kept.
+    if result["admin_state"]["elevated"]:
+        assert result["state"] == "held" and result["verified"] is True
+        assert "elevated execution is held" in result["execution_hold_reason"]
+    else:
+        assert result["state"] == "ready"
     assert len(preserved) == 1 and preserved[0].read_bytes() == b"preserve legacy review"
     assert not legacy.exists()
 
