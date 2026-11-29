@@ -1,6 +1,6 @@
 # GitHub update checks and preserving custom code
 
-Current development version: **v1.16.0**. Source updates have separate checks,
+Current development version: **v1.16.1**. Source updates have separate checks,
 candidate preparation, review and activation decisions. Downloading or preparing
 a candidate does not authorize applying it or stopping the running suite.
 
@@ -120,6 +120,24 @@ preparing a stage never supplies this later consent. Turning off daily checks
 does not prevent an explicitly requested review or fresh confirmation of an
 already queued proposal. Without exact source-update consent, normal STOP does
 not trigger an update restart.
+
+### POSIX and macOS update boundary
+
+On macOS and Linux, source checkouts can check for updates, prepare an isolated
+candidate and validate conflicts. Those steps do not provide activation
+authority. The external source-activation broker and its activation helper are
+Windows-only, so a POSIX candidate remains staged for review and is not applied
+or restarted automatically.
+
+Protected portable-release installation is also Windows-only. On macOS and
+Linux, `Install-Angerona-Release.sh` exits **HELD** before copying, deleting or
+launching a release, and the verified-release helper refuses Windows protected
+path admission on non-Windows hosts. For reviewed source setup, use
+`install-angerona.sh` from the official source checkout. It does not activate a
+staged candidate or replace that checkout; those actions remain outside this
+workflow until a separately governed platform installer or activation path is
+implemented. Neither the macOS support pack nor a prepared source candidate
+grants binary-install or activation authority.
 
 ### Preserve local work and settings
 
