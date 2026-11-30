@@ -39,6 +39,7 @@ from angerona.core.assurance_receipts import (
     assurance_target_digest,
 )
 from angerona.core.module_base import BaseModule, Severity
+from angerona.telemetry.sensors import cached_process_snapshot
 try:
     import ctypes.wintypes as _wt
 except Exception:                       # non-Windows
@@ -193,6 +194,7 @@ class ApiPatchDetectorModule(BaseModule):
         self._addr_cache = None            # {(dll, fn): local export address}
         self._proc_cursor = 0              # rotates cross-process coverage
         self._assurance_issuer: DetectorReceiptIssuer | None = None
+        self._process_inventory_coverage: dict[str, object] | None = None
 
     def bind_assurance_receipt_issuer(self, issuer: DetectorReceiptIssuer) -> None:
         self._assurance_issuer = issuer
@@ -412,11 +414,38 @@ class ApiPatchDetectorModule(BaseModule):
         a victim process (not just ours). Rotates coverage across cycles; best-effort
         per process (access-denied is skipped, never fatal)."""
         findings: list[dict] = []
-        if os.name != "nt" or _wt is None:
+        if os.name != "nt":
             return findings
-        try:
-            import psutil
-        except Exception:
+        self._process_inventory_coverage = {
+            "complete": False,
+            "error": "shared process inventory not read",
+        }
+        if self.stopping:
+            self._process_inventory_coverage["error"] = "scan stopped"
+            return findings
+        if _wt is None:
+            self._process_inventory_coverage["error"] = (
+                "Windows process API unavailable"
+            )
+            return findings
+        snapshot = cached_process_snapshot(max_age=5.0)
+        pids = sorted({
+            row["pid"] for row in snapshot.processes
+            if type(row.get("pid")) is int and row["pid"] >= 0
+        })
+        self._process_inventory_coverage = {
+            "complete": bool(
+                snapshot.complete and snapshot.enumeration_complete
+            ),
+            "enumeration_complete": snapshot.enumeration_complete,
+            "enumerated": snapshot.enumerated,
+            "skipped": snapshot.skipped,
+            "unreadable": snapshot.unreadable,
+            "identity_incomplete": snapshot.identity_incomplete,
+            "candidates": len(pids),
+            "error": str(snapshot.error)[:240],
+        }
+        if not pids:
             return findings
         addrs = self._watched_addrs()
         if not addrs:
@@ -433,16 +462,12 @@ class ApiPatchDetectorModule(BaseModule):
             return findings
         PROCESS_VM_READ, PROCESS_QUERY_INFORMATION = 0x0010, 0x0400
         self_pid = os.getpid()
-        try:
-            pids = sorted(p.pid for p in psutil.process_iter())
-        except Exception:
-            return findings
-        if not pids:
-            return findings
         start = self._proc_cursor % len(pids)
         window = pids[start:start + max_procs]
         self._proc_cursor = start + max_procs
         for pid in window:
+            if self.stopping:
+                break
             if pid == self_pid or pid <= 4:
                 continue
             h = k32.OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
@@ -451,6 +476,8 @@ class ApiPatchDetectorModule(BaseModule):
             try:
                 birth = self._process_birth(k32, h)
                 for (dll, fn), addr in addrs.items():
+                    if self.stopping:
+                        break
                     disk = self._disk_prologues(dll).get(fn)
                     if not disk:
                         continue
@@ -517,7 +544,7 @@ class ApiPatchDetectorModule(BaseModule):
         if findings:
             self.set_health(20, f"{len(findings)} hooked export(s)")
         elif compared == expected and expected > 0:
-            self.set_health(100, f"all {expected} required exports compared clean")
+            self.set_health(100, f"all {expected} required local exports compared clean")
         elif disk_ready < expected:
             self.set_health(
                 30,
@@ -529,6 +556,12 @@ class ApiPatchDetectorModule(BaseModule):
                 45,
                 f"APID live-memory coverage incomplete: {compared}/{expected} "
                 f"exports compared, {missing_memory} unreadable",
+            )
+        inventory = self._process_inventory_coverage
+        if inventory is not None and not inventory.get("complete", False):
+            self.set_health(
+                min(self.health, 55),
+                self.health_note + "; shared process inventory incomplete",
             )
 
     # ── lifecycle ────────────────────────────────────────────────────────────
@@ -553,12 +586,17 @@ class ApiPatchDetectorModule(BaseModule):
             self.sleep(self._INTERVAL * (0.7 + 0.6 * random.random()))
 
     def coverage_snapshot(self) -> dict[str, object]:
-        """Return bounded per-export failure evidence for clickable diagnostics."""
-        return {
+        """Return detached local-export and shared-inventory coverage."""
+        coverage = {
             key: (list(value) if isinstance(value, list) else dict(value)
                   if isinstance(value, dict) else value)
             for key, value in self._coverage.items()
         }
+        if self._process_inventory_coverage is not None:
+            coverage["process_inventory"] = dict(
+                self._process_inventory_coverage
+            )
+        return coverage
 
     def self_test(self) -> tuple[bool, str]:
         """Verify the hook classifier and separately inspect local PE exports."""

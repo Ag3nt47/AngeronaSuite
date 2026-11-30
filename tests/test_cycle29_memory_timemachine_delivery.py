@@ -1,15 +1,23 @@
 from __future__ import annotations
 
 import queue
+import time
 from collections import namedtuple
 
 from angerona.modules import memory_timemachine as mtm
+from angerona.telemetry.sensors import ProcessSnapshot
 
 
 class _Proc:
-    def __init__(self, pid: int = 731, marker: str = "novel-marker") -> None:
+    def __init__(
+        self, pid: int = 731, marker: str = "novel-marker", birth: float = 1731.0,
+    ) -> None:
         self.info = {"pid": pid}
         self.marker = marker
+        self._birth = birth
+
+    def create_time(self) -> float:
+        return self._birth
 
     def as_dict(self, attrs):
         return {
@@ -24,6 +32,8 @@ class _Proc:
 
 
 def _install_psutil(monkeypatch, processes) -> None:
+    by_pid = {proc.info["pid"]: proc for proc in processes}
+
     class FakePsutil:
         @staticmethod
         def net_connections(kind):
@@ -31,11 +41,19 @@ def _install_psutil(monkeypatch, processes) -> None:
             return []
 
         @staticmethod
-        def process_iter(attrs):
-            assert attrs == ["pid"]
-            return iter(processes)
+        def Process(pid):
+            return by_pid[pid]
 
     monkeypatch.setattr(mtm, "psutil", FakePsutil())
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: ProcessSnapshot(
+            tuple({"pid": pid, "create_time": proc.create_time()}
+                  for pid, proc in by_pid.items()),
+            time.time(), True, len(by_pid), 0,
+        ),
+    )
 
 
 def test_queue_backpressure_does_not_commit_undelivered_delta(monkeypatch) -> None:

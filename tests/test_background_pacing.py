@@ -227,6 +227,7 @@ def test_stop_interrupts_long_paced_wait_in_its_original_generation(monkeypatch)
 
 def test_paced_inventory_still_admits_every_new_observation(monkeypatch):
     from angerona.modules import memory_timemachine as mtm
+    from angerona.telemetry.sensors import ProcessSnapshot
 
     controller, _ = pressured_controller()
     monkeypatch.setattr(pacing, "_CONTROLLER", controller)
@@ -235,10 +236,19 @@ def test_paced_inventory_still_admits_every_new_observation(monkeypatch):
     module._stop = CapturedStop()
     monkeypatch.setattr(mtm, "psutil", SimpleNamespace(
         net_connections=lambda **_: [],
-        process_iter=lambda _attrs: iter(
-            SimpleNamespace(info={"pid": pid}) for pid in range(1, 65)
+        Process=lambda pid: SimpleNamespace(
+            info={"pid": pid}, create_time=lambda: float(1000 + pid),
         ),
     ))
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: ProcessSnapshot(
+            tuple({"pid": pid, "create_time": float(1000 + pid)}
+                  for pid in range(1, 65)),
+            1.0, True, 64, 0,
+        ),
+    )
     monkeypatch.setattr(module, "_process_strings", lambda *_: ["inert evidence"])
     monkeypatch.setattr(module, "set_health", lambda *_: None)
     module._sweep()
