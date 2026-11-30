@@ -4,6 +4,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from pathlib import Path
 import sys
+from time import monotonic
 
 import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QTimer, Qt, Signal
@@ -377,12 +378,25 @@ def test_label_and_style_changes_rebudget_without_operator_resize_and_stop_fence
         QApplication.processEvents()
     try:
         shell._resize_timer.stop()
+        applications_before = shell.applications
         chill = shell._header_primary_buttons[-1]
         chill.set_full_label("CHILL: ALERT")
         chill.setStyleSheet("font-weight:800; padding:7px 16px;")
         assert shell._resize_timer.isActive()
-        QTest.qWait(160)
-        assert chill.text() == "CHILL: ALERT"
+        # Style/resize events can restart the 120 ms debounce during processing.
+        # Wait for the queued layout and its label budget, without applying it here.
+        deadline = monotonic() + 2.0
+        while (shell.applications <= applications_before or chill.text() != "CHILL: ALERT"):
+            if monotonic() >= deadline:
+                break
+            QTest.qWait(10)
+        diagnostics = {
+            "applications_before": applications_before, "applications": shell.applications,
+            "timer_active": shell._resize_timer.isActive(), "label": chill.text(),
+            "width": chill.width(), "full_label_width": chill.full_label_width(),
+        }
+        assert shell.applications > applications_before, diagnostics
+        assert chill.text() == "CHILL: ALERT", diagnostics
         assert shell._header_stop_button.text() == "STOP"
         _assert_header_geometry(shell)
         shell._resize_timer.stop()
