@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import socket
+import time
 from collections import namedtuple
 from types import SimpleNamespace
 
 import pytest
 
 from angerona.modules import memory_timemachine as mtm
+from angerona.telemetry.sensors import ProcessSnapshot
 
 
 Conn = namedtuple("Conn", "pid laddr raddr")
@@ -16,9 +18,14 @@ Conn = namedtuple("Conn", "pid laddr raddr")
 class _Proc:
     info = {"pid": 731}
 
-    def __init__(self, connections):
+    def __init__(self, connections, *, pid=731, birth=None):
+        self.info = {"pid": pid}
         self._connections = connections
+        self._birth = float(1000 + pid) if birth is None else birth
         self.connection_calls = 0
+
+    def create_time(self):
+        return self._birth
 
     def as_dict(self, attrs):
         return {"cmdline": ["worker"], "exe": "worker.exe",
@@ -46,8 +53,16 @@ def _fixture(monkeypatch, bulk_rows, *, bulk_error=False, platform="nt"):
 
     monkeypatch.setattr(mtm, "psutil", SimpleNamespace(
         net_connections=net_connections,
-        process_iter=lambda _attrs: iter([proc]),
+        Process=lambda pid: proc if pid == proc.info["pid"] else None,
     ))
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: ProcessSnapshot(
+            ({"pid": proc.info["pid"], "create_time": proc.create_time()},),
+            time.time(), True, 1, 0,
+        ),
+    )
     module = mtm.MemoryTimeMachineModule()
     return module, proc, calls, remote, local_only
 
@@ -113,8 +128,7 @@ def test_unattributed_listener_keeps_one_query_on_a_large_process_table(monkeypa
     rows = [Conn(None, ("0.0.0.0", 7302), ())]
     for pid in range(1, 513):
         remote = Conn(pid, ("127.0.0.1", pid + 10_000), ("1.1.1.1", 443))
-        proc = _Proc([remote])
-        proc.info = {"pid": pid}
+        proc = _Proc([remote], pid=pid)
         processes.append(proc)
         rows.append(remote)
     calls = []
@@ -123,10 +137,20 @@ def test_unattributed_listener_keeps_one_query_on_a_large_process_table(monkeypa
         calls.append(kind)
         return rows
 
+    by_pid = {proc.info["pid"]: proc for proc in processes}
     monkeypatch.setattr(mtm, "psutil", SimpleNamespace(
         net_connections=net_connections,
-        process_iter=lambda _attrs: iter(processes),
+        Process=by_pid.__getitem__,
     ))
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: ProcessSnapshot(
+            tuple({"pid": pid, "create_time": proc.create_time()}
+                  for pid, proc in by_pid.items()),
+            time.time(), True, len(by_pid), 0,
+        ),
+    )
     module = mtm.MemoryTimeMachineModule()
 
     module._sweep()
