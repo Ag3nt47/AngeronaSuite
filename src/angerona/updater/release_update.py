@@ -40,6 +40,9 @@ _DOWNLOAD_POLICY = host_policy(
     {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"},
 )
 _CACHE_SCHEMA = "angerona.approved-release-check/v1"
+_STAGE_RENAME_WINDOWS_ERRORS = frozenset({5, 32})
+_STAGE_RENAME_RETRY_BASE_SECONDS = 0.02
+_STAGE_RENAME_RETRY_MAX_SECONDS = 0.2
 
 
 class ReleaseUpdateError(RuntimeError):
@@ -636,6 +639,25 @@ def _verify_download(candidate: ReleaseCandidate, directory: Path) -> str:
     return digests[candidate.archive.name]
 
 
+def _publish_download_stage(pending: Path, completed: Path, deadline: float) -> None:
+    """Rename a verified stage, tolerating only bounded Windows share locks."""
+    delay = _STAGE_RENAME_RETRY_BASE_SECONDS
+    while True:
+        try:
+            pending.rename(completed)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in _STAGE_RENAME_WINDOWS_ERRORS:
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(delay, remaining))
+            if time.monotonic() >= deadline:
+                raise
+            delay = min(_STAGE_RENAME_RETRY_MAX_SECONDS, delay * 2)
+
+
 def download_release(
     candidate: ReleaseCandidate,
     approval: ReleaseApproval | None,
@@ -686,14 +708,17 @@ def download_release(
                 "install_trust": "unverified; protected installer required",
             },
         )
-        pending.rename(completed)
+        _publish_download_stage(pending, completed, deadline)
         return DownloadedRelease(candidate, completed, digest)
     except DownloadRetirementError:
         raise
-    except Exception:
+    except Exception as first_error:
         # Only this newly-created directory is removed, after transport retires.
-        if pending.exists():
-            shutil.rmtree(pending)
+        try:
+            if pending.exists():
+                shutil.rmtree(pending)
+        except Exception as cleanup_error:
+            raise first_error from cleanup_error
         raise
 
 

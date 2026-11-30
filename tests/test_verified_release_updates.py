@@ -175,6 +175,168 @@ def test_download_expired_shared_deadline_does_not_start_second_asset(tmp_path, 
     assert not list(tmp_path.iterdir())
 
 
+def test_stage_rename_retries_windows_share_lock_within_download_deadline(tmp_path, monkeypatch):
+    clock = SimpleNamespace(now=100.0, sleeps=[])
+
+    def sleep(delay):
+        clock.sleeps.append(delay)
+        clock.now += delay
+
+    monkeypatch.setattr(
+        updates,
+        "time",
+        SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep),
+    )
+    original_rename = Path.rename
+    attempts = []
+
+    def transient_lock(path, target):
+        attempts.append((path, target))
+        if len(attempts) == 1:
+            error = PermissionError("inert Windows scanner lock")
+            error.winerror = 5
+            raise error
+        return original_rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", transient_lock)
+    selected = candidate()
+    downloaded = updates.download_release(
+        selected,
+        updates.approve_release(selected, action="download", accepted=True),
+        tmp_path,
+        version=FIXTURE_INSTALLED_VERSION,
+        fetch=lambda _: metadata(),
+        transport=transport,
+        seconds=1,
+    )
+
+    assert downloaded.archive.read_bytes() == ARCHIVE
+    assert len(attempts) == 2
+    assert clock.sleeps == [updates._STAGE_RENAME_RETRY_BASE_SECONDS]
+
+
+def test_stage_rename_deadline_keeps_first_error_when_cleanup_also_fails(tmp_path, monkeypatch):
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(
+        updates,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: clock.now,
+            sleep=lambda delay: setattr(clock, "now", clock.now + delay),
+        ),
+    )
+    first_error = PermissionError("inert stage rename lock")
+    first_error.winerror = 32
+    cleanup_error = PermissionError("inert cleanup lock")
+    pending = []
+
+    def locked_rename(path, _target):
+        pending.append(path)
+        raise first_error
+
+    def locked_cleanup(_path):
+        raise cleanup_error
+
+    monkeypatch.setattr(Path, "rename", locked_rename)
+    monkeypatch.setattr(updates.shutil, "rmtree", locked_cleanup)
+    selected = candidate()
+    with pytest.raises(PermissionError, match="stage rename lock") as caught:
+        updates.download_release(
+            selected,
+            updates.approve_release(selected, action="download", accepted=True),
+            tmp_path,
+            version=FIXTURE_INSTALLED_VERSION,
+            fetch=lambda _: metadata(),
+            transport=transport,
+            seconds=0.01,
+        )
+
+    assert caught.value is first_error
+    assert caught.value.__cause__ is cleanup_error
+    assert len(pending) == 1 and pending[0].exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows share semantics")
+def test_stage_rename_waits_for_real_file_handle_inside_pending(tmp_path, monkeypatch):
+    import ctypes
+    import threading
+    import time
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel.CreateFileW
+    create_file.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    create_file.restype = wintypes.HANDLE
+    close_handle = kernel.CloseHandle
+    close_handle.argtypes = (wintypes.HANDLE,)
+    close_handle.restype = wintypes.BOOL
+
+    rename_started = threading.Event()
+    handle_closed = threading.Event()
+    original_rename = Path.rename
+    holder = {"handle": None, "thread": None}
+    attempts = []
+    release_errors = []
+
+    def observed_rename(path, target):
+        attempts.append((path, target))
+        rename_started.set()
+        return original_rename(path, target)
+
+    def held_transport(url, target, expected, maximum, seconds):
+        transport(url, target, expected, maximum, seconds)
+        if target.name != NAME:
+            return
+        handle = create_file(str(target), 0x80000000, 3, None, 3, 0x80, None)
+        assert handle not in (None, wintypes.HANDLE(-1).value)
+        holder["handle"] = handle
+
+        def release_after_first_rename():
+            try:
+                if not rename_started.wait(5):
+                    release_errors.append("stage rename did not start")
+                else:
+                    time.sleep(0.05)
+                if not close_handle(handle):
+                    release_errors.append(f"CloseHandle failed: {ctypes.get_last_error()}")
+            finally:
+                handle_closed.set()
+
+        thread = threading.Thread(target=release_after_first_rename, daemon=True)
+        holder["thread"] = thread
+        thread.start()
+
+    monkeypatch.setattr(Path, "rename", observed_rename)
+    selected = candidate()
+    try:
+        downloaded = updates.download_release(
+            selected,
+            updates.approve_release(selected, action="download", accepted=True),
+            tmp_path,
+            version=FIXTURE_INSTALLED_VERSION,
+            fetch=lambda _: metadata(),
+            transport=held_transport,
+            seconds=2,
+        )
+    finally:
+        if holder["thread"] is not None:
+            holder["thread"].join(6)
+        if holder["handle"] is not None and not handle_closed.is_set():
+            close_handle(holder["handle"])
+
+    assert release_errors == []
+    assert len(attempts) >= 2 and handle_closed.is_set()
+    assert downloaded.archive.read_bytes() == ARCHIVE
+
+
 @pytest.mark.parametrize(
     "seconds", [None, False, True, 0, -1, float("nan"), float("inf"), 900.0000000000002]
 )
