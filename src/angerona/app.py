@@ -825,8 +825,9 @@ class AngeronaApp:
         # The saved startup choice is explicit operator consent. Repair a
         # missing/stale native entry off the GUI thread so upgrades and moved
         # source checkouts still start quietly at sign-in.
-        if getattr(self.config, "autostart_enabled", True):
-            QTimer.singleShot(1500, self._ensure_autostart_async)
+        # Reconcile in both directions: a disabled choice must also remove a
+        # leftover logon task, or Windows keeps launching the app regardless.
+        QTimer.singleShot(1500, self._ensure_autostart_async)
         # The resilience supervisor owns Black Box when enabled. Launching it here
         # as well raced the supervisor and created two 150 MB Qt processes. Retain
         # the direct launcher only for deliberately resilience-free operation.
@@ -922,9 +923,15 @@ class AngeronaApp:
 
         def _repair() -> None:
             try:
-                from angerona.core.autostart import enable_autostart, is_enabled
-                if is_enabled() is not True:
-                    enable_autostart()
+                from angerona.core.autostart import (
+                    disable_autostart, enable_autostart, is_enabled,
+                )
+                wanted = getattr(self.config, "autostart_enabled", True) is True
+                if wanted:
+                    if is_enabled() is not True:
+                        enable_autostart()
+                else:
+                    disable_autostart()
             except Exception:
                 # Settings exposes the detected state and manual retry. Startup
                 # registration failure must never take down protection.
