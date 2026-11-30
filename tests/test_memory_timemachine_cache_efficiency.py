@@ -2,20 +2,53 @@
 from __future__ import annotations
 
 import queue
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 
 from angerona.modules import memory_timemachine as mtm
+from angerona.telemetry.sensors import ProcessSnapshot
 
 
-def _sweep_fixture(monkeypatch, rows):
+class _Proc:
+    def __init__(self, pid: int, birth: float) -> None:
+        self.info = {"pid": pid}
+        self._birth = birth
+
+    def create_time(self) -> float:
+        return self._birth
+
+
+def _snapshot(rows, births, *, complete=True, enumeration_complete=True):
+    receipt_rows = tuple(
+        {"pid": pid, "create_time": births.get(pid, float(1000 + pid))}
+        for pid in rows
+    )
+    return ProcessSnapshot(
+        receipt_rows,
+        time.time(),
+        complete,
+        len(receipt_rows),
+        0,
+        error="" if complete else "inert partial inventory",
+        enumeration_complete=enumeration_complete,
+    )
+
+
+def _sweep_fixture(monkeypatch, rows, *, births=None):
+    births = {} if births is None else births
     module = mtm.MemoryTimeMachineModule()
     monkeypatch.setattr(mtm, "psutil", SimpleNamespace(
         net_connections=lambda **_: [],
-        process_iter=lambda _attrs: iter(SimpleNamespace(info={"pid": pid}) for pid in rows),
+        Process=lambda pid: _Proc(pid, births.get(pid, float(1000 + pid))),
     ))
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: _snapshot(rows, births),
+    )
     monkeypatch.setattr(module, "_process_strings", lambda proc, _connections: rows[proc.info["pid"]])
     # No OS collectors, bus, or ring are opened in these fixtures.
     monkeypatch.setattr(module, "set_health", lambda *_args: None)
@@ -135,24 +168,101 @@ def test_completed_inventory_retires_exited_pids_and_readmits_reused_pid(monkeyp
     assert module._cached_fingerprints == 2
 
 
-@pytest.mark.parametrize("failure", ["iterator", "invalid_pid", "stopped"])
-def test_incomplete_inventory_does_not_retire_unseen_cached_pids(monkeypatch, failure):
-    module = _sweep_fixture(monkeypatch, {1: ["first-image"], 2: ["second-image"]})
+def test_consecutive_pid_reuse_readmits_identical_strings(monkeypatch):
+    rows = {1: ["same-image.exe"]}
+    births = {1: 100.0}
+    module = _sweep_fixture(monkeypatch, rows, births=births)
+
+    module._sweep()
+    births[1] = 200.0
     module._sweep()
 
-    def incomplete_inventory(_attrs):
-        yield SimpleNamespace(info={"pid": 1})
-        if failure == "iterator":
-            raise RuntimeError("incomplete process inventory")
-        if failure == "invalid_pid":
-            yield SimpleNamespace(info={"pid": None})
-        else:
-            module.generation_stop_event().set()
+    assert module._forwarded == 2
+    assert module.delta_queue.qsize() == 2
+    assert module._cache_births == {1: 200.0}
+    assert module._cached_fingerprints == 1
 
-    monkeypatch.setattr(mtm.psutil, "process_iter", incomplete_inventory)
+
+@pytest.mark.parametrize("failure", ["partial_receipt", "invalid_pid", "stopped"])
+def test_incomplete_inventory_does_not_retire_unseen_cached_pids(monkeypatch, failure):
+    rows = {1: ["first-image"], 2: ["second-image"]}
+    births = {1: 101.0, 2: 202.0}
+    module = _sweep_fixture(monkeypatch, rows, births=births)
+    module._sweep()
+
+    def incomplete_inventory(**_kwargs):
+        if failure == "stopped":
+            module.generation_stop_event().set()
+        if failure == "invalid_pid":
+            return ProcessSnapshot(
+                ({"pid": 1, "create_time": 101.0},
+                 {"pid": None, "create_time": None}),
+                time.time(), True, 2, 0,
+            )
+        return ProcessSnapshot(
+            ({"pid": 1, "create_time": 101.0},),
+            time.time(), False, 1, 0,
+            error="inert partial inventory",
+            enumeration_complete=False,
+        )
+
+    monkeypatch.setattr(mtm, "cached_process_snapshot", incomplete_inventory)
     module._sweep()
     assert set(module._caches) == {1, 2}
     assert module._cached_fingerprints == 2
+
+
+def test_unknown_snapshot_birth_clears_suppression_until_identity_recovers(monkeypatch):
+    rows = {1: ["same-image.exe"]}
+    births = {1: 100.0}
+    module = _sweep_fixture(monkeypatch, rows, births=births)
+    module._sweep()
+
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: ProcessSnapshot(
+            ({"pid": 1, "create_time": None},),
+            time.time(), False, 1, 0,
+            identity_incomplete=1,
+        ),
+    )
+    module._sweep()
+
+    assert 1 not in module._caches
+    assert 1 not in module._cache_births
+    assert module._forwarded == 1
+    assert module._last_sweep_collector_failures == 2
+
+    births[1] = 200.0
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: _snapshot(rows, births),
+    )
+    module._sweep()
+    assert module._forwarded == 2
+    assert module._cache_births == {1: 200.0}
+
+
+def test_birth_change_during_live_collection_clears_suppression(monkeypatch):
+    rows = {1: ["same-image.exe"]}
+    births = {1: 100.0}
+    module = _sweep_fixture(monkeypatch, rows, births=births)
+    module._sweep()
+
+    witnesses = iter((100.0, 200.0))
+    monkeypatch.setattr(
+        mtm.psutil,
+        "Process",
+        lambda pid: _Proc(pid, next(witnesses)),
+    )
+    module._sweep()
+
+    assert 1 not in module._caches
+    assert 1 not in module._cache_births
+    assert module._forwarded == 1
+    assert module._last_sweep_collector_failures == 1
 
 
 def test_completed_inventory_during_selftest_preserves_its_synthetic_cache(monkeypatch):
