@@ -164,7 +164,7 @@ _process_snapshot_provider_generation = 0
 _process_snapshot_provider_retired = False
 
 
-def configure_process_snapshot_provider(provider) -> None:
+def configure_process_snapshot_provider(provider) -> int:
     """Register an owned provider before production modules; never start it here.
 
     No cache lock or provider I/O: a lifecycle callback may call this on Qt.
@@ -172,13 +172,17 @@ def configure_process_snapshot_provider(provider) -> None:
     """
     global _process_snapshot_provider, _process_snapshot_provider_generation
     global _process_snapshot_provider_retired, _proc_cache
+    generation = _process_snapshot_provider_generation + 1
     _process_snapshot_provider = provider
-    _process_snapshot_provider_generation += 1
+    _process_snapshot_provider_generation = generation
     _process_snapshot_provider_retired = False
     _proc_cache = (0.0, None)
+    return generation
 
 
-def retire_process_snapshot_provider(provider) -> bool:
+def retire_process_snapshot_provider(
+    provider, *, generation: int | None = None,
+) -> bool:
     """Fence one registered provider without waiting or enabling fallback.
 
     Shutdown keeps the retiring provider registered so a later process snapshot
@@ -188,7 +192,9 @@ def retire_process_snapshot_provider(provider) -> bool:
     """
     global _process_snapshot_provider_generation
     global _process_snapshot_provider_retired, _proc_cache
-    if provider is None or provider is not _process_snapshot_provider:
+    if (provider is None or provider is not _process_snapshot_provider
+            or (generation is not None
+                and generation != _process_snapshot_provider_generation)):
         return False
     _process_snapshot_provider_generation += 1
     _process_snapshot_provider_retired = True
@@ -262,6 +268,27 @@ def cached_process_snapshot(max_age: float) -> ProcessSnapshot:
 
 
 def process_snapshot(max_age: float | None = None) -> ProcessSnapshot:
+    """Collect shared process evidence for the current registration."""
+    return _process_snapshot(
+        max_age,
+        expected_provider=_process_snapshot_provider,
+        expected_generation=_process_snapshot_provider_generation,
+    )
+
+
+def refresh_process_snapshot(provider, generation: int) -> ProcessSnapshot:
+    """Refresh only the registration retained by this lifecycle owner."""
+    if provider is None or type(generation) is not int or generation <= 0:
+        raise ValueError("refresh requires an owned provider registration")
+    return _process_snapshot(
+        None, expected_provider=provider, expected_generation=generation,
+    )
+
+
+def _process_snapshot(
+    max_age: float | None, *, expected_provider,
+    expected_generation: int,
+) -> ProcessSnapshot:
     """Snapshot rich metadata, birth observations and advisory parent PIDs.
 
     Cached for a short window (``ANGERONA_SENSOR_CACHE_TTL``, default 1.5 s) so
@@ -272,12 +299,16 @@ def process_snapshot(max_age: float | None = None) -> ProcessSnapshot:
     are coherent observations, not an atomic snapshot or response authority.
     """
     global _proc_cache
-    provider = _process_snapshot_provider
-    generation = _process_snapshot_provider_generation
+    provider = expected_provider
+    generation = expected_generation
     retired = _process_snapshot_provider_retired
     if retired:
         from angerona.telemetry.process_snapshot_worker import unavailable
         return unavailable("process snapshot provider retired")
+    if (provider is not _process_snapshot_provider
+            or generation != _process_snapshot_provider_generation):
+        from angerona.telemetry.process_snapshot_worker import unavailable
+        return unavailable("provider lifecycle changed")
     if provider is not None and _process_snapshot_on_gui_thread():
         from angerona.telemetry.process_snapshot_worker import unavailable
         return unavailable("GUI-thread admission refused")

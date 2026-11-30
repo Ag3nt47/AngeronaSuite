@@ -189,3 +189,43 @@ def test_shutdown_interrupts_cross_process_scan_before_memory_reads(monkeypatch)
     assert kernel32.opened == [101]
     assert kernel32.reads == []
     assert kernel32.closed == [1101]
+
+
+def test_incomplete_inventory_health_is_stable_and_recovers(monkeypatch):
+    module = apid.ApiPatchDetectorModule()
+    incomplete = _snapshot(
+        complete=False,
+        enumeration_complete=False,
+        error="process cache unavailable",
+    )
+    _windows_inventory(monkeypatch, module, incomplete)
+    module._coverage = {
+        "expected": 2,
+        "disk_ready": 2,
+        "memory_ready": 2,
+        "compared": 2,
+        "missing_disk": [],
+        "missing_memory": [],
+    }
+
+    warning = "shared process inventory incomplete"
+    notes = []
+    for _ in range(2):
+        assert module._scan_other_processes() == []
+        module._update_coverage_health([])
+        assert module.health == 55
+        assert module.health_note.count(warning) == 1
+        notes.append(module.health_note)
+
+    assert notes[0] == notes[1]
+
+    complete = _snapshot()
+    monkeypatch.setattr(
+        apid, "cached_process_snapshot", lambda max_age: complete,
+    )
+    assert module._scan_other_processes() == []
+    module._update_coverage_health([])
+
+    assert module.coverage_snapshot()["process_inventory"]["complete"] is True
+    assert module.health == 100
+    assert warning not in module.health_note

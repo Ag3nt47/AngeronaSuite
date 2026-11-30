@@ -173,7 +173,27 @@ def test_retirement_keeps_provider_registered_and_refuses_all_evidence(
     assert calls == []
 
     sensors.configure_process_snapshot_provider(provider)
-    assert sensors.process_snapshot(max_age=0).complete
+    receipts = []
+    errors = []
+
+    def collect():
+        try:
+            receipts.append(sensors.process_snapshot(max_age=0))
+        except BaseException as exc:
+            errors.append(exc)
+
+    worker = threading.Thread(
+        target=collect,
+        name="reconfigured-process-snapshot-fixture",
+        daemon=True,
+    )
+    worker.start()
+    worker.join(5)
+    assert not worker.is_alive(), "reconfigured collection did not finish"
+    if errors:
+        raise errors[0]
+    assert len(receipts) == 1
+    assert receipts[0].complete
     assert calls == [True]
 
 

@@ -78,3 +78,23 @@ def test_retired_owner_does_not_release_same_provider_for_reuse():
     with pytest.raises(RuntimeError, match="lifecycle owner"):
         ProcessSnapshotLifecycle(provider, configure=configured.append)
     assert configured == [provider]
+
+
+def test_non_weak_referenceable_provider_is_rejected_before_registration():
+    from angerona.core import process_snapshot_lifecycle as lifecycle
+
+    class SlottedProvider:
+        __slots__ = ()
+
+    provider = SlottedProvider()
+    configured = []
+
+    for _ in range(2):
+        with pytest.raises(
+            TypeError,
+            match=r"^process snapshot provider must support weak references$",
+        ):
+            ProcessSnapshotLifecycle(provider, configure=configured.append)
+
+        assert configured == []
+        assert id(provider) not in lifecycle._provider_ownership_claims
