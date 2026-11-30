@@ -6,6 +6,29 @@ import os
 from types import ModuleType
 
 
+_HELP = """\
+usage: angerona [--setup] [--chill] [--headless] [--live-debug]
+
+Open the Angerona dashboard. With no options, Angerona starts its normal
+desktop interface.
+
+options:
+  -h, --help    show this help message and exit
+  --setup       open Setup after the dashboard starts
+  --chill       reduce runtime workload for this session
+  --headless    run the sensor without the desktop interface
+  --live-debug  enable the local opt-in diagnostic endpoint
+"""
+
+
+def _show_help(arguments: list[str]) -> bool:
+    """Handle the exact public help route before any application startup."""
+    if arguments not in (["--help"], ["-h"]):
+        return False
+    print(_HELP, end="")
+    return True
+
+
 def _run_kernel_telemetry_canary(arguments: tuple[str, ...]) -> int:
     """Run only the fixed inert packaged probe, before application startup.
 
@@ -291,6 +314,8 @@ def _source_stop_session_after_lock(lock, *, ordinary_source: bool):
 
 
 def main() -> int:
+    if _show_help(sys.argv[1:]):
+        return 0
     if sys.argv[1:2] == ["--control-authority"]:
         # Elevated STOP/RESUME helper (UAC). Exact arity; no GUI or Config.
         if len(sys.argv) != 3:
