@@ -158,6 +158,7 @@ def isolate_process_inventory_provider(monkeypatch):
 
     monkeypatch.setattr(sensors, "_process_snapshot_provider", None)
     monkeypatch.setattr(sensors, "_process_snapshot_provider_generation", 0)
+    monkeypatch.setattr(sensors, "_process_snapshot_provider_retired", False)
     monkeypatch.setattr(sensors, "_proc_cache", (0.0, None))
 
 
