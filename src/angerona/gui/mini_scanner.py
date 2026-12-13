@@ -19,6 +19,8 @@ NAMES = {
     "zero": "Zero Breach", "miner": "Crypto Miner Guard", "defender": "Microsoft Defender",
     "posture": "System Posture", "startup": "Startup Audit", "network": "Network Exposure",
 }
+CORE_SCANNERS = frozenset(NAMES)
+NAMES.update({"yara": "YARA-X", "gitleaks": "Gitleaks", "clam": "ClamAV"})
 STATES = {
     "waiting": "Ready", "running": "Scanning", "clear": "Complete", "unavailable": "Unavailable",
     "review": "Review", "error": "Failed", "limited": "Limited", "cancelled": "Cancelled",
@@ -34,10 +36,10 @@ def elevated():
 def candidate(path: Path) -> Path | None:
     if path.suffix.lower() == ".app":
         path = path / "Contents/MacOS/Angerona Mini Scanner"
-    expected = "AngeronaMiniScanner.exe" if sys.platform == "win32" else (
-        "Angerona Mini Scanner" if sys.platform == "darwin" else "AngeronaMiniScanner")
+    expected = ({"AngeronaMiniScanner.exe", "Angerona-Mini-Scanner-windows-x64.exe"} if sys.platform == "win32" else
+                {"Angerona Mini Scanner"} if sys.platform == "darwin" else {"AngeronaMiniScanner"})
     try:
-        if path.is_absolute() and path.name == expected and path.is_file() and os.access(path, os.X_OK):
+        if path.is_absolute() and path.name in expected and path.is_file() and os.access(path, os.X_OK):
             return path.resolve(strict=True)
     except OSError:
         pass
@@ -75,7 +77,7 @@ def report_rows(path: Path):
         rows = document["scanners"]
         if (type(document["schema"]) is not int or document["schema"] != 1
                 or type(document["finished"]) is not bool or type(rows) is not list
-                or not 1 <= len(rows) <= 32):
+                or not 1 <= len(rows) <= 40):
             return None
         seen = set()
         for row in rows:
@@ -90,7 +92,7 @@ def report_rows(path: Path):
                     or type(findings) is not int or not 0 <= findings <= 4000):
                 return None
             seen.add(key)
-        if not set(NAMES).issubset(seen):
+        if not CORE_SCANNERS.issubset(seen):
             return None
         if document["finished"] and any(row["state"] in {"running", "waiting"} for row in rows):
             return None

@@ -14,8 +14,8 @@ and its owned engine work.
 
 **Open Mini Scanner** launches the standalone interface. It can load the latest
 review from the same user account, including a scan started headlessly in
-SpywareGuard. Review reasons, paths and process IDs there. The standalone review
-also exposes eligible response actions, patch guidance, local Ollama guidance,
+SpywareGuard. Review reasons, paths and process IDs there. Optional YARA-X, Gitleaks and ClamAV results appear when their tools are installed.
+The standalone review also exposes eligible response actions, patch guidance, local Ollama guidance,
 GitHub pack management and Signal. On Windows, the companion’s quick scan can
 apply the Microsoft Defender threat actions configured on the computer.
 
