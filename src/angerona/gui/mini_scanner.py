@@ -15,6 +15,8 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QLabel, QPlainTextEdit,
                                QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
+from angerona.gui.theme_interaction import bind_hover, describe, interaction_qss
+
 NAMES = {
     "zero": "Zero Breach", "miner": "Crypto Miner Guard", "defender": "Microsoft Defender",
     "posture": "System Posture", "startup": "Startup Audit", "network": "Network Exposure",
@@ -106,6 +108,7 @@ class MiniScannerPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setStyleSheet(interaction_qss())
         self.settings = QSettings("Angerona", "Mini Scanner integration")
         self.job = None
         self.cancelled_at = None
@@ -136,11 +139,14 @@ class MiniScannerPanel(QWidget):
         self.stop_button.setEnabled(False)
         locate = QPushButton("Locate Mini Scanner…")
         download = QPushButton("Get Mini Scanner")
-        for index, (button, slot) in enumerate((
-            (self.run_button, self._run), (self.open_button, self._open), (locate, self._locate),
-            (download, lambda: QDesktopServices.openUrl(QUrl(RELEASES))), (self.stop_button, self._cancel),
+        for index, (button, slot, description) in enumerate((
+            (self.run_button, self._run, "Run the installed companion scanners inside Angerona."),
+            (self.open_button, self._open, "Open the standalone Mini Scanner app and its latest review."),
+            (locate, self._locate, "Select a separately installed Mini Scanner app or executable."),
+            (download, lambda: QDesktopServices.openUrl(QUrl(RELEASES)), "Open the official Mini Scanner downloads."),
+            (self.stop_button, self._cancel, "Ask the companion to cancel the current scan."),
         )):
-            actions.addWidget(button, index // 2, index % 2)
+            actions.addWidget(bind_hover(button, description), index // 2, index % 2)
             button.clicked.connect(slot)
         root.addLayout(actions)
         self.status = QLabel("Ready · install or locate Mini Scanner to start.")
@@ -148,11 +154,13 @@ class MiniScannerPanel(QWidget):
         root.addWidget(self.status)
         self.overall = QProgressBar()
         self.overall.setRange(0, 100)
+        describe(self.overall, "Overall progress across scanners available on this platform.")
         root.addWidget(self.overall)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setMinimumHeight(165)
         self.details.setAccessibleName("Mini Scanner per-scanner progress")
+        describe(self.details, "Scanner status, overall progress, current task percentage and review counts.")
         root.addWidget(self.details, 1)
 
     def _locate(self):
