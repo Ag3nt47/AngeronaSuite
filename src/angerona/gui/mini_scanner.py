@@ -22,7 +22,8 @@ NAMES = {
     "posture": "System Posture", "startup": "Startup Audit", "network": "Network Exposure",
 }
 CORE_SCANNERS = frozenset(NAMES)
-NAMES.update({"yara": "YARA-X", "gitleaks": "Gitleaks", "clam": "ClamAV"})
+NAMES.update({"yara": "YARA-X", "gitleaks": "Gitleaks", "clam": "ClamAV",
+              "osv": "OSV-Scanner", "osquery": "osquery", "hayabusa": "Hayabusa", "lynis": "Lynis"})
 STATES = {
     "waiting": "Ready", "running": "Scanning", "clear": "Complete", "unavailable": "Unavailable",
     "review": "Review", "error": "Failed", "limited": "Limited", "cancelled": "Cancelled",
