@@ -15,7 +15,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QLabel, QPlainTextEdit,
                                QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
-from angerona.gui.theme_interaction import bind_hover, describe, interaction_qss
+from angerona.gui.theme_interaction import bind_hover, describe, install_hover_descriptions, interaction_qss
 
 NAMES = {
     "zero": "Zero Breach", "miner": "Crypto Miner Guard", "defender": "Microsoft Defender",
@@ -162,6 +162,7 @@ class MiniScannerPanel(QWidget):
         self.details.setAccessibleName("Mini Scanner per-scanner progress")
         describe(self.details, "Scanner status, overall progress, current task percentage and review counts.")
         root.addWidget(self.details, 1)
+        install_hover_descriptions(self)
 
     def _locate(self):
         binary, _ = QFileDialog.getOpenFileName(self, "Choose the installed Mini Scanner app or executable")
