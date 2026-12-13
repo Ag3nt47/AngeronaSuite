@@ -275,6 +275,9 @@ class SpywareGuardPage(QWidget):
         self.zero_breach = CuratedScannerWidget(manager, self)
         self.zero_breach.analysis_requested.connect(lambda: self.github_tools_requested.emit(True))
         self.tabs.addTab(_scroll(self.zero_breach), "Zero-Breach")
+        from angerona.gui.mini_scanner import MiniScannerPanel
+        self.mini_scanner = MiniScannerPanel(self)
+        self.tabs.addTab(_scroll(self.mini_scanner), "Mini Scanner")
         self._update_availability()
         self._update_news({})
         # The top-level workspace owns a scrollable page, so readable sections
@@ -1263,6 +1266,7 @@ class SpywareGuardPage(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._timer.stop()
+        self.mini_scanner.shutdown()
         self._activities.close()
         self._news_activity = None
         self._news_rotation_timer.stop()
@@ -1382,6 +1386,7 @@ class SpywareGuardPage(QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._timer.stop()
+        self.mini_scanner.shutdown()
         self._activities.close()
         self._news_activity = None
         self._closed = True

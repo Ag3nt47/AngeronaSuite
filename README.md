@@ -58,6 +58,14 @@ perform no host actions.
 | [![Final Red Team outcome badge with synthetic demonstration data](assets/screenshots/red-team-passing-demo.png)](docs/security-flow.md) | [![Component heartbeat EKGs with synthetic demonstration data](assets/screenshots/component-heartbeats-demo.png)](docs/live-debug-harness.md) |
 | [![Stable heartbeat detail review with synthetic demonstration data](assets/screenshots/heartbeat-details-demo.png)](docs/live-debug-harness.md) | DEMO only: simulation outcomes do not establish real-world detection coverage. |
 
+### Mini Scanner companion in SpywareGuard
+
+Run the standalone companion’s scanners from **SpywareGuard → Mini Scanner**
+or open the companion for detailed review and response.
+[Install and link Mini Scanner](docs/mini-scanner.md).
+
+[![Synthetic Mini Scanner progress in the Angerona SpywareGuard menu](assets/screenshots/mini-scanner-spywareguard-demo.png)](docs/mini-scanner.md)
+
 <details>
 <summary>New in 1.16.1: session STOP, lock and unlock controls (DEMO)</summary>
 
