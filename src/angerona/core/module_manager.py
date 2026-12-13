@@ -550,7 +550,7 @@ class ModuleManager:
             found.extend(self._subclasses_in(mod))
             # Briefly yield the GIL between imports so the GUI thread stays
             # responsive during the import burst instead of freezing.
-            time.sleep(0.003)
+            time.sleep(0.001)
 
         for info in pkgutil.iter_modules(pkg.__path__):
             _load(info.name)
@@ -890,7 +890,14 @@ class ModuleManager:
     def freeze_enclave_mesh(self) -> None:
         self.bus.freeze_mesh()
 
-    def _start_current(self, mod: BaseModule, generation: int, *, initial: bool = False) -> bool:
+    def _start_current(
+        self,
+        mod: BaseModule,
+        generation: int,
+        *,
+        initial: bool = False,
+        initial_delay: float = 0.0,
+    ) -> bool:
         with self._module_control_lock:
             if (generation != self._control_generation or self._shutdown
                     or self.modules.get(mod.name) is not mod
@@ -902,7 +909,27 @@ class ModuleManager:
                 # retains its own policy/epoch admission rather than this gate.
                 mod._chill_paused = True
                 return False
-            mod.start()
+            if initial and bool(
+                getattr(
+                    self.config,
+                    "runtime_chill_active",
+                    getattr(self.config, "eco_mode", False),
+                )
+            ):
+                from angerona.core.chill_mode import CHILL_THROTTLE_FLOORS
+
+                floor = CHILL_THROTTLE_FLOORS.get(getattr(mod, "name", ""))
+                if floor is not None:
+                    set_floor = getattr(mod, "set_throttle_floor", None)
+                    if callable(set_floor):
+                        set_floor(floor)
+                    set_throttle = getattr(mod, "set_throttle", None)
+                    if callable(set_throttle):
+                        set_throttle(floor)
+            if initial_delay > 0:
+                mod.start(initial_delay=initial_delay)
+            else:
+                mod.start()
             return True
 
     def start_if_enabled(self, mod: BaseModule) -> bool:
@@ -970,6 +997,8 @@ class ModuleManager:
         sequential_cycles: bool = True,
         cycle_timeout: float = 30.0,
         min_settle: float = 0.10,
+        stagger_step: float = 0.0,
+        max_stagger_delay: float = 10.0,
         progress: Callable[[int, int, str], None] | None = None,
     ) -> list[str]:
         """Start enabled modules without creating a first-scan stampede.
@@ -1036,11 +1065,20 @@ class ModuleManager:
             completed += 1
             _report(mod)
 
+        scheduled_staged = 0
+        step = max(0.0, float(stagger_step))
+        cap = max(0.0, float(max_stagger_delay))
         for mod in staged:
-            if not self._start_current(mod, generation, initial=True):
+            delay = (
+                min(cap, (scheduled_staged + 1) * step)
+                if not sequential_cycles and step > 0
+                else 0.0
+            )
+            if not self._start_current(mod, generation, initial=True, initial_delay=delay):
                 if getattr(mod, "_chill_paused", False):
                     skipped.append(mod.name)
                 continue
+            scheduled_staged += 1
             completed += 1
             _report(mod)
             if not sequential_cycles:
