@@ -34,6 +34,9 @@ TELEMETRY_STORAGE_RANGES = (
 )
 
 
+STARTUP_STAGGER_MAX_MS = 2000
+
+
 SCANNER_REPORT_COUNT_UNLIMITED = "unlimited"
 SCANNER_REPORT_COUNT_MAX = 32
 SCANNER_REPORT_COUNT_FALLBACK = 8
@@ -1074,7 +1077,7 @@ class Config:
                     data, "lighter_startup_enabled", cfg.lighter_startup_enabled)
                 if "startup_stagger_ms" in data:
                     stagger_val = data.get("startup_stagger_ms")
-                    if type(stagger_val) is int and 0 <= stagger_val <= 2000:
+                    if type(stagger_val) is int and 0 <= stagger_val <= STARTUP_STAGGER_MAX_MS:
                         cfg.startup_stagger_ms = stagger_val
                     else:
                         _note_settings_issue(cfg, "startup_stagger_ms")
