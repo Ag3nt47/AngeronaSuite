@@ -352,7 +352,10 @@ def test_real_spyware_workspace_fits_with_scroll_and_preserves_tabs_and_edits(me
         assert work.contains(dialog.frameGeometry()), (work, dialog.frameGeometry())
         assert page._window_fit.scroll_area is not None
         assert "#b91c1c" in page.scan_button.styleSheet()
-        assert page.tabs.count() == 7
+        assert tuple(page.tabs.tabText(index) for index in range(page.tabs.count())) == (
+            "Dashboard", "Definitions", "Policy / Beacon", "Research / Rules",
+            "Sandbox", "Field Guide", "Zero-Breach", "Mini Scanner",
+        )
         page.priority_scan.scope_paths.setPlainText("D:/synthetic/kept-evidence")
         page.priority_scan._scope_actions["browser"].trigger()
         for index in range(page.tabs.count()):
