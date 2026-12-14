@@ -54,23 +54,25 @@ def _button_target(node: ast.AST) -> str | None:
     return None
 
 
-def _loop_button_targets(node: ast.For) -> tuple[str, ...]:
-    """Return widget references aliased by ``for button, ... in (...)``."""
-    if not isinstance(node.iter, (ast.Tuple, ast.List, ast.Set)):
-        return ()
-    references: list[str] = []
-    for element in node.iter.elts:
-        for candidate in ast.walk(element):
-            name = _expression_name(candidate)
-            if name and name.startswith("self.") and name not in references:
-                references.append(name)
-    return tuple(references)
-
-
-def _loop_button_alias(node: ast.For) -> str | None:
-    if isinstance(node.target, (ast.Tuple, ast.List)) and node.target.elts:
-        return _expression_name(node.target.elts[0])
-    return _expression_name(node.target)
+def _loop_button_bindings(node: ast.For) -> tuple[str | None, tuple[str, ...]]:
+    """Resolve the first button in each literal row, including an enumerate index."""
+    target, iterable = node.target, node.iter
+    if (isinstance(iterable, ast.Call) and _expression_name(iterable.func) == "enumerate"
+            and iterable.args and isinstance(target, (ast.Tuple, ast.List)) and len(target.elts) == 2):
+        target, iterable = target.elts[1], iterable.args[0]
+    if not isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
+        return None, ()
+    unpacked = isinstance(target, (ast.Tuple, ast.List))
+    alias = _expression_name(target.elts[0]) if unpacked and target.elts else _expression_name(target)
+    references = []
+    for element in iterable.elts:
+        if unpacked:
+            if not isinstance(element, (ast.Tuple, ast.List)) or not element.elts:
+                continue
+            element = element.elts[0]
+        if name := _expression_name(element):
+            references.append(name)
+    return alias, tuple(dict.fromkeys(references))
 
 
 def test_every_declared_gui_push_button_has_click_wiring() -> None:
@@ -120,8 +122,7 @@ def test_every_declared_gui_push_button_has_click_wiring() -> None:
                     if target:
                         connected.add(target)
                 if isinstance(node, ast.For):
-                    alias = _loop_button_alias(node)
-                    targets = _loop_button_targets(node)
+                    alias, targets = _loop_button_bindings(node)
                     if alias and targets:
                         loop_aliases.append((alias, targets))
             for alias, targets in loop_aliases:
