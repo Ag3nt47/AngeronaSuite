@@ -28,6 +28,7 @@ Drop-in contract
 from __future__ import annotations
 
 import hashlib
+import math
 import mmap
 import os
 import queue
@@ -44,6 +45,7 @@ except Exception:  # pragma: no cover - psutil is a suite dependency
     psutil = None
 
 from angerona.core.module_base import BaseModule, Severity
+from angerona.telemetry.sensors import cached_process_snapshot
 
 # ── RING geometry (SPSC mmap) ────────────────────────────────────────────────
 _MAGIC = b"MTM2"
@@ -157,6 +159,15 @@ class _SpscRing:
                 pass
 
 
+def _validated_process_birth(value) -> float:
+    if type(value) not in (int, float):
+        raise ValueError("process birth unavailable")
+    birth = float(value)
+    if not math.isfinite(birth) or birth <= 0:
+        raise ValueError("process birth unavailable")
+    return birth
+
+
 class MemoryTimeMachineModule(BaseModule):
     background_pacing_allowed = True
     CODE = "MTM"
@@ -183,6 +194,7 @@ class MemoryTimeMachineModule(BaseModule):
         self.state_lock = threading.Lock()
         self._caches: "OrderedDict[int, deque]" = OrderedDict()
         self._cache_sets: dict[int, set] = {}
+        self._cache_births: dict[int, float] = {}
         self._cached_fingerprints = 0
         self.delta_queue: "queue.Queue[dict]" = queue.Queue(maxsize=8192)
         self._ring: _SpscRing | None = None
@@ -266,6 +278,7 @@ class MemoryTimeMachineModule(BaseModule):
         if window is not None:
             self._cached_fingerprints -= len(window)
         self._cache_sets.pop(pid, None)
+        self._cache_births.pop(pid, None)
 
     def _cache_for_locked(self, pid: int):
         if pid not in self._caches:
@@ -292,7 +305,8 @@ class MemoryTimeMachineModule(BaseModule):
         ).digest()
 
     def delta_for(
-        self, pid: int, strings: list[str], *, commit: bool = True
+        self, pid: int, strings: list[str], *, commit: bool = True,
+        process_birth: float | None = None,
     ) -> list[str]:
         """Return only strings not already in this PID's sliding window, and
         optionally register them.
@@ -303,8 +317,15 @@ class MemoryTimeMachineModule(BaseModule):
         "already seen" data.
         """
         delta: list[str] = []
+        if process_birth is not None:
+            process_birth = _validated_process_birth(process_birth)
         with self.state_lock:
+            if (process_birth is not None
+                    and self._cache_births.get(pid) != process_birth):
+                self._discard_cache_locked(pid)
             window, seen = self._cache_for_locked(pid)
+            if process_birth is not None:
+                self._cache_births[pid] = process_birth
             candidate_window = None
             candidate_seen = seen
             for s in strings:
@@ -333,10 +354,20 @@ class MemoryTimeMachineModule(BaseModule):
                 self._trim_cache_locked()
         return delta
 
-    def _commit_delta(self, pid: int, strings: list[str]) -> None:
+    def _commit_delta(
+        self, pid: int, strings: list[str], *,
+        process_birth: float | None = None,
+    ) -> None:
         """Commit an already-admitted delta without double-counting it."""
+        if process_birth is not None:
+            process_birth = _validated_process_birth(process_birth)
         with self.state_lock:
+            if (process_birth is not None
+                    and self._cache_births.get(pid) != process_birth):
+                self._discard_cache_locked(pid)
             window, seen = self._cache_for_locked(pid)
+            if process_birth is not None:
+                self._cache_births[pid] = process_birth
             old_count = len(window)
             for value in strings:
                 fingerprint = self._string_fingerprint(value)
@@ -440,6 +471,10 @@ class MemoryTimeMachineModule(BaseModule):
         ring = self._ring
         batch = 0
         self._last_sweep_collector_failures = 0
+        snapshot = cached_process_snapshot(max_age=5.0)
+        if not snapshot.complete or not snapshot.enumeration_complete:
+            self._collector_failures += 1
+            self._last_sweep_collector_failures += 1
         # Process.connections() performs an OS connection-table query for every
         # PID. On Windows that repeated the same expensive system enumeration
         # hundreds of times per sweep. Only remote endpoints are carved below;
@@ -450,7 +485,11 @@ class MemoryTimeMachineModule(BaseModule):
         # bulk call) still uses the original per-process fallback.
         connections_by_pid: dict[int, list] | None = {}
         try:
-            all_connections = psutil.net_connections(kind="tcp" if os.name == "nt" else "inet")
+            all_connections = (
+                psutil.net_connections(
+                    kind="tcp" if os.name == "nt" else "inet"
+                ) if snapshot.processes else []
+            )
             if any(c.pid is None for c in all_connections):
                 self._collector_failures += 1
                 self._last_sweep_collector_failures += 1
@@ -477,16 +516,17 @@ class MemoryTimeMachineModule(BaseModule):
             # Negative keys belong to synthetic self-tests, not OS processes;
             # the self-test owns their lifetime even if a sweep overlaps it.
             unseen_cached_pids = {pid for pid in self._caches if pid >= 0}
-        inventory_complete = True
+        inventory_complete = bool(snapshot.enumeration_complete)
         try:
-            processes = psutil.process_iter(["pid"])
-            for process_index, proc in enumerate(processes):
+            for process_index, row in enumerate(snapshot.processes):
                 if not self.background_checkpoint(process_index, batch_size=8):
                     return
                 if stop_event.is_set():
                     break
                 try:
-                    pid = int(proc.info["pid"])
+                    pid = row["pid"]
+                    if type(pid) is not int or pid < 0:
+                        raise ValueError("invalid cached PID")
                 except Exception:
                     inventory_complete = False
                     self._collector_failures += 1
@@ -495,12 +535,34 @@ class MemoryTimeMachineModule(BaseModule):
                 unseen_cached_pids.discard(pid)
                 proc_connections = (None if connections_by_pid is None
                                     else connections_by_pid.get(pid, ()))
-                strings = self._process_strings(proc, proc_connections)
-                if stop_event.is_set():
-                    return
+                try:
+                    birth = _validated_process_birth(row.get("create_time"))
+                    proc = psutil.Process(pid)
+                    before = _validated_process_birth(proc.create_time())
+                    if before != birth:
+                        raise ValueError("cached process birth changed")
+                    if stop_event.is_set():
+                        return
+                    strings = self._process_strings(proc, proc_connections)
+                    if stop_event.is_set():
+                        return
+                    # A fresh object avoids psutil's per-object birth cache.
+                    after = _validated_process_birth(
+                        psutil.Process(pid).create_time()
+                    )
+                    if after != birth:
+                        raise ValueError("process birth changed during collection")
+                except Exception:
+                    with self.state_lock:
+                        self._discard_cache_locked(pid)
+                    self._collector_failures += 1
+                    self._last_sweep_collector_failures += 1
+                    continue
                 if not strings:
                     continue
-                delta = self.delta_for(pid, strings, commit=False)
+                delta = self.delta_for(
+                    pid, strings, commit=False, process_birth=birth,
+                )
                 if not delta:
                     continue
                 source_offset = 0
@@ -528,7 +590,7 @@ class MemoryTimeMachineModule(BaseModule):
                         # original strings. Retain their original fingerprints;
                         # hashing the truncated payload re-forwarded every long
                         # command line on every later sweep.
-                        self._commit_delta(pid, originals)
+                        self._commit_delta(pid, originals, process_birth=birth)
                         self._forwarded += len(admitted)
                         batch += len(admitted)
                         if ring is not None:

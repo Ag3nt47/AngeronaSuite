@@ -5,6 +5,14 @@ import threading
 from types import SimpleNamespace
 
 from angerona.modules import memory_timemachine as mtm
+from angerona.telemetry.sensors import ProcessSnapshot
+
+
+def _snapshot(pid: int, birth: float) -> ProcessSnapshot:
+    return ProcessSnapshot(
+        ({"pid": pid, "create_time": birth},),
+        1.0, True, 1, 0,
+    )
 
 
 def test_memory_sweep_does_not_admit_late_work_or_write_retired_ring(monkeypatch):
@@ -31,11 +39,17 @@ def test_memory_sweep_does_not_admit_late_work_or_write_retired_ring(monkeypatch
 
     ring = FakeRing()
     module._ring = ring
-    fake_process = SimpleNamespace(info={"pid": 123456})
+    fake_process = SimpleNamespace(
+        info={"pid": 123456}, create_time=lambda: 124456.0,
+    )
     monkeypatch.setattr(mtm, "psutil", SimpleNamespace(
         net_connections=lambda **_kwargs: [],
-        process_iter=lambda _fields: iter([fake_process]),
+        Process=lambda pid: fake_process if pid == 123456 else None,
     ))
+    monkeypatch.setattr(
+        mtm, "cached_process_snapshot",
+        lambda **_kwargs: _snapshot(123456, 124456.0),
+    )
     monkeypatch.setattr(module, "emit", lambda *args, **kwargs: emitted.append(args))
 
     def collection_returns_after_stop(_process, _connections):
@@ -96,10 +110,17 @@ def test_memory_restart_waits_for_collector_and_retires_only_its_ring(monkeypatc
 
     monkeypatch.setattr(config, 'Config', lambda: SimpleNamespace(data_dir=tmp_path))
     monkeypatch.setattr(mtm, '_SpscRing', new_ring)
+    process = SimpleNamespace(
+        info={'pid': 424242}, create_time=lambda: 425242.0,
+    )
     monkeypatch.setattr(mtm, 'psutil', SimpleNamespace(
         net_connections=lambda **_kw: [],
-        process_iter=lambda _fields: iter([SimpleNamespace(info={'pid': 424242})]),
+        Process=lambda pid: process if pid == 424242 else None,
     ))
+    monkeypatch.setattr(
+        mtm, 'cached_process_snapshot',
+        lambda **_kwargs: _snapshot(424242, 425242.0),
+    )
     monkeypatch.setattr(module, '_process_strings', collect)
     monkeypatch.setattr(module, 'emit', lambda *_a, **_kw: None)
     module.start()

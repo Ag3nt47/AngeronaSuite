@@ -61,7 +61,12 @@ def background(call):
 def test_constructor_registers_only_and_stopping_before_start_spawns_nothing():
     provider = Provider()
     configured = []
-    owner = ProcessSnapshotLifecycle(provider, configure=configured.append)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=configured.append,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     assert configured == [provider]
     assert provider.calls == []
     assert owner._thread is None
@@ -74,7 +79,12 @@ def test_constructor_registers_only_and_stopping_before_start_spawns_nothing():
 def test_one_owner_starts_once_and_retires_only_after_explicit_stop():
     provider = Provider()
     configured = []
-    owner = ProcessSnapshotLifecycle(provider, configure=configured.append)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=configured.append,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     try:
         assert owner.start()
         assert background(owner.wait_started)
@@ -89,6 +99,55 @@ def test_one_owner_starts_once_and_retires_only_after_explicit_stop():
     assert [name for name, _ in provider.calls] == ["start", "stop"]
     assert configured == [provider]  # Never unregister and select a local fallback.
     assert not owner.start()
+
+
+def test_shutdown_stops_provider_before_joining_blocked_refresh():
+    events = []
+    refresh_entered = threading.Event()
+    refresh_release = threading.Event()
+
+    class ReleasingProvider(Provider):
+        def stop(self, *, timeout):
+            events.append("stop")
+            refresh_release.set()
+            return super().stop(timeout=timeout)
+
+    provider = ReleasingProvider()
+
+    def refresh():
+        events.append("refresh-enter")
+        refresh_entered.set()
+        if refresh_release.wait(10):
+            events.append("refresh-exit")
+        else:
+            events.append("refresh-timeout")
+
+    def retire(candidate):
+        assert candidate is provider
+        events.append("retire")
+        return True
+
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=lambda _: None,
+        refresh=refresh,
+        retire=retire,
+        refresh_interval=60.0,
+    )
+    try:
+        assert owner.start() and background(owner.wait_started)
+        assert refresh_entered.wait(1)
+        started = time.monotonic()
+        owner.request_stop()
+        assert time.monotonic() - started < .1
+        retired(owner)
+    finally:
+        refresh_release.set()
+        owner.request_stop()
+    assert "refresh-timeout" not in events
+    assert events.index("retire") < events.index("stop") < events.index("refresh-exit")
+    assert owner._refresh_thread is not None
+    assert not owner._refresh_thread.is_alive()
 
 
 @pytest.mark.parametrize("failure", [
@@ -107,7 +166,12 @@ def test_provider_failure_after_start_cannot_leave_owner_reported_ready(failure)
             return dict(self.snapshot, advisory_only=True)
 
     provider = FailingProvider()
-    owner = ProcessSnapshotLifecycle(provider, configure=lambda _: None)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=lambda _: None,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     try:
         assert owner.start() and background(owner.wait_started)
         provider.snapshot = {**provider.snapshot, **failure}
@@ -133,7 +197,12 @@ def test_cached_provider_diagnostic_failure_is_unavailable_without_respawn():
             return super().lifecycle_snapshot()
 
     provider = FailingProvider()
-    owner = ProcessSnapshotLifecycle(provider, configure=lambda _: None)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=lambda _: None,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     try:
         assert owner.start() and background(owner.wait_started)
         provider.broken = True
@@ -148,7 +217,12 @@ def test_cached_provider_diagnostic_failure_is_unavailable_without_respawn():
 
 def test_stop_racing_cached_provider_read_cannot_republish_running():
     provider = Provider()
-    owner = ProcessSnapshotLifecycle(provider, configure=lambda _: None)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=lambda _: None,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     try:
         assert owner.start() and background(owner.wait_started)
         def stopping_snapshot():
@@ -165,7 +239,12 @@ def test_stop_racing_cached_provider_read_cannot_republish_running():
 def test_failed_start_keeps_provider_registered_and_does_not_respawn():
     provider = Provider(ready=False)
     configured = []
-    owner = ProcessSnapshotLifecycle(provider, configure=configured.append)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=configured.append,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     assert owner.start()
     assert not background(owner.wait_started)
     retired(owner)
@@ -176,7 +255,12 @@ def test_failed_start_keeps_provider_registered_and_does_not_respawn():
 
 def test_uncertain_retirement_stays_owned_without_starting_another_child():
     provider = Provider(retire_after=3)
-    owner = ProcessSnapshotLifecycle(provider, configure=lambda _: None)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=lambda _: None,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     assert owner.start()
     assert background(owner.wait_started)
     owner.request_stop()
@@ -193,7 +277,12 @@ def test_qt_remains_responsive_during_stalled_start_and_stop_only_signals():
     assert qt is not None
     gui_thread = threading.get_ident()
     provider = Provider(held=True)
-    owner = ProcessSnapshotLifecycle(provider, configure=lambda _: None)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=lambda _: None,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     beats = []
     timer = QTimer()
     timer.setInterval(2)
@@ -227,7 +316,12 @@ def test_app_start_barrier_does_not_hold_teardown_lock_or_load_after_cancel():
     from angerona.app import AngeronaApp
 
     provider = Provider(held=True)
-    owner = ProcessSnapshotLifecycle(provider, configure=lambda _: None)
+    owner = ProcessSnapshotLifecycle(
+        provider,
+        configure=lambda _: None,
+        refresh=lambda: None,
+        retire=lambda _provider: True,
+    )
     app = AngeronaApp.__new__(AngeronaApp)
     app._process_snapshot_lifecycle = owner
     app._startup_lifecycle_lock = threading.Lock()

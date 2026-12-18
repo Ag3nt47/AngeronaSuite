@@ -70,14 +70,19 @@ def test_dashboard_reads_use_a_separate_zero_wait_connection(tmp_path, monkeypat
 
 def test_memory_time_machine_uses_one_equivalent_connection_snapshot(monkeypatch) -> None:
     from angerona.modules import memory_timemachine as mtm
+    from angerona.telemetry.sensors import ProcessSnapshot
 
     Conn = namedtuple("Conn", "pid laddr raddr")
 
     class Proc:
         def __init__(self, pid: int, connections: list) -> None:
             self.info = {"pid": pid}
+            self.birth = float(1000 + pid)
             self._connections = connections
             self.connection_calls = 0
+
+        def create_time(self):
+            return self.birth
 
         def as_dict(self, attrs):
             return {"cmdline": [f"worker-{self.info['pid']}"], "exe": "worker.exe",
@@ -94,18 +99,27 @@ def test_memory_time_machine_uses_one_equivalent_connection_snapshot(monkeypatch
     class FakePsutil:
         def __init__(self) -> None:
             self.bulk_calls = 0
+            self.by_pid = {proc.info["pid"]: proc for proc in procs}
 
         def net_connections(self, kind):
             assert kind == ("tcp" if mtm.os.name == "nt" else "inet")
             self.bulk_calls += 1
             return [c1, c2]
 
-        def process_iter(self, attrs):
-            assert attrs == ["pid"]
-            return iter(procs)
+        def Process(self, pid):
+            return self.by_pid[pid]
 
     fake = FakePsutil()
     monkeypatch.setattr(mtm, "psutil", fake)
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: ProcessSnapshot(
+            tuple({"pid": pid, "create_time": proc.create_time()}
+                  for pid, proc in fake.by_pid.items()),
+            time.time(), True, len(fake.by_pid), 0,
+        ),
+    )
     module = mtm.MemoryTimeMachineModule()
     module._sweep()
 
@@ -120,6 +134,7 @@ def test_memory_time_machine_uses_one_equivalent_connection_snapshot(monkeypatch
 
 def test_memory_time_machine_falls_back_when_bulk_rows_are_unattributed(monkeypatch) -> None:
     from angerona.modules import memory_timemachine as mtm
+    from angerona.telemetry.sensors import ProcessSnapshot
 
     Conn = namedtuple("Conn", "pid laddr raddr")
     attributed = Conn(101, ("127.0.0.1", 1001), ("1.1.1.1", 443))
@@ -127,7 +142,11 @@ def test_memory_time_machine_falls_back_when_bulk_rows_are_unattributed(monkeypa
 
     class Proc:
         info = {"pid": 101}
+        birth = 1101.0
         calls = 0
+
+        def create_time(self):
+            return self.birth
 
         def as_dict(self, attrs):
             return {"cmdline": ["worker"], "exe": "worker.exe",
@@ -145,10 +164,19 @@ def test_memory_time_machine_falls_back_when_bulk_rows_are_unattributed(monkeypa
             return [unattributed]
 
         @staticmethod
-        def process_iter(attrs):
-            return iter([proc])
+        def Process(pid):
+            assert pid == proc.info["pid"]
+            return proc
 
     monkeypatch.setattr(mtm, "psutil", FakePsutil())
+    monkeypatch.setattr(
+        mtm,
+        "cached_process_snapshot",
+        lambda **_kwargs: ProcessSnapshot(
+            ({"pid": proc.info["pid"], "create_time": proc.create_time()},),
+            time.time(), True, 1, 0,
+        ),
+    )
     module = mtm.MemoryTimeMachineModule()
     module._sweep()
 
