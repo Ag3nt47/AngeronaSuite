@@ -1,3 +1,5 @@
+import os
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -267,3 +269,120 @@ def test_windows_is_enabled_fails_closed_on_invalid_or_oversized_xml(monkeypatch
     assert not autostart._windows_task_xml_is_current(
         "x" * (autostart._MAX_TASK_XML_CHARS + 1)
     )
+
+
+@pytest.mark.parametrize("returncode,stdout,stderr,expected", [
+    (0, "present\r\n", "", True),
+    (0, "missing\r\n", "", False),
+    (1, "", "Access is denied.", None),
+    (1, "missing\n", "", None),
+    (2, "", "", None),
+    (0, "missing\n", "Unexpected diagnostic", None),
+    (0, "missing\npresent\n", "", None),
+    (0, "", "", None),
+])
+def test_windows_task_exists_requires_exact_native_result(
+        monkeypatch, returncode, stdout, stderr, expected):
+    def fake_run(argv, **kwargs):
+        assert argv == [
+            str(autostart._POWERSHELL), "-NoProfile", "-NonInteractive",
+            "-Command", autostart._QUERY_TASK_SCRIPT,
+        ]
+        assert kwargs["env"]["ANGERONA_AUTOSTART_TASK"] == autostart.TASK_NAME
+        assert kwargs["timeout"] == 10
+        assert kwargs["creationflags"] == autostart._CREATE_NO_WINDOW
+        return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+    monkeypatch.setattr(autostart.subprocess, "run", fake_run)
+    assert autostart._windows_task_exists() is expected
+
+
+@pytest.mark.parametrize("delete_code,query_result,expected", [
+    (0, "missing", True),
+    (1, "missing", True),  # An already absent task is an idempotent disable.
+    (0, "present", False),
+    (1, "present", False),
+    (0, None, False),
+    (1, None, False),
+])
+def test_windows_disable_autostart_requires_verified_absence(
+        monkeypatch, delete_code, query_result, expected):
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        if argv[0] == str(autostart._SCHTASKS):
+            assert argv == [str(autostart._SCHTASKS), "/delete", "/tn", autostart.TASK_NAME, "/f"]
+            return SimpleNamespace(returncode=delete_code)
+        assert argv[0] == str(autostart._POWERSHELL)
+        if query_result is None:
+            return SimpleNamespace(returncode=1, stdout="", stderr="Access is denied.")
+        return SimpleNamespace(returncode=0, stdout=query_result + "\n", stderr="")
+
+    monkeypatch.setattr(autostart.sys, "platform", "win32")
+    monkeypatch.setattr(autostart.subprocess, "run", fake_run)
+    assert autostart.disable_autostart() is expected
+    assert len(calls) == 2
+
+
+def test_windows_disable_autostart_does_not_accept_query_timeout(monkeypatch):
+    def fake_run(argv, **kwargs):
+        if argv[0] == str(autostart._SCHTASKS):
+            return SimpleNamespace(returncode=0)
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(autostart.sys, "platform", "win32")
+    monkeypatch.setattr(autostart.subprocess, "run", fake_run)
+    assert autostart.disable_autostart() is False
+
+
+# Execute the actual query script with a mock Command/COM boundary. No case
+# obtains a real scheduler connection, reads a live task or changes Task Scheduler.
+_MOCK_SCHEDULER = r"""
+$script:queryFolder = [pscustomobject]@{}
+$script:queryFolder | Add-Member ScriptMethod GetTask {
+    param($name)
+    if ($name -cne $env:ANGERONA_AUTOSTART_TASK) { throw 'wrong task' }
+    switch ($env:ANGERONA_TEST_QUERY) {
+        'present' { return [pscustomobject]@{Name=$name} }
+        'missing' { throw [Runtime.InteropServices.COMException]::new('missing', -2147024894) }
+        'denied' { throw [Runtime.InteropServices.COMException]::new('denied', -2147024891) }
+        'null' { return $null }
+        default { throw 'unclassified failure' }
+    }
+}
+$script:queryScheduler = [pscustomobject]@{}
+$script:queryScheduler | Add-Member ScriptMethod Connect {
+    if ($env:ANGERONA_TEST_QUERY -ceq 'connect-failed') {
+        throw [Runtime.InteropServices.COMException]::new('missing component', -2147024894)
+    }
+}
+$script:queryScheduler | Add-Member ScriptMethod GetFolder {
+    param($name)
+    if ($name -cne '\') { throw 'wrong folder' }
+    return $script:queryFolder
+}
+function New-Object {
+    param([string]$ComObject)
+    if ($ComObject -cne 'Schedule.Service') { throw 'unexpected COM object' }
+    return $script:queryScheduler
+}
+"""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell query contract")
+@pytest.mark.parametrize("scenario,expected", [
+    ("present", True), ("missing", False),
+    ("denied", None), ("null", None), ("other", None), ("connect-failed", None),
+])
+def test_windows_native_query_script_distinguishes_missing_hresult_without_live_tasks(
+        monkeypatch, scenario, expected):
+    run = subprocess.run
+
+    def run_mock_scheduler(argv, **kwargs):
+        assert argv[-1] == autostart._QUERY_TASK_SCRIPT
+        kwargs["env"]["ANGERONA_TEST_QUERY"] = scenario
+        return run([*argv[:-1], _MOCK_SCHEDULER + argv[-1]], **kwargs)
+
+    monkeypatch.setattr(autostart.subprocess, "run", run_mock_scheduler)
+    assert autostart._windows_task_exists() is expected
