@@ -890,7 +890,8 @@ class AngeronaApp:
         # readiness publication. The controller does all storage/network work
         # on its own worker and never holds the startup handshake.
         from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, self._prepare_curated_tools_after_paint)
+        curated_delay = 1200 if getattr(self.config, "lighter_startup_enabled", True) else 0
+        QTimer.singleShot(curated_delay, self._prepare_curated_tools_after_paint)
 
     def _prepare_curated_tools_after_paint(self) -> None:
         if self._startup_cancelled():
@@ -1053,11 +1054,16 @@ class AngeronaApp:
         responsive while modules import and start."""
         if self._startup_cancelled():
             return
-        from angerona.core.ollama_lifecycle import request_ollama_start
-        request_ollama_start(
-            self.config.ollama_host,
-            stop_event=getattr(self, "_shutdown_requested", None),
-        )
+        from angerona.core.chill_mode import chill_ai_blocked
+        if not (
+            getattr(self.config, "lighter_startup_enabled", True)
+            and chill_ai_blocked(self.config)
+        ):
+            from angerona.core.ollama_lifecycle import request_ollama_start
+            request_ollama_start(
+                self.config.ollama_host,
+                stop_event=getattr(self, "_shutdown_requested", None),
+            )
         from angerona.gui.animations import begin_loading
 
         token = begin_loading("Preparing protection services…")
@@ -1238,10 +1244,25 @@ class AngeronaApp:
             _loading(f"Bringing {name} online…", done, total)
 
         if isinstance(self.manager, ModuleManager):
-            self.manager.start_enabled(
-                deferred_names=deferred,
-                progress=_module_progress,
-            )
+            if getattr(self.config, "lighter_startup_enabled", True):
+                stagger_ms = getattr(self.config, "startup_stagger_ms", 150)
+                stagger_step = (
+                    max(0.0, min(2.0, float(stagger_ms) / 1000.0))
+                    if isinstance(stagger_ms, (int, float))
+                    else 0.15
+                )
+                self.manager.start_enabled(
+                    deferred_names=deferred,
+                    sequential_cycles=False,
+                    min_settle=0.0,
+                    stagger_step=stagger_step,
+                    progress=_module_progress,
+                )
+            else:
+                self.manager.start_enabled(
+                    deferred_names=deferred,
+                    progress=_module_progress,
+                )
         else:
             # Lightweight test/dry-run managers may implement the older,
             # narrower call surface. Production always uses ModuleManager.

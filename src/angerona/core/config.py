@@ -34,6 +34,9 @@ TELEMETRY_STORAGE_RANGES = (
 )
 
 
+STARTUP_STAGGER_MAX_MS = 2000
+
+
 SCANNER_REPORT_COUNT_UNLIMITED = "unlimited"
 SCANNER_REPORT_COUNT_MAX = 32
 SCANNER_REPORT_COUNT_FALLBACK = 8
@@ -426,6 +429,8 @@ class Config:
     ui_scale_fixed: float = 1.0                  # honored only when mode == "fixed"
     ui_motion_enabled: bool = True                # polished panel reveals; OS reduced-motion still wins
     adaptive_scan_pacing_enabled: bool = True     # pace routine scans when dashboard/host is busy
+    lighter_startup_enabled: bool = True          # pre-apply Chill floors & stagger non-critical module startup
+    startup_stagger_ms: int = 150                 # stagger delay (ms) between non-critical modules on startup (0..2000)
     dashboard_display: str = "standard"           # "standard" | "orbital" (optional visual overview)
     dashboard_mode: str = "classic"              # "classic" | "flow" (Local SOC workspace)
     holographic_orb_enabled: bool = True          # minimized-window token + radial service controls
@@ -1068,6 +1073,14 @@ class Config:
                     data, "ui_motion_enabled", cfg.ui_motion_enabled)
                 cfg.adaptive_scan_pacing_enabled = _bool_setting(
                     data, "adaptive_scan_pacing_enabled", cfg.adaptive_scan_pacing_enabled)
+                cfg.lighter_startup_enabled = _bool_setting(
+                    data, "lighter_startup_enabled", cfg.lighter_startup_enabled)
+                if "startup_stagger_ms" in data:
+                    stagger_val = data.get("startup_stagger_ms")
+                    if type(stagger_val) is int and 0 <= stagger_val <= STARTUP_STAGGER_MAX_MS:
+                        cfg.startup_stagger_ms = stagger_val
+                    else:
+                        _note_settings_issue(cfg, "startup_stagger_ms")
                 display = str(data.get("dashboard_display", "standard")).strip().lower()
                 cfg.dashboard_display = display if display in {"standard", "orbital"} else "standard"
                 requested_dashboard = str(
@@ -1467,6 +1480,8 @@ class Config:
                     "ui_scale_fixed":        self.ui_scale_fixed,
                     "ui_motion_enabled":     self.ui_motion_enabled,
                     "adaptive_scan_pacing_enabled": self.adaptive_scan_pacing_enabled,
+                    "lighter_startup_enabled": self.lighter_startup_enabled,
+                    "startup_stagger_ms": self.startup_stagger_ms,
                     "dashboard_display":     self.dashboard_display,
                     "dashboard_mode":        self.dashboard_mode,
                     "holographic_orb_enabled": self.holographic_orb_enabled,

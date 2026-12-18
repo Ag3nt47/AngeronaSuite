@@ -2501,10 +2501,16 @@ class MainWindow(QMainWindow):
             # one is briefly ``restarting``); leaving those entries unmarked
             # strands them offline on the next Full transition.  stop() is
             # idempotent and also cancels a deferred restart safely.
-            try:
-                mod.stop()
-            except Exception:
-                pass
+            if not (
+                startup
+                and getattr(mod, "status", "") == "stopped"
+                and getattr(mod, "_thread", None) is None
+                and getattr(mod, "_restart_waiter", None) is None
+            ):
+                try:
+                    mod.stop()
+                except Exception:
+                    pass
             setattr(mod, "_chill_paused", True)
             self._eco_paused.append(name)
         self._eco_on = True

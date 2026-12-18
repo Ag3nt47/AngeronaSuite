@@ -147,6 +147,8 @@ def declared_platforms_from_source(path: Path) -> frozenset[str]:
     """
     try:
         source = Path(path).read_text(encoding="utf-8")
+        if "SUPPORTED_PLATFORMS" not in source:
+            return LEGACY_MODULE_PLATFORMS
         tree = ast.parse(source, filename=str(path))
     except (OSError, UnicodeError, SyntaxError):
         return LEGACY_MODULE_PLATFORMS

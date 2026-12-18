@@ -21,6 +21,7 @@ from angerona.core.config import (
     SCANNER_REPORT_COUNT_UNLIMITED,
     SELFTEST_TIMEOUTS,
     SPYWARE_SCAN_AUTO_SCOPES,
+    STARTUP_STAGGER_MAX_MS,
     scanner_report_count,
 )
 
@@ -608,6 +609,10 @@ STEPS: tuple[Step, ...] = (
         (
             Field("check", "autostart_enabled", "Start Angerona when I sign in"),
             Field("check", "eco_mode", "Start in network-first Chill Mode"),
+            Field("check", "lighter_startup_enabled", "Use lighter startup",
+                  note="Staggers non-critical modules and applies Chill Mode limits early when enabled."),
+            Field("spin", "startup_stagger_ms", "Time between starting non-critical modules (ms)",
+                  minimum=0, maximum=STARTUP_STAGGER_MAX_MS),
             Field("check", "perf_governor_enabled", "Enable adaptive performance governance"),
             Field("check", "entropy_pool_enabled", "Use worker processes for entropy scanning"),
         ),
@@ -826,6 +831,12 @@ def validate_setup(values: dict[str, object]) -> list[str]:
     for key in ("community_rules_enabled", "community_playbooks_enabled"):
         if key in values and type(values[key]) is not bool:
             errors.append(f"{key} must be an explicit boolean opt-in.")
+    if "lighter_startup_enabled" in values and type(values["lighter_startup_enabled"]) is not bool:
+        errors.append("Use lighter startup must be on or off.")
+    if "startup_stagger_ms" in values and (
+        type(values["startup_stagger_ms"]) is not int or not 0 <= values["startup_stagger_ms"] <= STARTUP_STAGGER_MAX_MS
+    ):
+        errors.append(f"Time between starting non-critical modules must be 0–{STARTUP_STAGGER_MAX_MS} ms.")
     if "selftest_timeout_seconds" in values and (
         type(values["selftest_timeout_seconds"]) is not int or values["selftest_timeout_seconds"] not in SELFTEST_TIMEOUTS
     ):

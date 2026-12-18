@@ -997,7 +997,7 @@ class BaseModule:
             self._last_cycle_completed_at = 0.0
             self._last_sleep_interval_seconds = 0.0
             self._watchdog_deadline_at = (
-                started_at + self._watchdog_startup_budget_seconds()
+                started_at + initial_delay + self._watchdog_startup_budget_seconds()
             )
         self._generation_started_at = started_at
         self._restart_request = None
