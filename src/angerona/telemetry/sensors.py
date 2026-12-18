@@ -39,6 +39,10 @@ except Exception:
     _CACHE_TTL = 1.5
 
 _proc_cache_lock = threading.Lock()
+# Registration and cache publication share this short state lock. The collector
+# may take it while holding _proc_cache_lock, but lifecycle changes never take
+# the collector lock. Neither native collection nor provider waits hold it.
+_process_snapshot_state_lock = threading.Lock()
 _PROCESS_CACHE_ADMISSION_SECONDS = 0.250
 _conn_cache_lock = threading.Lock()
 # Cache lifetimes use monotonic time; evidence receipts retain wall-clock time.
@@ -167,17 +171,18 @@ _process_snapshot_provider_retired = False
 def configure_process_snapshot_provider(provider) -> int:
     """Register an owned provider before production modules; never start it here.
 
-    No cache lock or provider I/O: a lifecycle callback may call this on Qt.
+    No collector lock or provider I/O: a lifecycle callback may call this on Qt.
     In-flight old-generation work cannot publish into the replacement cache.
     """
     global _process_snapshot_provider, _process_snapshot_provider_generation
     global _process_snapshot_provider_retired, _proc_cache
-    generation = _process_snapshot_provider_generation + 1
-    _process_snapshot_provider = provider
-    _process_snapshot_provider_generation = generation
-    _process_snapshot_provider_retired = False
-    _proc_cache = (0.0, None)
-    return generation
+    with _process_snapshot_state_lock:
+        generation = _process_snapshot_provider_generation + 1
+        _process_snapshot_provider = provider
+        _process_snapshot_provider_generation = generation
+        _process_snapshot_provider_retired = False
+        _proc_cache = (0.0, None)
+        return generation
 
 
 def retire_process_snapshot_provider(
@@ -192,14 +197,22 @@ def retire_process_snapshot_provider(
     """
     global _process_snapshot_provider_generation
     global _process_snapshot_provider_retired, _proc_cache
-    if (provider is None or provider is not _process_snapshot_provider
-            or (generation is not None
-                and generation != _process_snapshot_provider_generation)):
-        return False
-    _process_snapshot_provider_generation += 1
-    _process_snapshot_provider_retired = True
-    _proc_cache = (0.0, None)
-    return True
+    with _process_snapshot_state_lock:
+        if (provider is None or provider is not _process_snapshot_provider
+                or (generation is not None
+                    and generation != _process_snapshot_provider_generation)):
+            return False
+        _process_snapshot_provider_generation += 1
+        _process_snapshot_provider_retired = True
+        _proc_cache = (0.0, None)
+        return True
+
+
+def _process_registration_is_current(provider, generation: int) -> bool:
+    """Check the active registration while holding the process snapshot state lock."""
+    return (provider is _process_snapshot_provider
+            and generation == _process_snapshot_provider_generation
+            and not _process_snapshot_provider_retired)
 
 
 def _process_snapshot_on_gui_thread() -> bool:
@@ -224,55 +237,53 @@ def cached_process_snapshot(max_age: float) -> ProcessSnapshot:
 
     from angerona.telemetry.process_snapshot_worker import unavailable
 
-    provider = _process_snapshot_provider
-    generation = _process_snapshot_provider_generation
-    retired = _process_snapshot_provider_retired
-    if retired:
-        return unavailable("process snapshot provider retired")
+    if not _process_snapshot_state_lock.acquire(blocking=False):
+        return unavailable("process registration read busy")
+    try:
+        provider = _process_snapshot_provider
+        generation = _process_snapshot_provider_generation
+        if _process_snapshot_provider_retired:
+            return unavailable("process snapshot provider retired")
+    finally:
+        _process_snapshot_state_lock.release()
     if not _proc_cache_lock.acquire(blocking=False):
         return unavailable("process cache read busy")
     try:
-        if (provider is not _process_snapshot_provider
-                or generation != _process_snapshot_provider_generation
-                or retired != _process_snapshot_provider_retired
-                or _process_snapshot_provider_retired):
-            return unavailable("provider lifecycle changed")
-
-        cache = _proc_cache
-        if type(cache) is not tuple or len(cache) != 2:
-            return unavailable("process cache receipt invalid")
-        timestamp, receipt = cache
-        if (isinstance(timestamp, bool)
-                or not isinstance(timestamp, (int, float))
-                or not math.isfinite(timestamp)):
-            return unavailable("process cache receipt invalid")
-        if timestamp <= 0.0 or receipt is None:
-            return unavailable("process cache empty")
-        if type(receipt) is not ProcessSnapshot:
-            return unavailable("process cache receipt invalid")
-
-        age = time.monotonic() - timestamp
-        if not math.isfinite(age) or not 0.0 <= age < max_age:
-            return unavailable("process cache stale")
-        # Provider registration intentionally avoids this lock so Qt lifecycle
-        # callbacks never wait behind collection.  Recheck after reading the
-        # cache to reject a replacement that raced this cache-only admission.
-        if (provider is not _process_snapshot_provider
-                or generation != _process_snapshot_provider_generation
-                or retired != _process_snapshot_provider_retired
-                or _process_snapshot_provider_retired):
-            return unavailable("provider lifecycle changed")
-        return receipt
+        now = time.monotonic()
+        if not _process_snapshot_state_lock.acquire(blocking=False):
+            return unavailable("process registration read busy")
+        try:
+            if not _process_registration_is_current(provider, generation):
+                return unavailable("provider lifecycle changed")
+            cache = _proc_cache
+            if type(cache) is not tuple or len(cache) != 2:
+                return unavailable("process cache receipt invalid")
+            timestamp, receipt = cache
+            if (isinstance(timestamp, bool)
+                    or not isinstance(timestamp, (int, float))
+                    or not math.isfinite(timestamp)):
+                return unavailable("process cache receipt invalid")
+            if timestamp <= 0.0 or receipt is None:
+                return unavailable("process cache empty")
+            if type(receipt) is not ProcessSnapshot:
+                return unavailable("process cache receipt invalid")
+            age = now - timestamp
+            if not math.isfinite(age) or not 0.0 <= age < max_age:
+                return unavailable("process cache stale")
+            return receipt
+        finally:
+            _process_snapshot_state_lock.release()
     finally:
         _proc_cache_lock.release()
 
 
 def process_snapshot(max_age: float | None = None) -> ProcessSnapshot:
     """Collect shared process evidence for the current registration."""
+    with _process_snapshot_state_lock:
+        provider = _process_snapshot_provider
+        generation = _process_snapshot_provider_generation
     return _process_snapshot(
-        max_age,
-        expected_provider=_process_snapshot_provider,
-        expected_generation=_process_snapshot_provider_generation,
+        max_age, expected_provider=provider, expected_generation=generation,
     )
 
 
@@ -301,12 +312,13 @@ def _process_snapshot(
     global _proc_cache
     provider = expected_provider
     generation = expected_generation
-    retired = _process_snapshot_provider_retired
+    with _process_snapshot_state_lock:
+        retired = _process_snapshot_provider_retired
+        current = _process_registration_is_current(provider, generation)
     if retired:
         from angerona.telemetry.process_snapshot_worker import unavailable
         return unavailable("process snapshot provider retired")
-    if (provider is not _process_snapshot_provider
-            or generation != _process_snapshot_provider_generation):
+    if not current:
         from angerona.telemetry.process_snapshot_worker import unavailable
         return unavailable("provider lifecycle changed")
     if provider is not None and _process_snapshot_on_gui_thread():
@@ -320,28 +332,25 @@ def _process_snapshot(
     acquired = _proc_cache_lock.acquire(timeout=_PROCESS_CACHE_ADMISSION_SECONDS)
     if not acquired:
         from angerona.telemetry.process_snapshot_worker import unavailable
-        ts, cached = _proc_cache
         now = time.monotonic()
-        if (provider is _process_snapshot_provider
-                and generation == _process_snapshot_provider_generation
-                and retired == _process_snapshot_provider_retired
-                and not _process_snapshot_provider_retired
-                and ttl > 0 and ts > 0.0 and type(cached) is ProcessSnapshot
-                and 0.0 <= (now - ts) < ttl):
-            return cached
+        with _process_snapshot_state_lock:
+            ts, cached = _proc_cache
+            if (_process_registration_is_current(provider, generation)
+                    and ttl > 0 and ts > 0.0 and type(cached) is ProcessSnapshot
+                    and 0.0 <= (now - ts) < ttl):
+                return cached
         return unavailable("process cache admission deadline")
     try:
-        if (provider is not _process_snapshot_provider
-                or generation != _process_snapshot_provider_generation
-                or retired != _process_snapshot_provider_retired
-                or _process_snapshot_provider_retired):
+        now = time.monotonic()
+        with _process_snapshot_state_lock:
+            current = _process_registration_is_current(provider, generation)
+            if current and ttl > 0:
+                ts, cached = _proc_cache
+                if ts > 0.0 and cached is not None and 0.0 <= (now - ts) < ttl:
+                    return cached
+        if not current:
             from angerona.telemetry.process_snapshot_worker import unavailable
             return unavailable("provider lifecycle changed")
-        now = time.monotonic()
-        if ttl > 0:
-            ts, cached = _proc_cache
-            if ts > 0.0 and cached is not None and 0.0 <= (now - ts) < ttl:
-                return cached
         if provider is None:
             # Direct offline callers and inert tests retain the local collector.
             # Production lifecycle registers its unstarted owner before modules.
@@ -354,15 +363,13 @@ def _process_snapshot(
                     raise TypeError("inventory provider receipt")
             except Exception as exc:
                 receipt = unavailable(type(exc).__name__)
-        if (provider is not _process_snapshot_provider
-                or generation != _process_snapshot_provider_generation
-                or retired != _process_snapshot_provider_retired
-                or _process_snapshot_provider_retired):
-            from angerona.telemetry.process_snapshot_worker import unavailable
-            return unavailable("provider lifecycle changed")
-        # Anchor before dispatch; provider duration never extends evidence TTL.
-        _proc_cache = (now, receipt)
-        return receipt
+        with _process_snapshot_state_lock:
+            if _process_registration_is_current(provider, generation):
+                # Anchor before dispatch; provider duration never extends evidence TTL.
+                _proc_cache = (now, receipt)
+                return receipt
+        from angerona.telemetry.process_snapshot_worker import unavailable
+        return unavailable("provider lifecycle changed")
     finally:
         _proc_cache_lock.release()
 
