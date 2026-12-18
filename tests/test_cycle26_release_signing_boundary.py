@@ -102,6 +102,24 @@ def test_repository_policy_enforces_fail_closed_release_boundary() -> None:
     assert validate(ROOT) == []
 
 
+@pytest.mark.parametrize("timeout", [60, 151])
+def test_release_policy_requires_exact_windows_preparation_timeout(
+    tmp_path: Path, timeout: int,
+) -> None:
+    root = _mutated_workflows(
+        tmp_path,
+        lambda text: text.replace(
+            "    timeout-minutes: 150\n    outputs:\n      artifact-tag:",
+            f"    timeout-minutes: {timeout}\n    outputs:\n      artifact-tag:",
+            1,
+        ),
+    )
+    assert any(
+        "release job prepare-windows runner/timeout is not exact" in error
+        for error in validate(root)
+    )
+
+
 def test_repository_policy_rejects_exportable_signing_secret_in_any_workflow(
     tmp_path: Path,
 ) -> None:
