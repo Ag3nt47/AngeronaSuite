@@ -75,6 +75,34 @@ Register-ScheduledTask `
     -Force | Out-Null
 """
 
+# schtasks.exe uses a nonzero exit status for both missing and inaccessible tasks.
+# Query the same native Task Scheduler API as installed_autostart instead, and
+# accept only its exact file-not-found HRESULT from GetTask as evidence of absence.
+_QUERY_TASK_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+try {
+    $scheduler = New-Object -ComObject 'Schedule.Service'
+    $null = $scheduler.Connect()
+    $folder = $scheduler.GetFolder('\')
+} catch { exit 2 }
+try {
+    $task = $folder.GetTask($env:ANGERONA_AUTOSTART_TASK)
+} catch {
+    $failure = $_.Exception
+    for ($i = 0; $i -lt 4 -and $null -ne $failure; $i++) {
+        if ($failure.HResult -eq -2147024894) { # 0x80070002
+            [Console]::WriteLine('missing')
+            exit 0
+        }
+        $failure = $failure.InnerException
+    }
+    exit 2
+}
+if ($null -eq $task) { exit 2 }
+[Console]::WriteLine('present')
+exit 0
+"""
+
 
 def _target_command() -> str:
     """The exact command line Task Scheduler should launch at logon."""
@@ -529,14 +557,18 @@ def enable_autostart() -> bool:
 def _windows_task_exists() -> bool | None:
     """True/False if the logon task is (not) registered; None if unknown."""
     try:
+        env = dict(os.environ, ANGERONA_AUTOSTART_TASK=TASK_NAME)
         result = subprocess.run(
-            [str(_SCHTASKS), "/query", "/tn", TASK_NAME],
+            [str(_POWERSHELL), "-NoProfile", "-NonInteractive", "-Command",
+             _QUERY_TASK_SCRIPT],
             capture_output=True, text=True, timeout=10,
-            creationflags=_CREATE_NO_WINDOW,
+            creationflags=_CREATE_NO_WINDOW, env=env,
         )
+        if result.returncode != 0 or result.stderr.strip():
+            return None
+        return {"present": True, "missing": False}.get(result.stdout.strip())
     except Exception:
         return None
-    return result.returncode == 0
 
 
 def disable_autostart() -> bool:
