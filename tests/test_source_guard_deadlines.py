@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -146,8 +147,10 @@ def test_expiry_after_serialization_prevents_final_digest(source, clock, monkeyp
         hashed.append(raw)
         return original_hash(raw)
 
-    monkeypatch.setattr(sg.json, "dumps", expire)
-    monkeypatch.setattr(sg.hashlib, "sha256", record)
+    # Replace SourceGuard's module bindings instead of mutating the process-wide
+    # json/hashlib modules while unrelated test workers may still be retiring.
+    monkeypatch.setattr(sg, "json", SimpleNamespace(dumps=expire))
+    monkeypatch.setattr(sg, "hashlib", SimpleNamespace(sha256=record))
     with pytest.raises(SourceGuardTimeout):
         SourceGuard.capture(source, deadline=101)
     assert len(hashed) == 2

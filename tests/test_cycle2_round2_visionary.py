@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from angerona.core.action_policy import compare_current, evaluate_shadow
 from angerona.core.assistant import Assistant, ToolKind
 
@@ -98,8 +100,14 @@ def test_aria_preview_audit_is_bounded_shadow_data_and_does_not_execute() -> Non
     audit = audits[0]
     assert audit["current_decision"] == "STAGE"
     assert audit["shadow_decision"] == "DENY"
-    assert audit["aligned"] is True and len(audit["digest"]) == 64
-    assert "4321" not in repr(audit), "audit metadata must contain no raw arguments"
+    assert audit["aligned"] is True
+    assert set(audit) == {
+        "shadow_only", "policy_version", "current_decision", "shadow_decision",
+        "aligned", "digest", "diagnostics",
+    }
+    assert re.fullmatch(r"[a-f0-9]{64}", audit["digest"])
+    metadata = {key: value for key, value in audit.items() if key != "digest"}
+    assert "4321" not in repr(metadata), "audit metadata must contain no raw arguments"
     assert compare_current("STAGE", evaluate_shadow(
         {"kind": "assistant", "id": "aria"}, {"name": "contain"},
         {"kind": "tool", "id": "contain"},
