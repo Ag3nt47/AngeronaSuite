@@ -89,7 +89,9 @@ jobs:
   prepare-windows:
     needs: verify-release-source
     runs-on: windows-latest
-    timeout-minutes: 60
+    # Recent Windows test runs alone took up to 72 minutes, before freezing
+    # the executables and preparing the unsigned payload evidence.
+    timeout-minutes: 150
     outputs:
       artifact-tag: ${{ steps.artifact_name.outputs.tag }}
     permissions:

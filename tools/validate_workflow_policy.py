@@ -51,7 +51,7 @@ _RELEASE_JOB_SCHEMA: dict[str, tuple[frozenset[str], str, int]] = {
             "needs", "runs-on", "timeout-minutes", "outputs", "permissions", "steps",
         }),
         "windows-latest",
-        60,
+        150,
     ),
     "finalize-release-authority": (
         frozenset({
