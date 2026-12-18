@@ -118,6 +118,8 @@ def validate_current_versions(root: Path, *, readme: str | None = None) -> list[
         ("README.md", readme, r"(?m)^##[ \t]+Current development:[ \t]+v([^\s]+)[ \t]*$", "current-development heading"),
         ("ANGERONA_CAPABILITIES.md", _version_text(root, "ANGERONA_CAPABILITIES.md", errors),
          r"(?m)^Current development version:[ \t]+\*\*v([^\s*]+)\*\*", "current-development header"),
+        ("docs/github-updates.md", _version_text(root, "docs/github-updates.md", errors),
+         r"(?m)^Current development version:[ \t]+\*\*v([^\s*]+)\*\*", "current-development header"),
     ]
     for relative, text, pattern, label in documents:
         if text is None:

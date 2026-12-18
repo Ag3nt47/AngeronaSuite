@@ -31,6 +31,11 @@ def _version_fixture(root: Path, version: str = "1.14.1") -> None:
     (root / "ANGERONA_CAPABILITIES.md").write_text(
         f"Current development version: **v{version}**.\n", encoding="utf-8",
     )
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs/github-updates.md").write_text(
+        f"# GitHub update checks\n\nCurrent development version: **v{version}**.\n",
+        encoding="utf-8",
+    )
     (root / "CHANGELOG.md").write_text(f"# Changelog\n\n## {version} — current\n", encoding="utf-8")
     (root / "tools").mkdir(exist_ok=True)
     (root / "tools/Show-AngeronaStartupRecovery.ps1").write_text(
@@ -140,6 +145,7 @@ def test_checker_detects_marker_and_module_drift(tmp_path):
     ("llms.txt", "Version: 1.14.1", "Version: 1.14.0"),
     ("llms.txt", "LATEST (v1.14.1", "LATEST (v1.14.0"),
     ("ANGERONA_CAPABILITIES.md", "v1.14.1", "v1.14.0"),
+    ("docs/github-updates.md", "v1.14.1", "v1.14.0"),
     ("CHANGELOG.md", "1.14.1", "1.14.0"),
     ("tools/Show-AngeronaStartupRecovery.ps1", "Angerona 1.14.1", "Angerona 1.14.0"),
     ("tools/Show-AngeronaStartupRecovery.ps1", "ANGERONA  1.14.1", "ANGERONA  1.14.0"),
@@ -157,9 +163,13 @@ def test_checker_rejects_current_version_drift(tmp_path, relative, old, new):
 
 def test_checker_keeps_historical_and_component_versions_independent(tmp_path):
     _version_fixture(tmp_path)
-    for relative in ("README.md", "ANGERONA_CAPABILITIES.md", "CHANGELOG.md"):
+    for relative in (
+        "README.md", "ANGERONA_CAPABILITIES.md", "docs/github-updates.md", "CHANGELOG.md",
+    ):
         with (tmp_path / relative).open("a", encoding="utf-8") as stream:
             stream.write("\n## Historical 1.14.0 evidence\nUnchanged component version: 1.14.0.\n")
+    with (tmp_path / "docs/github-updates.md").open("a", encoding="utf-8") as stream:
+        stream.write("[1.14.0 notes](releases/v1.14.0.md)\n")
     with (tmp_path / "llms.txt").open("a", encoding="utf-8") as stream:
         stream.write("\n## LATEST (v1.14.0 — historical checkpoint)\nVersion: 1.14.0\n")
     modules = tmp_path / "src/angerona/modules"
@@ -211,7 +221,7 @@ def test_checker_reads_package_version_without_executing_package(tmp_path):
 
 @pytest.mark.parametrize("relative", [
     "pyproject.toml", "src/angerona/__init__.py", "README.md", "llms.txt",
-    "ANGERONA_CAPABILITIES.md", "CHANGELOG.md",
+    "ANGERONA_CAPABILITIES.md", "docs/github-updates.md", "CHANGELOG.md",
     "tools/Show-AngeronaStartupRecovery.ps1",
 ])
 def test_checker_holds_missing_current_version_metadata(tmp_path, relative):
@@ -224,7 +234,7 @@ def test_checker_bounds_metadata_and_accepts_windows_line_endings(tmp_path, monk
     _version_fixture(tmp_path)
     for relative in (
         "pyproject.toml", "src/angerona/__init__.py", "README.md", "llms.txt",
-        "ANGERONA_CAPABILITIES.md", "CHANGELOG.md",
+        "ANGERONA_CAPABILITIES.md", "docs/github-updates.md", "CHANGELOG.md",
         "tools/Show-AngeronaStartupRecovery.ps1",
     ):
         path = tmp_path / relative
