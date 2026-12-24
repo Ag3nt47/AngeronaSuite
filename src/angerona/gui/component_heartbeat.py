@@ -177,6 +177,9 @@ class ComponentHeartbeatModel:
 class ComponentHeartbeatStrip(QAbstractButton):
     """Small EKG lanes; polling reads only an in-memory copied publication.
 
+    The wave holds still under Chill and while minimized; lane freshness is
+    still polled and repainted.
+
     A waveform means recent liveness evidence for that exact generation. It
     does not attest sensor coverage, security health, trust or response policy.
     """
@@ -199,6 +202,7 @@ class ComponentHeartbeatStrip(QAbstractButton):
         self._source = None
         self._details_dialog = None
         self._description = ""
+        self._painted_lanes: tuple = ()
         self._signing_source = None
         self._signature_description = ""
         self._signature_marker = QToolButton(self)
@@ -291,16 +295,29 @@ class ComponentHeartbeatStrip(QAbstractButton):
             self.setAccessibleName(f"Component heartbeats. {description}")
             self.setAccessibleDescription("Open heartbeat ages, exact generations and unavailable reasons. Press Enter or Space.")
             self.setToolTip(f"<p>{html.escape(description)}</p><p>Click for real heartbeat evidence. Liveness does not verify security coverage.</p>")
-        if self.isVisible() and any(row.fresh for row in records):
-            self._animation_timer.start()
+        animate = any(row.fresh for row in records) and self._animation_allowed()
+        if animate:
+            if not self._animation_timer.isActive():
+                self._animation_timer.start()
         else:
             self._animation_timer.stop()
         self.snapshot_changed.emit()
-        self.update()
+        # Repaint only for a visible change. A moving wave is driven by the
+        # animation timer; a still one looks the same until a lane flips.
+        lanes = tuple((row.role, row.fresh) for row in records)
+        if animate or lanes != self._painted_lanes:
+            self._painted_lanes = lanes
+            self.update()
+
+    def _animation_allowed(self) -> bool:
+        """The moving trace is cosmetic; liveness polling never depends on it."""
+        from angerona.core.background_pacing import get_pacing_controller
+        return (self.isVisible() and not self.window().isMinimized()
+                and not get_pacing_controller().chill_active())
 
     def _animate(self) -> None:
         # Freshness is evaluated again even if the supplier stops updating.
-        if not any(row.fresh for row in self.snapshot()) or not self.isVisible():
+        if not any(row.fresh for row in self.snapshot()) or not self._animation_allowed():
             self._sync_presentation(self._clock())
             return
         self.update()
