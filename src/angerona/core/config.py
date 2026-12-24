@@ -298,6 +298,12 @@ class Config:
     ollama_model: str = "llama3"
     github_repo: str = "Ag3nt47/AngeronaSuite"  # canonical update source
     github_daily_check_enabled: bool = False  # opt-in public GitHub metadata; never auto-installs
+    # Opt-in automatic updates. The first checks every 30 minutes and prepares an
+    # isolated candidate in the background; the second also requests the reviewed
+    # activation and restart at a safe moment. Both stay off unless the operator
+    # turns them on, and neither replaces plan verification or supervised STOP.
+    github_auto_update_enabled: bool = False
+    github_auto_install_enabled: bool = False
     startup_recovery_enabled: bool = True     # user-authorized verified source recovery after failed startup
     startup_recovery_github_enabled: bool = True  # public canonical source downloads; never host uploads
     github_tools_enabled: bool = True
@@ -737,6 +743,12 @@ class Config:
                     cfg.github_repo = "Ag3nt47/AngeronaSuite"
                 cfg.github_daily_check_enabled = _bool_setting(
                     data, "github_daily_check_enabled", cfg.github_daily_check_enabled)
+                cfg.github_auto_update_enabled = _bool_setting(
+                    data, "github_auto_update_enabled", cfg.github_auto_update_enabled)
+                # Automatic install is meaningless, and never honored, without
+                # the automatic check that prepares the candidate.
+                cfg.github_auto_install_enabled = cfg.github_auto_update_enabled and _bool_setting(
+                    data, "github_auto_install_enabled", cfg.github_auto_install_enabled)
                 for name in ("github_tools_enabled", "github_tools_auto_prepare", "github_tools_allow_download",
                              "github_tools_daily_update_enabled", "community_rules_enabled",
                              "community_playbooks_enabled"):
@@ -1348,6 +1360,9 @@ class Config:
                     "ollama_model": self.ollama_model,
                     "github_repo": self.github_repo,
                     "github_daily_check_enabled": self.github_daily_check_enabled,
+                    "github_auto_update_enabled": self.github_auto_update_enabled is True,
+                    "github_auto_install_enabled": (self.github_auto_update_enabled is True
+                                                    and self.github_auto_install_enabled is True),
                     "startup_recovery_enabled": self.startup_recovery_enabled,
                     "startup_recovery_github_enabled": self.startup_recovery_github_enabled,
                     "theme": self.theme,

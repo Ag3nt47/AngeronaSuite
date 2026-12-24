@@ -9853,7 +9853,8 @@ class SettingsDialog(QDialog):
                      "_aria_push_chk", "_aria_inbox_chk", "_aria_egress_chk",
                      "_aria_awareness_chk", "_aria_always_listen_chk",
                      "_aria_hands_chk", "_teams_chk", "_teams_skip_chk", "_mob_chk",
-                     "_github_daily_check", "_github_tools_allow_download"):
+                     "_github_daily_check", "_github_auto_update", "_github_auto_install",
+                     "_github_tools_allow_download"):
             widget = getattr(self, name, None)
             if widget is not None:
                 widget.setChecked(False)
@@ -10235,6 +10236,28 @@ class SettingsDialog(QDialog):
         self._github_daily_check.setChecked(bool(getattr(self._cfg, "github_daily_check_enabled", False)))
         self._github_daily_check.setToolTip("Checks canonical Angerona metadata. Prompts before downloading an isolated source candidate, preserves user edits, and keeps activation as a separate reviewed phase.")
         lay.addWidget(self._github_daily_check)
+        # Opt-in automation of the same reviewed phases. Both start off.
+        self._github_auto_update = QCheckBox(
+            "Check GitHub every 30 minutes and download new versions in the background (network)")
+        self._github_auto_update.setChecked(getattr(self._cfg, "github_auto_update_enabled", False) is True)
+        self._github_auto_update.setToolTip(
+            "Downloads a newer canonical source revision into an isolated, verified candidate without "
+            "asking first. Local edits are preserved and the running installation stays unchanged until "
+            "you choose Update Now. Conflicts, dependency changes or a changed checkout wait for your review.")
+        lay.addWidget(self._github_auto_update)
+        self._github_auto_install = QCheckBox(
+            "Install downloaded updates and restart automatically (waits for running work)")
+        self._github_auto_install.setChecked(
+            self._github_auto_update.isChecked()
+            and getattr(self._cfg, "github_auto_install_enabled", False) is True)
+        self._github_auto_install.setEnabled(self._github_auto_update.isChecked())
+        self._github_auto_install.setToolTip(
+            "Applies a verified update through the normal STOP and the external launch controller, then "
+            "restarts Angerona. This trusts what the canonical repository's main branch publishes; plan "
+            "verification, exact native retirement and maintenance checks still apply. A failed attempt "
+            "is retried after 30 minutes.")
+        self._github_auto_update.toggled.connect(self._on_auto_update_staged)
+        lay.addWidget(self._github_auto_install)
         self._update_status = QLabel("Update status has not been checked. Downloads preserve the running installation.")
         self._update_status.setTextFormat(Qt.PlainText)
         self._update_status.setWordWrap(True)
@@ -10249,6 +10272,7 @@ class SettingsDialog(QDialog):
             self._shared_update_controller.status_changed.connect(self._shared_update_status)
             self._shared_update_controller.check_busy_changed.connect(self._shared_update_busy)
             self._github_daily_check.toggled.connect(self._on_daily_update_staged)
+            self._github_auto_update.toggled.connect(self._on_daily_update_staged)
             from angerona.gui.action_progress import ActionProgressView
             self._update_progress_view = ActionProgressView(self._shared_update_controller.activities,
                 self, config=self._cfg)
@@ -12588,8 +12612,16 @@ class SettingsDialog(QDialog):
         controller = self._shared_update_controller
         if controller is not None:
             controller.set_daily_preference(
-                self._github_daily_check.isChecked() or self._github_tools_daily_update.isChecked(),
+                self._github_daily_check.isChecked() or self._github_tools_daily_update.isChecked()
+                or self._github_auto_update.isChecked(),
             )
+
+    @Slot(bool)
+    def _on_auto_update_staged(self, enabled: bool) -> None:
+        """Automatic install is only offered together with automatic updates."""
+        self._github_auto_install.setEnabled(enabled)
+        if not enabled:
+            self._github_auto_install.setChecked(False)
 
     def _detach_update_controller(self) -> None:
         controller = getattr(self, "_shared_update_controller", None)
@@ -12864,6 +12896,9 @@ class SettingsDialog(QDialog):
         candidate.ollama_model = self._ollama_model.text().strip()
         candidate.github_repo = self._github_repo.text().strip()
         candidate.github_daily_check_enabled = self._github_daily_check.isChecked()
+        candidate.github_auto_update_enabled = self._github_auto_update.isChecked()
+        candidate.github_auto_install_enabled = (
+            self._github_auto_update.isChecked() and self._github_auto_install.isChecked())
         candidate.github_tools_enabled = self._github_tools_enabled.isChecked()
         candidate.github_tools_auto_prepare = self._github_tools_auto_prepare.isChecked()
         candidate.github_tools_allow_download = self._github_tools_allow_download.isChecked()

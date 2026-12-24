@@ -77,6 +77,8 @@ SETUP_PROFILES: dict[str, dict[str, object]] = {
         "spyware_network_enabled": False,
         "spyware_beacon_enabled": False,
         "github_daily_check_enabled": False,
+        "github_auto_update_enabled": False,
+        "github_auto_install_enabled": False,
         "github_tools_daily_update_enabled": False,
         "recorder_witness_enabled": False,
     },
@@ -105,6 +107,8 @@ SETUP_PROFILES: dict[str, dict[str, object]] = {
         "spyware_network_enabled": False,
         "spyware_beacon_enabled": False,
         "github_daily_check_enabled": False,
+        "github_auto_update_enabled": False,
+        "github_auto_install_enabled": False,
         "github_tools_daily_update_enabled": False,
         "recorder_witness_enabled": False,
     },
@@ -133,6 +137,8 @@ SETUP_PROFILES: dict[str, dict[str, object]] = {
         "spyware_network_enabled": False,
         "spyware_beacon_enabled": False,
         "github_daily_check_enabled": False,
+        "github_auto_update_enabled": False,
+        "github_auto_install_enabled": False,
         "github_tools_daily_update_enabled": False,
         "recorder_witness_enabled": False,
     },
@@ -688,6 +694,16 @@ STEPS: tuple[Step, ...] = (
                   note="Off until enabled. Prompts before downloading an isolated source candidate; "
                        "user edits are preserved and conflicts block activation. Source preparation provides static checks; "
                        "activation remains held for separate application validation. Checks run while Angerona is open."),
+            Field("check", "github_auto_update_enabled",
+                  "Check GitHub every 30 minutes and download new versions in the background (network)",
+                  note="Off until enabled. Downloads a newer canonical source revision into an isolated, verified "
+                       "candidate without asking first. Local edits are preserved and the running installation "
+                       "stays unchanged until you choose Update Now. Conflicts or dependency changes wait for review."),
+            Field("check", "github_auto_install_enabled",
+                  "Install downloaded updates and restart automatically",
+                  note="Off until enabled; needs the option above. Applies a verified update through the normal STOP "
+                       "and the external launch controller, waiting for running work. This trusts what the canonical "
+                       "repository's main branch publishes. A failed attempt is retried after 30 minutes."),
             Field("check", "startup_recovery_enabled", "Automatically try verified recovery after source startup fails",
                   note="On by default. Applies next startup; keeps original edits privately. "
                        "Off keeps startup checks and the independent recovery screen available."),
@@ -1032,6 +1048,10 @@ def validate_setup(values: dict[str, object]) -> list[str]:
         errors.append("GitHub repository must use the owner/repository form.")
     if values.get("github_daily_check_enabled") and repo != "Ag3nt47/AngeronaSuite":
         errors.append("Daily updates require the canonical repository Ag3nt47/AngeronaSuite.")
+    if values.get("github_auto_update_enabled") and repo != "Ag3nt47/AngeronaSuite":
+        errors.append("Automatic updates require the canonical repository Ag3nt47/AngeronaSuite.")
+    if values.get("github_auto_install_enabled") and not values.get("github_auto_update_enabled"):
+        errors.append("Automatic install requires automatic update checks to be enabled.")
     return errors
 
 
@@ -1429,7 +1449,8 @@ if _HAVE_QT:
                 "aria_voice_cloud_tts", "aria_research_egress", "aria_push_enabled",
                 "aria_inbox_enabled", "teams_bot_enabled", "mobile_enabled",
                 "spyware_network_enabled", "spyware_beacon_enabled",
-                "github_daily_check_enabled", "github_tools_daily_update_enabled",
+                "github_daily_check_enabled", "github_auto_update_enabled",
+                "github_auto_install_enabled", "github_tools_daily_update_enabled",
                 "github_tools_allow_download",
             ) if values.get(key)]
             return (
@@ -1507,7 +1528,8 @@ if _HAVE_QT:
                 "aria_inbox_enabled", "teams_bot_enabled", "mobile_enabled",
                 "siem_host", "remote_bridge_mode", "ioc_feed_url",
                 "spyware_network_enabled", "spyware_beacon_enabled",
-                "github_daily_check_enabled", "github_tools_daily_update_enabled",
+                "github_daily_check_enabled", "github_auto_update_enabled",
+                "github_tools_daily_update_enabled",
             ))
             if outbound and QMessageBox.question(
                 self, "Confirm optional network features",

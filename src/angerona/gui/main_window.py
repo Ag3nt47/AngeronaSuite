@@ -262,6 +262,19 @@ def _dashboard_refresh_plan(
     return (1_000, 1, 2, 4, 12)           # original full-mode cadence
 
 
+
+def _release_source_activation_handoff(window) -> None:
+    """Return an approved source update whose STOP did not start; nothing is applied."""
+    value = getattr(window, "_source_activation_handoff", None)
+    if value is None:
+        return
+    window._source_activation_handoff = None
+    window._source_activation_stop_binding = None
+    controller = getattr(window, "_update_controller", None)
+    if controller is not None:
+        controller.reject_activation_handoff(value)
+
+
 class MainWindow(QMainWindow):
     _ASSESSMENT_DWELL_SECONDS = 9.0
     # Quiet Chill panels can refresh every 120 seconds; old results still
@@ -1072,9 +1085,30 @@ class MainWindow(QMainWindow):
         self._update_controller.activation_held.connect(self._on_source_activation_held)
         updates_menu = self.menuBar().addMenu("Updates")
         updates_menu.addAction("Check GitHub now", self._update_controller.check_now)
+        self._update_now_action = updates_menu.addAction("Update Now", self._update_now)
+        self._update_now_action.setEnabled(False)
+        self._update_now_action.setToolTip(
+            "Lights up when a downloaded and verified update is ready to apply.")
         updates_menu.addAction("Source update storage…", self._show_source_update_storage)
         self._source_update_storage_dialog = None
         QApplication.instance().aboutToQuit.connect(self._update_controller.close)
+        # Opt-in automation of the reviewed phases above; off unless the operator
+        # turned on automatic updates in Settings. It adds no authority.
+        from angerona.gui.auto_update_pilot import AutoUpdatePilot
+        from angerona.gui.update_emblem import UpdateEmblem
+        self._update_emblem = UpdateEmblem(self)
+        self._update_emblem.clicked.connect(self._on_update_emblem_clicked)
+        self.statusBar().addPermanentWidget(self._update_emblem)
+        self._auto_update_pilot = AutoUpdatePilot(
+            self._update_controller, self._notifications,
+            busy=self._auto_update_busy,
+            confirm=self._on_source_activation_ready,
+            explain=self._update_message,
+            stopping=lambda: bool(getattr(self, "_termination_started", False)),
+            parent=self)
+        self._auto_update_pilot.state_changed.connect(self._on_auto_update_state)
+        self._update_controller.check_busy_changed.connect(self._on_update_check_busy)
+        QApplication.instance().aboutToQuit.connect(self._auto_update_pilot.close)
         from angerona.gui.storage_controls import StorageWarningController
         self._storage_warning_controller = StorageWarningController(
             self.config, self.manager, self, self._show_settings, notifications=self._notifications)
@@ -6397,6 +6431,9 @@ class MainWindow(QMainWindow):
         if not report.available:
             self._notifications.remove("update-available")
             return
+        pilot = getattr(self, "_auto_update_pilot", None)
+        if pilot is not None and pilot.offer(report):
+            return  # Opted-in background download; its own notices follow.
         key = report.remote_revision if report.source_status == "different" else report.release_tag
         if controller.manual_report(report):
             self._update_prompt_revision = key
@@ -6452,6 +6489,9 @@ class MainWindow(QMainWindow):
     def _on_source_candidate_ready(self, value: dict) -> None:
         if not isValid(self) or not self._update_controller.alive():
             return
+        pilot = getattr(self, "_auto_update_pilot", None)
+        if pilot is not None and pilot.candidate(value):
+            return  # A background result never opens a dialog.
         if not value.get("ok"):
             self._update_message("Source candidate held", "The original installation is unchanged.\n\n" + str(value.get("error", "Preparation failed."))[:2048])
             return
@@ -6484,6 +6524,9 @@ class MainWindow(QMainWindow):
     def _on_source_activation_held(self, reason) -> None:
         if not isValid(self) or not self._update_controller.alive() or getattr(self, "_termination_started", False):
             return
+        pilot = getattr(self, "_auto_update_pilot", None)
+        if pilot is not None and pilot.held(reason):
+            return  # Reported through Notifications instead of interrupting.
         box = QMessageBox(self)
         box.setWindowTitle("Source activation held")
         box.setTextFormat(Qt.PlainText)
@@ -6509,6 +6552,9 @@ class MainWindow(QMainWindow):
                 or not controller._activation_current(preview.get("serial"))
                 or getattr(self, "_termination_started", False)):
             return
+        pilot = getattr(self, "_auto_update_pilot", None)
+        if pilot is not None and pilot.activation(preview):
+            return  # The opted-in pilot holds this plan for a safe moment.
         previous = getattr(self, "_source_activation_question", None)
         if previous is not None and isValid(previous):
             return
@@ -6557,21 +6603,79 @@ class MainWindow(QMainWindow):
             controller.decline_activation(preview["serial"])
 
     def _on_source_activation_requested(self, value) -> None:
+        # A STOP already being prepared was not requested for this update; it
+        # must not adopt the approval, so the unhanded delivery is cancelled.
         if (not isValid(self) or getattr(self, "_termination_started", False)
+                or getattr(self, "_termination_preparing", False)
                 or not self._update_controller.alive()):
             return
         binding = self._update_controller.accept_activation_handoff(value)
         if binding is None:
             return
         self._source_activation_stop_binding = binding
+        self._source_activation_handoff = value
         # The explicit question consents to the existing durable STOP. It does
         # not supply external native retirement or parent maintenance leases.
         try:
             self._terminate()
         finally:
-            if not getattr(self, "_termination_started", False):
-                self._source_activation_stop_binding = None
-                self._update_controller.reject_activation_handoff(value)
+            # STOP authorization is prepared on a worker, so an accepted STOP
+            # is normally still preparing here. Only a STOP that neither
+            # started nor is being prepared returns the approval; a failed
+            # preparation returns it from _poll_stop_preparation.
+            if not (getattr(self, "_termination_started", False)
+                    or getattr(self, "_termination_preparing", False)):
+                _release_source_activation_handoff(self)
+
+    def _auto_update_busy(self) -> str:
+        """Why now is not a safe moment for an automatic restart, or ''."""
+        if (getattr(self, "_termination_started", False)
+                or getattr(self, "_termination_preparing", False)):
+            return "Angerona is stopping."
+        if QApplication.activeModalWidget() is not None:
+            return "A dialog is waiting for your answer."
+        indicator = getattr(self, "loading_indicator", None)
+        if indicator is not None and indicator.active_count > 0:
+            return "Waiting for running work to finish: " + str(indicator.current_text)[:160]
+        return ""
+
+    def _update_now(self) -> None:
+        pilot = getattr(self, "_auto_update_pilot", None)
+        if pilot is None or not pilot.update_now():
+            self._on_update_status(
+                "No downloaded update is ready. Check GitHub now looks for one.")
+
+    def _on_update_emblem_clicked(self) -> None:
+        pilot = getattr(self, "_auto_update_pilot", None)
+        if pilot is not None and pilot.state.phase in {"held", "queued"}:
+            self._notifications.show()
+        else:
+            self._update_now()
+
+    def _on_update_check_busy(self, busy: bool) -> None:
+        pilot = getattr(self, "_auto_update_pilot", None)
+        emblem = getattr(self, "_update_emblem", None)
+        if pilot is None or emblem is None or not isValid(emblem):
+            return
+        state = pilot.state
+        if busy and state.phase == "idle":
+            emblem.set_phase("checking")
+        elif not busy and emblem.phase == "checking":
+            emblem.set_phase(state.phase, state.detail)
+
+    def _on_auto_update_state(self, state) -> None:
+        if not isValid(self):
+            return
+        emblem = getattr(self, "_update_emblem", None)
+        if emblem is not None and isValid(emblem):
+            emblem.set_phase(state.phase, state.detail)
+        action = getattr(self, "_update_now_action", None)
+        if action is not None:
+            usable = state.staged or state.phase in {"retry", "held"}
+            action.setEnabled(usable)
+            action.setText(f"Update Now · {state.label}" if usable and state.label else "Update Now")
+        if state.detail:
+            self._on_update_status(state.detail)
 
     def _open_settings(self) -> None:
         self._show_settings()
@@ -6650,6 +6754,9 @@ class MainWindow(QMainWindow):
                 self._apply_aria_control_settings_live()
                 self._apply_dashboard_mode_live()
                 self._update_controller.preferences_changed()
+                pilot = getattr(self, "_auto_update_pilot", None)
+                if pilot is not None:
+                    pilot.preferences_changed()
         except Exception as exc:
             self.console._append(f"[settings] saved preferences could not be fully applied: {exc}")
             QMessageBox.warning(self, "Settings", f"Saved preferences could not be fully applied:\n\n{exc}")
@@ -7700,6 +7807,8 @@ class MainWindow(QMainWindow):
         if not preparation.succeeded:
             # No UI/reader/mutation admission is closed on authorization failure.
             # The retained modeless dialog permits retry and keeps its lock usable.
+            # An approved source update waiting on this STOP is returned unapplied.
+            _release_source_activation_handoff(self)
             self._full_shutdown()
             question = self._stop_confirmation_dialog
             if preparation.authorization_held:

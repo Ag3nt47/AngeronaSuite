@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal, Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
                               QComboBox, QSpinBox, QDialogButtonBox, QMessageBox, QFileDialog)
 from shiboken6 import isValid
@@ -18,8 +19,11 @@ from angerona.gui.async_snapshot import AsyncSnapshot
 from angerona.gui.action_progress import ActionActivities
 from angerona.updater.github_updater import (UpdateReport, check_installed_updates,
                                              recall_installed_update)
+from angerona.updater import auto_update as auto_policy
 from angerona.updater.github_tool_updates import check_and_apply_github_tools
 from angerona.updater.source_stage import prepare_source_update
+
+_HOURLY_MS = 60 * 60 * 1000
 
 
 @dataclass(frozen=True)
@@ -47,8 +51,11 @@ def _read_check(
     tools_enabled: bool,
     allow_download: bool,
     recall: bool = False,
+    interval: int = auto_policy.DAILY_SECONDS,
 ) -> _Delivery:
-    report = check_installed_updates(state, root, force=origin == "manual")
+    # Only the opted-in automatic cadence shortens the unattended interval.
+    cadence = {} if interval == auto_policy.DAILY_SECONDS else {"interval": interval}
+    report = check_installed_updates(state, root, force=origin == "manual", **cadence)
     recalled = False
     if recall and origin == "daily" and report.status == "not_due":
         # A restart inside the daily interval makes no request, so the notice
@@ -73,6 +80,12 @@ def _read_stage(root: Path, staging: Path, target: str, cancelled: threading.Eve
         return {"ok": True, "result": prepare_source_update(root, staging, target, cancelled=cancelled.is_set)}
     except Exception as exc:
         return {"ok": False, "error": str(exc), "error_type": type(exc).__name__}
+
+
+def _read_automatic_stage(root: Path, state: Path, target: str, cancelled: threading.Event) -> dict:
+    """Opted-in background preparation; one reusable candidate per revision."""
+    value = auto_policy.prepare_automatic_candidate(root, state, target, cancelled=cancelled.is_set)
+    return dict(value, automatic=True, target=target)
 
 
 class _ActivationConsent:
@@ -539,6 +552,8 @@ class UpdateController(QObject):
         self._recall_pending = True
         self._daily_allowed = self._daily_preference()
         self._target = ""
+        self._download_automatic = False
+        self._last_automatic_request = 0.0
         self._closed = False
         self._cancelled = threading.Event()
         self.destroyed.connect(partial(_revoke, self._cancelled))
@@ -579,8 +594,11 @@ class UpdateController(QObject):
         self._activation_initial.timeout.connect(self._activation_resume.request)
         self._activation_initial.start()
         self._timer = QTimer(self)
-        self._timer.setInterval(60 * 60 * 1000)
+        self._timer.setInterval(_HOURLY_MS)
         self._timer.timeout.connect(self.check_daily)
+        application = QGuiApplication.instance()
+        if application is not None:
+            application.applicationStateChanged.connect(self._on_application_state)
         self._initial = QTimer(self)
         self._initial.setSingleShot(True)
         self._initial.setInterval(5000)
@@ -596,7 +614,45 @@ class UpdateController(QObject):
         return bool(
             getattr(self._config, "github_daily_check_enabled", False)
             or getattr(self._config, "github_tools_daily_update_enabled", False)
+            or self.automatic_updates()
         )
+
+    def automatic_updates(self) -> bool:
+        """The operator opted in to 30-minute checks and background preparation."""
+        return getattr(self._config, "github_auto_update_enabled", False) is True
+
+    def automatic_install(self) -> bool:
+        """Automatic install is honored only together with automatic updates."""
+        return (self.automatic_updates()
+                and getattr(self._config, "github_auto_install_enabled", False) is True)
+
+    @property
+    def activation_serial(self) -> int:
+        return self._activation_serial
+
+    def activation_pending(self, serial) -> bool:
+        """Whether this exact review generation still holds uncancelled consent."""
+        return self._activation_current(serial)
+
+    def _schedule_automatic(self, report: UpdateReport | None = None) -> None:
+        """Wake for the next opted-in attempt instead of polling every hour."""
+        if not self.alive() or not isValid(self._timer):
+            return
+        if not self._daily_allowed or not self.automatic_updates():
+            if self._timer.interval() != _HOURLY_MS:
+                self._timer.setInterval(_HOURLY_MS)
+            return
+        delay = auto_policy.next_check_delay(
+            report.next_check_at if report is not None else 0.0, time.time(),
+            auto_policy.AUTO_CHECK_SECONDS)
+        # Two seconds of slack keeps the wake-up after the persisted floor.
+        self._timer.start(int(delay * 1000) + 2000)
+
+    def _on_application_state(self, state) -> None:
+        """Returning to Angerona rechecks; the persisted interval limits requests."""
+        if (state == Qt.ApplicationActive and self.alive() and self.automatic_updates()
+                and time.monotonic() - self._last_automatic_request >= auto_policy.RESUME_MIN_SECONDS):
+            self.check_daily()
 
     def set_daily_preference(self, enabled: bool) -> None:
         """Suspend automatic delivery immediately while an opt-out is staged."""
@@ -617,6 +673,7 @@ class UpdateController(QObject):
         if not self.alive():
             return
         self.set_daily_preference(self._daily_preference())
+        self._schedule_automatic()
         if check_due:
             self.check_daily()
 
@@ -625,6 +682,7 @@ class UpdateController(QObject):
                 and not self._check.busy):
             self._origin = "daily"
             self._manual_claimed = False
+            self._last_automatic_request = time.monotonic()
             self._check.request()
 
     def check_now(self) -> None:
@@ -646,7 +704,8 @@ class UpdateController(QObject):
                        bool(getattr(self._config, "github_tools_enabled", False)
                             and getattr(self._config, "github_tools_daily_update_enabled", False)),
                        bool(getattr(self._config, "github_tools_allow_download", True)),
-                       self._origin == "daily" and self._recall_pending)
+                       self._origin == "daily" and self._recall_pending,
+                       auto_policy.check_interval(self.automatic_updates()))
 
     def prompt_eligible(self, report: UpdateReport) -> bool:
         return (self.alive() and report is self._last_report and self._last_serial == self._serial
@@ -687,6 +746,7 @@ class UpdateController(QObject):
         self._last_origin = "manual" if manual else "daily"
         self._last_epoch = delivery.epoch
         self._last_serial = delivery.serial
+        self._schedule_automatic(report)
         summary = report.summary()
         if delivery.tools is not None:
             summary += " " + delivery.tools.summary()
@@ -699,19 +759,32 @@ class UpdateController(QObject):
         if self.prompt_eligible(report) and report.available:
             self.update_available.emit(report)
 
-    def download_source_candidate(self, revision: str) -> None:
+    def download_source_candidate(self, revision: str, *, automatic: bool = False) -> bool:
+        """Prepare an isolated candidate; ``automatic`` needs the opted-in setting."""
         if not self.alive() or self._download.busy:
-            return
+            return False
+        automatic = automatic is True
+        if automatic and not self.automatic_updates():
+            return False
         report = self._last_report
         if (report is None or not self.prompt_eligible(report)
                 or revision != report.remote_revision or report.source_status != "different"):
             self.status_changed.emit("No observed source revision is eligible for preparation.")
-            return
+            return False
         self._target = revision
-        self._download_activity = self.activities.begin("source-candidate", "Preparing isolated source update candidate…", replace=True)
+        self._download_automatic = automatic
+        self._download_activity = self.activities.begin(
+            "source-candidate",
+            "Downloading the Angerona update in the background…" if automatic
+            else "Preparing isolated source update candidate…", replace=True)
         self._download.request()
+        return self._download.busy
 
     def _prepare_download(self):
+        if self._download_automatic:
+            return partial(_read_automatic_stage, self._source_root,
+                           Path(self._config.data_dir) / "github-updates",
+                           self._target, self._cancelled)
         return partial(_read_stage, self._source_root,
                        Path(self._config.data_dir) / "github-updates" / "stages",
                        self._target, self._cancelled)
@@ -734,6 +807,7 @@ class UpdateController(QObject):
             serial = self._serial
             self.check_busy_changed.emit(False)
             if self.alive() and serial == self._serial:
+                self._schedule_automatic()
                 self.status_changed.emit("The update check could not complete; update status is unknown.")
         elif status == "current":
             self.activities.finish(self._check_activity)

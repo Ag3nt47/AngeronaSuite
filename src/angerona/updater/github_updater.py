@@ -146,9 +146,10 @@ def _installed_base(state_dir: Path, source_root: Path) -> str:
     return receipt['target_revision'] if receipt is not None else local_source_revision(source_root)
 
 
-def check_installed_updates(state_dir: Path, source_root: Path, *, force: bool = False) -> UpdateReport:
+def check_installed_updates(state_dir: Path, source_root: Path, *, force: bool = False,
+                            interval: int = DAILY_SECONDS) -> UpdateReport:
     """Plain Qt-free reader; inputs may safely be captured by an AsyncSnapshot."""
-    return daily_update_check(state_dir, force=force,
+    return daily_update_check(state_dir, force=force, interval=interval,
                               revision_reader=lambda: _installed_base(state_dir, source_root))
 
 
@@ -204,10 +205,19 @@ def recall_available_update(state_dir: Path, *, version: str = __version__, now:
         return None
 
 
+def _automatic_interval(interval: object) -> int:
+    """The unattended floor: daily, or the opted-in shorter cadence."""
+    if type(interval) is not int or not MANUAL_MIN_SECONDS <= interval <= DAILY_SECONDS:
+        raise ValueError("invalid automatic update-check interval")
+    return interval
+
+
 def discover_updates(*, local_revision: str = "", version: str = __version__,
-                     now: float | None = None, fetch: Callable[[str], dict] = github_json) -> UpdateReport:
+                     now: float | None = None, fetch: Callable[[str], dict] = github_json,
+                     interval: int = DAILY_SECONDS) -> UpdateReport:
     """Malformed or unavailable metadata never produces an up-to-date verdict."""
     version_tuple(version)
+    interval = _automatic_interval(interval)
     if local_revision and not _SHA.fullmatch(local_revision):
         raise ValueError("invalid local source revision")
     when = time.time() if now is None else now
@@ -240,7 +250,7 @@ def discover_updates(*, local_revision: str = "", version: str = __version__,
         tag = ""
         errors.append(f"Release check failed ({type(exc).__name__}).")
     return UpdateReport("partial" if errors else "checked", when, version, local_revision,
-                        remote, tag, release_status, source_status, " ".join(errors), when + DAILY_SECONDS)
+                        remote, tag, release_status, source_status, " ".join(errors), when + interval)
 
 
 def _safe_state_root(directory: Path) -> Path:
@@ -306,8 +316,15 @@ def _write_state(path: Path, value: dict) -> None:
 def daily_update_check(state_dir: Path, *, force: bool = False, local_revision: str = "",
                        version: str = __version__, now: float | None = None,
                        fetch: Callable[[str], dict] = github_json,
-                       revision_reader: Callable[[], str] | None = None) -> UpdateReport:
-    """Coalesce app/CLI checks; record an attempt durably before any request."""
+                       revision_reader: Callable[[], str] | None = None,
+                       interval: int = DAILY_SECONDS) -> UpdateReport:
+    """Coalesce app/CLI checks; record an attempt durably before any request.
+
+    ``interval`` is the unattended floor between attempts: once a day unless
+    the operator opted in to automatic updates, which check every 30 minutes.
+    It never shortens the manual retry floor and a failed attempt still counts.
+    """
+    automatic = _automatic_interval(interval)
     when = time.time() if now is None else now
     if type(when) not in (int, float) or not math.isfinite(when) or when < 0:
         raise ValueError("invalid update check time")
@@ -318,7 +335,7 @@ def daily_update_check(state_dir: Path, *, force: bool = False, local_revision: 
             state = _read_state(path)
             last = state.get("last_attempt")
             if last is not None:
-                interval = MANUAL_MIN_SECONDS if force else DAILY_SECONDS
+                interval = MANUAL_MIN_SECONDS if force else automatic
                 if when < last:
                     return UpdateReport("clock_rollback", when, version, local_revision,
                                         message="The update-check clock moved backwards; no network request was made.",
@@ -337,7 +354,8 @@ def daily_update_check(state_dir: Path, *, force: bool = False, local_revision: 
                     local_revision = revision_reader()
                 except Exception:
                     local_revision = ""
-            report = discover_updates(local_revision=local_revision, version=version, now=when, fetch=fetch)
+            report = discover_updates(local_revision=local_revision, version=version, now=when, fetch=fetch,
+                                      interval=automatic)
             state["outcome"] = asdict(report)
             _write_state(path, state)
             return report
