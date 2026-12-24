@@ -59,13 +59,22 @@ def test_next_check_delay_waits_at_least_a_second_and_at_most_one_interval(next_
     assert policy.next_check_delay(next_at, now, policy.AUTO_CHECK_SECONDS) == pytest.approx(expected)
 
 
+def reader(state_dir, clock, fetch):
+    """The unchanged shared reader, on a test clock and transport."""
+    def check(state, root, *, force=False):
+        assert state == state_dir
+        return updates.daily_update_check(state, force=force, now=clock[0], fetch=fetch)
+    return check
+
+
 def test_invalid_interval_is_refused_before_any_state_or_request(tmp_path):
     with pytest.raises(ValueError):
         policy.next_check_delay(0, 0, 5)
     for bad in (59, updates.DAILY_SECONDS + 1, True, 1800.0, None):
         with pytest.raises(ValueError):
-            updates.daily_update_check(tmp_path, now=100, interval=bad,
-                                       fetch=lambda path: pytest.fail("no request for an invalid interval"))
+            policy.automatic_update_check(
+                tmp_path, tmp_path, interval=bad,
+                check=lambda *args, **kwargs: pytest.fail("no check for an invalid interval"))
     assert not (tmp_path / "check.json").exists()
 
 
@@ -77,30 +86,65 @@ def test_opted_in_interval_shortens_only_the_unattended_floor(tmp_path):
         return metadata(path)
 
     auto = policy.AUTO_CHECK_SECONDS
-    first = updates.daily_update_check(tmp_path, now=1000, fetch=fetch, interval=auto)
+    clock = [1000.0]
+    check = reader(tmp_path, clock, fetch)
+    ask = lambda: policy.automatic_update_check(
+        tmp_path, tmp_path, check=check, clock=lambda: clock[0])
+    first = ask()
     assert first.status == "checked" and first.next_check_at == 1000 + auto and len(calls) == 2
-    early = updates.daily_update_check(tmp_path, now=1000 + auto - 1, fetch=fetch, interval=auto)
+    clock[0] = 1000 + auto - 1
+    early = ask()
     assert early.status == "not_due" and early.next_check_at == 1000 + auto and len(calls) == 2
+    clock[0] = 1000 + auto
     # The daily preference still sees the same attempt as recent.
-    assert updates.daily_update_check(tmp_path, now=1000 + auto, fetch=fetch).status == "not_due"
-    due = updates.daily_update_check(tmp_path, now=1000 + auto, fetch=fetch, interval=auto)
-    assert due.status == "checked" and len(calls) == 4
+    assert check(tmp_path, tmp_path).status == "not_due" and len(calls) == 2
+    due = ask()
+    assert due.status == "checked" and due.next_check_at == clock[0] + auto and len(calls) == 4
     # The manual retry floor is unchanged, and a rollback still holds.
-    assert updates.daily_update_check(tmp_path, force=True, now=1000 + auto + 59, fetch=fetch,
-                                      interval=auto).status == "not_due"
-    assert updates.daily_update_check(tmp_path, now=10, fetch=fetch, interval=auto).status == "clock_rollback"
-    assert len(calls) == 4
+    clock[0] += 59
+    assert check(tmp_path, tmp_path, force=True).status == "not_due"
+    clock[0] = 10.0
+    assert ask().status == "clock_rollback" and len(calls) == 4
 
 
 def test_failed_attempts_count_against_the_opted_in_interval(tmp_path):
     def offline(_path):
         raise OSError("offline")
 
-    auto = policy.AUTO_CHECK_SECONDS
-    assert updates.daily_update_check(tmp_path, now=100, fetch=offline, interval=auto).status == "partial"
-    again = updates.daily_update_check(tmp_path, now=101, interval=auto,
-                                       fetch=lambda path: pytest.fail("duplicate network request"))
+    clock = [100.0]
+    ask = lambda fetch: policy.automatic_update_check(
+        tmp_path, tmp_path, check=reader(tmp_path, clock, fetch), clock=lambda: clock[0])
+    failed = ask(offline)
+    assert failed.status == "partial" and failed.next_check_at == 100 + policy.AUTO_CHECK_SECONDS
+    clock[0] = 101.0
+    again = ask(lambda path: pytest.fail("duplicate network request"))
     assert again.status == "not_due"
+    assert again.next_check_at == 100 + policy.AUTO_CHECK_SECONDS
+
+
+def test_cadence_wrapper_never_bypasses_the_readers_own_retry_floor(tmp_path):
+    forced = []
+
+    def check(state, root, *, force=False):
+        forced.append(force)
+        if force:           # e.g. a manual check ran seconds ago in another process
+            return updates.UpdateReport("not_due", 5000.0, "1.16.1", next_check_at=5030.0)
+        return updates.UpdateReport("not_due", 5000.0, "1.16.1",
+                                    next_check_at=3000.0 + updates.DAILY_SECONDS)
+
+    report = policy.automatic_update_check(tmp_path, tmp_path, check=check, clock=lambda: 5000.0)
+    assert forced == [False, True] and report.status == "not_due" and report.next_check_at == 5030.0
+    forced.clear()
+    # A clock the wrapper cannot trust makes no second request.
+    report = policy.automatic_update_check(tmp_path, tmp_path, check=check,
+                                           clock=lambda: float("nan"))
+    assert forced == [False] and report.status == "not_due"
+
+
+def test_pinned_recovery_reader_is_not_modified_by_the_automatic_cadence():
+    import inspect
+    assert "interval" not in inspect.signature(updates.daily_update_check).parameters
+    assert "interval" not in inspect.signature(updates.check_installed_updates).parameters
 
 
 def test_gate_installs_only_when_enabled_staged_idle_and_not_recently_failed():

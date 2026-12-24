@@ -421,10 +421,12 @@ def real(app, tmp_path):
 def test_opted_in_checks_use_the_thirty_minute_floor_and_reschedule_from_the_report(app, real, monkeypatch):
     seen = []
 
-    def check(state, root, *, force, interval=DAILY_SECONDS):
-        seen.append((force, interval))
+    last = time.time() - 20 * 60          # the last attempt was 20 minutes ago
+
+    def check(state, root, *, force):
+        seen.append(force)
         return UpdateReport("not_due", time.time(), "1.16.1", message="recent",
-                            next_check_at=time.time() + 600)
+                            next_check_at=last + DAILY_SECONDS)
 
     monkeypatch.setattr(updates, "check_installed_updates", check)
     monkeypatch.setattr(updates, "recall_installed_update", lambda state, root: None)
@@ -432,17 +434,24 @@ def test_opted_in_checks_use_the_thirty_minute_floor_and_reschedule_from_the_rep
     assert controller.automatic_updates() and not controller.automatic_install()
     controller.check_daily()
     until(app, lambda: bool(seen) and not controller._check.busy)
-    assert seen == [(False, policy.AUTO_CHECK_SECONDS)]
+    assert seen == [False]                 # inside 30 minutes: no forced attempt
     assert controller._timer.isActive()
-    assert 600_000 < controller._timer.interval() <= 603_000
+    assert 597_000 < controller._timer.interval() <= 603_000
+
+    last = time.time() - 31 * 60           # 30 minutes have passed: one real attempt
+    seen.clear()
+    controller.check_daily()
+    until(app, lambda: len(seen) == 2 and not controller._check.busy)
+    assert seen == [False, True]
+    seen.clear()
 
     real.config.github_auto_update_enabled = False
     real.config.github_daily_check_enabled = True
     controller.preferences_changed(check_due=False)
     assert controller._timer.interval() == 60 * 60 * 1000
     controller.check_daily()
-    until(app, lambda: len(seen) == 2 and not controller._check.busy)
-    assert seen[1] == (False, DAILY_SECONDS)
+    until(app, lambda: len(seen) == 1 and not controller._check.busy)
+    assert seen == [False]                 # the daily preference never forces
     controller._timer.stop()
 
 

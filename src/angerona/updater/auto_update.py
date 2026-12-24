@@ -25,7 +25,7 @@ import os
 import re
 import stat
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -69,6 +69,40 @@ def check_interval(automatic: bool) -> int:
 
 def valid_interval(interval: object) -> bool:
     return (type(interval) is int and MANUAL_MIN_SECONDS <= interval <= DAILY_SECONDS)
+
+
+def automatic_update_check(state_dir, source_root, *, interval: int = AUTO_CHECK_SECONDS,
+                           check=None, clock=time.time):
+    """Make the unattended check on the opted-in cadence.
+
+    The shared reader (``check_installed_updates``) is part of the pinned
+    startup-recovery bundle and is used unchanged. Its unattended floor is one
+    day, and a not-due answer says when the last attempt was. Once ``interval``
+    has passed since that attempt, the same attempt is requested through the
+    reader's existing retry path, so the lease, the durable attempt record
+    written before any request, the 60-second retry floor and the clock-rollback
+    hold all still apply, and a failed attempt still counts. Only the reported
+    next-due time is rewritten to this cadence.
+    """
+    if not valid_interval(interval):
+        raise ValueError("invalid automatic update interval")
+    if check is None:
+        from angerona.updater.github_updater import check_installed_updates as check
+
+    def rescheduled(report):
+        if report.status in {"checked", "partial"}:
+            return replace(report, next_check_at=report.checked_at + interval)
+        return report
+
+    first = check(state_dir, source_root, force=False)
+    if first.status != "not_due" or interval >= DAILY_SECONDS:
+        return rescheduled(first)
+    last = first.next_check_at - DAILY_SECONDS
+    now = clock()
+    if (type(now) not in (int, float) or not math.isfinite(now)
+            or not math.isfinite(last) or now < last + interval):
+        return replace(first, next_check_at=last + interval)
+    return rescheduled(check(state_dir, source_root, force=True))
 
 
 def next_check_delay(next_check_at: float, now: float, interval: int) -> float:

@@ -53,9 +53,12 @@ def _read_check(
     recall: bool = False,
     interval: int = auto_policy.DAILY_SECONDS,
 ) -> _Delivery:
-    # Only the opted-in automatic cadence shortens the unattended interval.
-    cadence = {} if interval == auto_policy.DAILY_SECONDS else {"interval": interval}
-    report = check_installed_updates(state, root, force=origin == "manual", **cadence)
+    if origin == "manual" or interval == auto_policy.DAILY_SECONDS:
+        report = check_installed_updates(state, root, force=origin == "manual")
+    else:
+        # Only the opted-in automatic cadence shortens the unattended interval.
+        report = auto_policy.automatic_update_check(
+            state, root, interval=interval, check=check_installed_updates)
     recalled = False
     if recall and origin == "daily" and report.status == "not_due":
         # A restart inside the daily interval makes no request, so the notice
