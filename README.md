@@ -1,5 +1,11 @@
 # Angerona Security Suite
 
+[![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/demo-poster.png)](assets/demo/angerona-demo.gif)
+
+[Play the 75-second application demonstration](assets/demo/angerona-demo.gif)
+(9.9 MiB GIF) · **Demo data.** All displayed telemetry, identifiers, timestamps
+and counts are synthetic.
+
 Angerona is an open-source security suite combining endpoint detection and
 response (EDR), network detection and response (NDR), and security orchestration,
 automation, and response (SOAR) for local monitoring, investigation and governed
@@ -20,20 +26,20 @@ explain evidence and propose next steps.
 
 **Current source preview: 1.16.1** · [Maintenance release notes](docs/releases/v1.16.1.md)
 
-**[Install](#choose-your-installation)** · **[What's new](#whats-new-in-1161)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1152)**
+**[Install](#choose-your-installation)** · **[What's new](#whats-new-in-1161)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1161)**
 
 ## See Angerona in action
 
-[![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
+The [75-second demonstration](assets/demo/angerona-demo.gif) at the top of this
+page has fifteen chapters: Current Assessment, the notification badge, scrolling
+alerts, alert evidence, SpywareGuard and Research Wire, Settings, MITRE ATT&CK,
+the review queue, Scan Center, Red Team scoring and step diagnostics, curated
+tools, scan progress, breach review, Auto Adapt, and the Mini Scanner companion
+tab with the STOP lock controls.
 
-The demo covers Current Assessment, the notification badge, scrolling alerts,
-SpywareGuard and Research Wire, MITRE ATT&CK, curated tools, breach review,
-Settings, scan progress, Auto Adapt, Red Team scoring and component heartbeats.
-[Play the 70-second application demonstration](assets/demo/angerona-demo.gif)
-(9.3 MiB GIF).
-
-**Demo data.** All displayed telemetry, identifiers, timestamps and counts are
-synthetic.
+It is recorded offscreen from the application's own widgets as the Windows
+edition, at 1.16.1. Text is drawn with stand-in fonts, so letter shapes differ
+slightly from a Windows desktop.
 
 | Suggested community tools | Rules & Playbooks | Suite Map · 3D |
 | --- | --- | --- |
@@ -169,6 +175,27 @@ Further reading: [13 November security review and remaining exposure](docs/relea
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
 The [current source companion](docs/releases/v1.16.1.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
+
+## Source changes since 1.16.1
+
+These changes are on `main` after the 1.16.1 preview and carry no new version
+number.
+
+- **Mini Scanner in SpywareGuard (13 December):** run the standalone
+  companion's scanners from **SpywareGuard → Mini Scanner**, with progress for
+  each scanner and its count of items to review. Reports from four more
+  companion engines are accepted.
+- **Update notice after a restart (24 November):** a pending update found by the
+  daily check is shown again when Angerona restarts inside the 24-hour
+  interval. The recall makes no network request.
+- **Autostart that stays off (29 November and 17 December):** turning autostart
+  off in Settings now confirms that the Windows logon task is gone, and startup
+  removes a leftover task.
+- **`--help` before the dashboard (17 December):** the help text prints and
+  exits without starting the application window.
+- **Public demo (24 December):** the demonstration gained a fifteenth chapter
+  for the Mini Scanner tab and the STOP lock controls, and its tool can capture
+  the Windows edition from another system.
 
 ## What's new in 1.16.1
 
