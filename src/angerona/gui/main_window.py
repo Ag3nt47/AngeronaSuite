@@ -6803,7 +6803,8 @@ class MainWindow(QMainWindow):
                 pilot = getattr(self, "_auto_update_pilot", None)
                 if pilot is not None:
                     pilot.preferences_changed()
-                self._apply_header_folding()
+                if getattr(self, "_header_tree", None) is not None:
+                    self._apply_header_folding()
         except Exception as exc:
             self.console._append(f"[settings] saved preferences could not be fully applied: {exc}")
             QMessageBox.warning(self, "Settings", f"Saved preferences could not be fully applied:\n\n{exc}")
