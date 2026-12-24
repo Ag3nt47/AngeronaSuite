@@ -84,6 +84,7 @@ SECURITY NOTES
 
 from angerona import __version__
 from angerona.core.capability_assurance import assess_capability, cached_declaration_anchor
+from angerona.core.platforms import availability_for
 from angerona.core.eventbus import Severity
 from angerona.core.module_usage import chill_module_hold, enabled_module_items, module_counts
 from angerona.core.threat import (
@@ -255,15 +256,54 @@ def _fast_assurance_operational(
     }
 
 
+# Live tables reassess every module each refresh while nothing has changed. The
+# key holds every value assess_capability() reads for the table's scalar-only
+# operational input, so a change in any of them produces a new assessment.
+_ASSURANCE_MEMO: dict = {}
+_ASSURANCE_MEMO_LIMIT = 1024
+_SCALAR_OPERATIONAL_FIELDS = frozenset((
+    "status", "health", "health_state", "thread_alive", "first_cycle_complete",
+    "event_overflow_count", "crash_count",
+))
+
+
 def _module_assurance(manager, module, operational=None, *, enabled=None):
-    return assess_capability(
-        module,
-        contract=getattr(module, "_angerona_contract", None),
-        operational=operational,
-        platform=getattr(manager, "platform", None),
-        enabled=_manager_enabled(manager, module) if enabled is None else bool(enabled),
-        source_anchor=cached_declaration_anchor(module),
-    )
+    contract = getattr(module, "_angerona_contract", None)
+    target = getattr(manager, "platform", None)
+    enabled = _manager_enabled(manager, module) if enabled is None else bool(enabled)
+    anchor = cached_declaration_anchor(module)
+
+    def assess():
+        return assess_capability(
+            module,
+            contract=contract,
+            operational=operational,
+            platform=target,
+            enabled=enabled,
+            source_anchor=anchor,
+        )
+
+    # Inspector snapshots carry health notes and evidence; always reassess them.
+    if type(operational) is not dict or operational.keys() != _SCALAR_OPERATIONAL_FIELDS:
+        return assess()
+    try:
+        key = (
+            tuple(str(gap) for gap in getattr(contract, "metadata_gaps", ()) or ()),
+            str(getattr(contract, "self_test", "readiness-only")),
+            availability_for(module, target),
+            target,
+            enabled,
+            anchor,
+            tuple(sorted(operational.items())),
+        )
+        cached = _ASSURANCE_MEMO.get(key)
+    except (TypeError, ValueError):
+        return assess()
+    if cached is None:
+        if len(_ASSURANCE_MEMO) >= _ASSURANCE_MEMO_LIMIT:
+            _ASSURANCE_MEMO.clear()
+        cached = _ASSURANCE_MEMO[key] = assess()
+    return cached
 
 
 def _assurance_tooltip(assurance) -> str:
