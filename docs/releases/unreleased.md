@@ -46,3 +46,32 @@ against a live source activation.
   on its menu.
 - **Settings → General → Compact header** (on by default) restores the full
   icon row and the Updates menu.
+
+## Responsiveness and idle cost
+
+Measured on Linux with an offscreen Qt platform and the synthetic dashboard
+(14 to 16 modules). Windows, where about 80 modules load, was not measured.
+
+- Live Alerts no longer re-sorts the table about sixteen times per refresh when
+  most rows are retained: with 120 rows and 3 new ones, GUI-thread time per
+  refresh fell from about 114 ms to 10 ms. Final rows are identical.
+- Module assurance and platform availability are reused while their inputs are
+  unchanged instead of being recomputed for every module on every refresh. An
+  idle dashboard tick fell from about 4.8 ms to 2.9 ms in that harness.
+- The heartbeat wave holds still in Chill and while minimized, and the strip
+  repaints only when a lane changes: 20 paints per second to none in Chill. A
+  lane that goes stale turns red at the next half-second poll, not within 50 ms.
+  The watchdog signature marker is restyled only when its evidence changes.
+- The Red Team coaching drain runs only while a drill has coaching queued,
+  instead of waking the dashboard four times a second for the whole session.
+- The 30 Hz FPS paint heartbeat pauses while every Angerona window is behind
+  another application, as it already did in Chill and while minimized. Host
+  pressure observations continue; the footer shows "FPS paused".
+- Repeating GUI timers in Chill: about 9 wakeups per second before, about 5
+  after. The remaining ones are the breach and heartbeat polls and the UI
+  watchdog beat.
+
+Not changed, and the largest remaining costs seen: the FPS heartbeat while
+Angerona is in the foreground in Full mode, the heartbeat wave in Full mode,
+alert-table column fitting under a live feed, and per-module table and chip
+work at Windows module counts.

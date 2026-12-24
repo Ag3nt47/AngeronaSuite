@@ -118,6 +118,10 @@ class _FlightInstructorQueue:
             # can replace this single wakeup or begin after close wins it.
             self._requests.put_nowait(self._STOP)
 
+    def busy(self) -> bool:
+        """True while a line is queued or being narrated (results may follow)."""
+        return not self.closed.is_set() and self._requests.unfinished_tasks > 0
+
     def take_ready(self) -> list[str]:
         with self._lock:
             if self.closed.is_set():
@@ -287,6 +291,7 @@ class MainWindow(QMainWindow):
     # control back to the GUI thread to touch widgets.
     _aar_ready = Signal(object)
     _shark_narration = Signal(str)
+    _fi_wake = Signal()                    # coaching was queued from the drill thread
     _selftest_done = Signal(str, object)   # report text, structured module results
     _selftest_progress = Signal(int, int)  # (done, total) → live progress wheel
     _selftest_repair_done = Signal(object, object)  # restarted names, errors
@@ -1056,6 +1061,8 @@ class MainWindow(QMainWindow):
         self.timer.timeout.connect(self._refresh)
         self.timer.start(1000)
         self._sync_idle_presentation()
+        QApplication.instance().applicationStateChanged.connect(
+            self._on_application_state_changed)
         # One parked deep scanner gets one bounded cycle per hour. With the
         # six-module rotation below, each deep surface is revisited only every
         # several hours instead of walking disks continuously.
@@ -1560,9 +1567,12 @@ class MainWindow(QMainWindow):
         quiet = self._quiet_chill_active()
         monitor = getattr(self, "_responsiveness_monitor", None)
         if monitor is not None:
-            # FPS measurement itself requested 30 paints/s in all-day Chill.
+            # FPS measurement itself requested 30 paints/s in all-day Chill, and
+            # while another application had the operator's attention.
             # Resource Governor retains independent host-pressure observations.
-            monitor.set_active(not quiet and self.isVisible() and not self.isMinimized())
+            foreground = getattr(self, "_application_foreground", lambda: True)()
+            monitor.set_active(
+                not quiet and foreground and self.isVisible() and not self.isMinimized())
         pulse = getattr(self, "system_pulse", None)
         if pulse is not None:
             pulse.set_chill_mode(quiet, active=self.isActiveWindow())
@@ -1586,6 +1596,18 @@ class MainWindow(QMainWindow):
                 or not visible
                 or not self.isActiveWindow()
             )
+
+    @staticmethod
+    def _application_foreground() -> bool:
+        """False only when the OS reports every Angerona window in the background."""
+        app = QApplication.instance()
+        return app is None or app.applicationState() != Qt.ApplicationInactive
+
+    def _on_application_state_changed(self, _state=None) -> None:
+        # A dialog can hold activation when the operator switches away, so the
+        # main window's own activation event is not enough.
+        if not getattr(self, "_termination_started", False) and isValid(self):
+            QTimer.singleShot(0, self, self._sync_idle_presentation)
 
     def _init_security_event_reader(self) -> None:
         """One Qt dispatch, one reader and one dirty follow-up for a burst."""
@@ -3649,10 +3671,13 @@ class MainWindow(QMainWindow):
         # Window destruction closes admission without retaining this Qt owner.
         self.destroyed.connect(state.close)
         QApplication.instance().aboutToQuit.connect(self._close_flight_instructor)
+        # Coaching exists only during a drill. The drain runs while the worker
+        # holds queued or in-flight lines and stops when it has none, instead
+        # of waking the dashboard four times a second for the whole session.
         self._fi_delivery_timer = QTimer(self)
         self._fi_delivery_timer.setInterval(250)
         self._fi_delivery_timer.timeout.connect(self._drain_flight_instructor_coaching)
-        self._fi_delivery_timer.start()
+        self._fi_wake.connect(self._wake_flight_instructor_delivery)
 
     def _close_flight_instructor(self) -> None:
         """Refuse new/queued coaching without joining on the GUI thread."""
@@ -3664,19 +3689,33 @@ class MainWindow(QMainWindow):
         if timer is not None:
             timer.stop()
 
+    def _wake_flight_instructor_delivery(self) -> None:
+        timer = getattr(self, "_fi_delivery_timer", None)
+        state = getattr(self, "_fi_coaching_worker", None)
+        if (timer is not None and state is not None and not state.closed.is_set()
+                and not timer.isActive()):
+            timer.start()
+
     def _drain_flight_instructor_coaching(self) -> None:
         state = self._fi_coaching_worker
+        # Read "busy" first: a line finished after this read is still held as
+        # busy or already in the ready list, so stopping cannot strand it.
+        busy = state.busy()
         for coaching in state.take_ready():
             if state.closed.is_set():
                 break
             self._fi_coaching.emit(coaching)
+        if not busy:
+            timer = getattr(self, "_fi_delivery_timer", None)
+            if timer is not None:
+                timer.stop()
 
     def _on_shark_narration(self, msg: str) -> None:
         """Called from the engine's background thread — never touch widgets
         here directly, only emit the signal that queues onto the GUI thread."""
         self._shark_narration.emit(msg)
-        if self._fi_enabled:
-            self._fi_coaching_worker.submit(msg)
+        if self._fi_enabled and self._fi_coaching_worker.submit(msg):
+            self._fi_wake.emit()
 
     def _shark_check_done(self) -> None:
         if getattr(self, "_simulation_session", None) is not None:

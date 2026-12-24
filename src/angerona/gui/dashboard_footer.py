@@ -81,7 +81,8 @@ class DashboardFooter(QAbstractButton):
         percent = _number(sample.get("percent"), percentage=True)
         if not sample.get("active"):
             text = "FPS paused"
-            state = "Measurement paused while the dashboard is hidden or minimized."
+            state = ("Measurement paused while the dashboard is hidden, minimized, "
+                     "in Chill, or behind another application.")
         elif not sample.get("ready") or fps is None or percent is None:
             text = "FPS measuring…"
             state = "Collecting the first second of visible paint deliveries."
