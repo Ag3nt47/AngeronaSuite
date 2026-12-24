@@ -6,12 +6,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import escape
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget,
 )
 
+from angerona.gui.netrunner_card import NetrunnerCard
 from angerona.gui.window_controls import work_window_registry
 from angerona.gui.window_fit import install_window_fit
 
@@ -30,6 +31,7 @@ class _InboxDialog(QDialog):
         super().__init__(owner)
         self._inbox = inbox
         self._rows: dict[str, QListWidgetItem] = {}
+        self._shown_key: str | None = None
         self.setWindowTitle("Angerona — Notifications")
         self.setModal(False)
         self.resize(620, 430)
@@ -42,10 +44,19 @@ class _InboxDialog(QDialog):
         self._list = QListWidget(self)
         self._list.setAccessibleName("Pending notifications")
         layout.addWidget(self._list, 1)
-        self._details = QPlainTextEdit(self)
+        # The selected message is a card: it is revealed when chosen and can
+        # be folded to its heading to leave the list more room. The details
+        # box always holds the complete text; the reveal only clips painting.
+        self._card = NetrunnerCard(
+            self, signal="system", config=lambda: getattr(owner, "config", None))
+        self._details = QPlainTextEdit(self._card)
         self._details.setReadOnly(True)
         self._details.setAccessibleName("Notification details")
-        layout.addWidget(self._details, 1)
+        self._card.set_body(self._details)
+        layout.addWidget(self._card, 1)
+        self._reveal_soon = QTimer(self._card)
+        self._reveal_soon.setSingleShot(True)
+        self._reveal_soon.timeout.connect(self._card.reveal)
 
         actions = QHBoxLayout()
         self._review = QPushButton("Review", self)
@@ -114,11 +125,25 @@ class _InboxDialog(QDialog):
             return None
         return self._inbox._entries.get(row.data(Qt.UserRole))
 
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        super().showEvent(event)
+        # Geometry is final only after this event; reveal the message then.
+        self._reveal_soon.start(0)
+
     def _refresh_selection(self, *_args) -> None:
         notice = self._selected()
         description = notice.description if notice is not None else ""
         if self._details.toPlainText() != description:
             self._details.setPlainText(description)
+        row = self._list.currentItem()
+        key = row.data(Qt.UserRole) if row is not None and notice is not None else None
+        self._card.set_title(notice.title if notice is not None else "No message selected")
+        if key != self._shown_key:
+            self._shown_key = key
+            if key is not None:
+                self._card.reveal()
+            else:
+                self._card.settle()
         self._review.setText(notice.review_label if notice is not None else "Review")
         self._review.setEnabled(notice is not None)
         self._dismiss.setVisible(notice is not None and notice.dismiss is not None)
