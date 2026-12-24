@@ -236,10 +236,15 @@ class ComponentHeartbeatStrip(QAbstractButton):
             supplied = {}
         view = signing_indicator(supplied)
         self._signature_marker.setText("✓" if view.verified else "✕")
-        self._signature_marker.setStyleSheet(
-            "QToolButton {color:" + ("#22c55e" if view.verified else "#f87171")
-            + "; border:0; padding:0; min-height:0; min-width:0; font-size:11px;}")
-        self._signature_marker.setAccessibleName("Third watchdog " + view.label)
+        # Polled twice a second: Qt repolishes and re-announces even identical
+        # values, so write them only when the evidence actually changes them.
+        style = ("QToolButton {color:" + ("#22c55e" if view.verified else "#f87171")
+                 + "; border:0; padding:0; min-height:0; min-width:0; font-size:11px;}")
+        if self._signature_marker.styleSheet() != style:
+            self._signature_marker.setStyleSheet(style)
+        name = "Third watchdog " + view.label
+        if self._signature_marker.accessibleName() != name:
+            self._signature_marker.setAccessibleName(name)
         if view.tooltip != self._signature_description:
             self._signature_description = view.tooltip
             self._signature_marker.setToolTip("<p>" + html.escape(view.tooltip).replace("\n", "<br>") + "</p>")
