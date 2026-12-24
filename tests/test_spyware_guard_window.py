@@ -42,8 +42,10 @@ def test_dedicated_spyware_window_and_responsive_header_preserve_runtime_gates(t
         from angerona.gui.main_window import MainWindow
         from angerona.gui.header_controls import navigation_icon
         BaseModule.start = forbid
+        # This fixture measures the full icon row; the default compact header
+        # folds these destinations into tree menus (tests/test_header_tree.py).
         config = Config(data_dir=Path({str(tmp_path)!r}), ui_motion_enabled=False,
-                        ui_scale_mode='fixed', ui_scale_fixed=1.0)
+                        ui_scale_mode='fixed', ui_scale_fixed=1.0, ui_compact_header=False)
         storage = FlightRecorder(config.db_path)
         bus = EventBus()
         bus.arm(storage.authority)

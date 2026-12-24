@@ -156,6 +156,9 @@ if _HAVE_QT:
             if tgt is None:
                 return None
             try:
+                if not tgt.isVisible():
+                    # A destination folded into a header tree: point at its menu.
+                    tgt = getattr(tgt, "_angerona_folded_into", None) or tgt
                 top_left = tgt.mapTo(self._host, tgt.rect().topLeft())
                 return QRect(top_left, tgt.size())
             except Exception:

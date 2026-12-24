@@ -206,6 +206,9 @@ QScrollArea#DashboardViewport {{ border: none; }}
 #Card  {{ background: {surface}; border: 1px solid {p['border']};
           border-left: 3px solid {p['accent']}; border-radius: {r}; }}
 #Card[alert="true"] {{ border-color: #88ef4444; border-left: 3px solid #ef4444; }}
+QFrame#HeaderTreePanel {{ background: {p['panel']}; border: 1px solid {accent_55};
+                          border-top: 0; border-radius: 0; }}
+QPushButton[treeOpen="true"] {{ background: {accent_22}; border-color: {p['accent']}; }}
 #CardValue {{ font-size: {fs_card_v}; font-weight: 800; color: {p['text']}; }}
 #CardLabel {{ color: {p['dim']}; font-size: {fs_card_l}; letter-spacing: 1px; }}
 

@@ -1083,7 +1083,7 @@ class MainWindow(QMainWindow):
         self._update_controller.activation_request_ready.connect(self._on_source_activation_requested)
         self._source_activation_stop_binding = None
         self._update_controller.activation_held.connect(self._on_source_activation_held)
-        updates_menu = self.menuBar().addMenu("Updates")
+        updates_menu = self._updates_menu = self.menuBar().addMenu("Updates")
         updates_menu.addAction("Check GitHub now", self._update_controller.check_now)
         self._update_now_action = updates_menu.addAction("Update Now", self._update_now)
         self._update_now_action.setEnabled(False)
@@ -1108,6 +1108,7 @@ class MainWindow(QMainWindow):
             parent=self)
         self._auto_update_pilot.state_changed.connect(self._on_auto_update_state)
         self._update_controller.check_busy_changed.connect(self._on_update_check_busy)
+        self._build_header_trees()
         QApplication.instance().aboutToQuit.connect(self._auto_update_pilot.close)
         from angerona.gui.storage_controls import StorageWarningController
         self._storage_warning_controller = StorageWarningController(
@@ -1199,7 +1200,8 @@ class MainWindow(QMainWindow):
         primary = list(getattr(self, "_header_primary_buttons", ()))
         navigation = list(getattr(self, "_header_nav_buttons", ()))
         stop = getattr(self, "_header_stop_button", None)
-        buttons = [*primary, *navigation, *([stop] if stop is not None else [])]
+        trees = list(getattr(self, "_header_tree_buttons", ()))
+        buttons = [*primary, *navigation, *trees, *([stop] if stop is not None else [])]
         spy = getattr(self, "_spyware_guard_btn", None)
         for button in buttons:
             if not getattr(button, "_angerona_header_relayout_bound", False):
@@ -2175,6 +2177,10 @@ class MainWindow(QMainWindow):
         if style != getattr(self, "_intl_btn_style", None):
             self._intl_btn_style = style
             self.threat_intel_btn.setStyleSheet(style)
+        if intl_pending != getattr(self, "_intl_attention", False):
+            self._intl_attention = intl_pending
+            MainWindow._header_attention(
+                self, self.threat_intel_btn, "REVIEW" if intl_pending else "")
 
     def _open_threat_intel(self) -> None:
         """Open (or raise) the Threat Intelligence Dashboard dialog."""
@@ -6674,6 +6680,7 @@ class MainWindow(QMainWindow):
             usable = state.staged or state.phase in {"retry", "held"}
             action.setEnabled(usable)
             action.setText(f"Update Now · {state.label}" if usable and state.label else "Update Now")
+            MainWindow._header_attention(self, action, "READY" if usable else "")
         if state.detail:
             self._on_update_status(state.detail)
 
@@ -6757,6 +6764,7 @@ class MainWindow(QMainWindow):
                 pilot = getattr(self, "_auto_update_pilot", None)
                 if pilot is not None:
                     pilot.preferences_changed()
+                self._apply_header_folding()
         except Exception as exc:
             self.console._append(f"[settings] saved preferences could not be fully applied: {exc}")
             QMessageBox.warning(self, "Settings", f"Saved preferences could not be fully applied:\n\n{exc}")
@@ -7921,8 +7929,12 @@ class MainWindow(QMainWindow):
             layout.addWidget(button, row, column + 1)
 
     def _sync_header_focus_order(self) -> None:
-        buttons = (*getattr(self, "_header_primary_buttons", ()),
-                   *getattr(self, "_header_nav_buttons", ()))
+        navigation = getattr(self, "_header_nav_buttons", ())
+        if getattr(self, "_header_folded", False):
+            folded = set(getattr(self, "_header_folded_buttons", ()))
+            navigation = (*getattr(self, "_header_tree_buttons", ()),
+                          *(button for button in navigation if button not in folded))
+        buttons = (*getattr(self, "_header_primary_buttons", ()), *navigation)
         stop = getattr(self, "_header_stop_button", None)
         if stop is not None:
             buttons = (*buttons, stop)
@@ -8081,6 +8093,102 @@ class MainWindow(QMainWindow):
         self._header_layout.addWidget(brand, 0, 0, 1, 3)
         self._header_layout.addWidget(row, 1, 0, 1, 3)
         self._header_layout_mode = "single-row"
+
+    def _build_header_trees(self) -> None:
+        """Fold header destinations into three hover-opening tree menus.
+
+        Rows proxy the original buttons and Updates actions; nothing is
+        reimplemented. ``ui_compact_header`` off restores the full icon row.
+        """
+        from angerona.gui.header_controls import navigation_icon
+        from angerona.gui.header_tree import (
+            HeaderTreeButton, HeaderTreeMenu, TreeBranch, leaf_for_action, leaf_for_button)
+        from angerona.gui.theme import set_function_role
+
+        right = self._header_groups[2]
+        menu = HeaderTreeMenu(self, config=lambda: getattr(self, "config", None))
+        groups = (
+            ("VIEWS", "world", "Views", "monitor", "#38bdf8",
+             "Maps and live views of this host and of Angerona itself.",
+             ("_suite_map_btn", "_worldview_btn", "_attack_btn", "_operations_btn")),
+            ("DEFENSE", "intel", "Defense", "analysis", "#60a5fa",
+             "Spyware defense, threat intelligence, investigation and detection content.",
+             ("_spyware_guard_btn", "threat_intel_btn", "_forensics_btn",
+              "_rules_playbooks_btn", "_github_tools_btn")),
+            ("SYSTEM", "settings", "System", "configure", "#cbd5e1",
+             "Console, setup, settings, updates and help.",
+             ("_console_btn", "_setup_btn", "_settings_btn", "_help_btn")),
+        )
+        triggers, folded = [], []
+        for label, icon, title, role, accent, summary, names in groups:
+            buttons = [button for button in (getattr(self, name, None) for name in names)
+                       if button is not None]
+            # SpywareGuard's own artwork is black for its light button.
+            spy = getattr(self, "_spyware_guard_btn", None)
+            entries = [leaf_for_button(
+                button, navigation_icon("spyware", "#e2e8f0") if button is spy else None)
+                for button in buttons]
+            updates = getattr(self, "_updates_menu", None)
+            if label == "SYSTEM" and updates is not None:
+                descriptions = {
+                    "Check GitHub now": "Look for a newer Angerona on the canonical repository.",
+                    "Update Now": "Review and apply the update that was downloaded and verified.",
+                    "Source update storage…": "Manage prepared candidates and rollback backups.",
+                }
+                entries.insert(-1, TreeBranch(
+                    "Updates", "Check for, apply and manage Angerona updates.",
+                    navigation_icon("setup"),
+                    tuple(leaf_for_action(action, descriptions.get(action.text().split(" · ")[0], ""))
+                          for action in updates.actions() if not action.isSeparator())))
+            trigger = HeaderTreeButton(label, icon, title, summary, right)
+            trigger.setObjectName(f"HeaderTree{title}")
+            set_function_role(trigger, role)
+            trigger.hide()
+            menu.add_group(trigger, title, entries, accent=accent)
+            triggers.append(trigger)
+            folded.extend(buttons)
+        self._header_tree = menu
+        self._header_tree_buttons = triggers
+        self._header_folded_buttons = folded
+        strip = getattr(self, "_header_action_strip", None)
+        if strip is not None:
+            for trigger in triggers:
+                strip.watch(trigger)
+        self._apply_header_folding()
+
+    def _apply_header_folding(self) -> None:
+        """Show either the tree menus or every destination icon, never both."""
+        menu = getattr(self, "_header_tree", None)
+        if menu is None:
+            return
+        folded = bool(getattr(self.config, "ui_compact_header", True))
+        if folded == getattr(self, "_header_folded", None):
+            return
+        self._header_folded = folded
+        menu.close()
+        layout = self._header_groups[2].layout()
+        triggers = list(self._header_tree_buttons)
+        navigation = list(self._header_nav_buttons)
+        hidden = set(self._header_folded_buttons if folded else triggers)
+        for button in (*triggers, *navigation):
+            layout.removeWidget(button)
+        visible = [button for button in ((*triggers, *navigation) if folded else navigation)
+                   if button not in hidden]
+        for button in (*triggers, *navigation):
+            button.setVisible(button not in hidden)
+        self._place_header_navigation(layout, tuple(visible), len(visible) + 1)
+        for button in self._header_folded_buttons:
+            button._angerona_folded_into = menu.trigger_for(button) if folded else None
+        # The lone Updates menu row is the System tree's Updates branch when folded.
+        self.menuBar().setVisible(not folded)
+        self._update_header_button_modes()
+        self._sync_header_focus_order()
+
+    def _header_attention(self, source, text: str = "") -> None:
+        """Count a destination that needs review on its folded tree menu."""
+        menu = getattr(self, "_header_tree", None)
+        if menu is not None and source is not None:
+            menu.set_attention(source, text)
 
     def _style_header_functions(self) -> None:
         """Function accents are navigation hints, separate from live status."""

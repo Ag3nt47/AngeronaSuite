@@ -307,6 +307,12 @@ class HeaderActionButton(QPushButton):
             "</div>"
         )
 
+    def hover_title(self) -> str:
+        return self._hover_title
+
+    def hover_definition(self) -> str:
+        return self._hover_definition
+
     def set_compact(self, compact: bool, extent: int = 42) -> None:
         """Switch between a full label and a square, icon-only control."""
         requested = bool(compact)
@@ -1472,6 +1478,10 @@ class HeaderActionStrip(QScrollArea):
         height += 2 * self.frameWidth()
         if self.minimumHeight() != height or self.maximumHeight() != height:
             self.setFixedHeight(height)
+
+    def watch(self, button: QWidget) -> None:
+        """Scroll a control added after construction into view on focus too."""
+        button.installEventFilter(self)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt signature
         if event.type() == QEvent.FocusIn and isinstance(watched, QWidget):

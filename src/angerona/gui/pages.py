@@ -10159,6 +10159,15 @@ class SettingsDialog(QDialog):
         self._ui_motion_chk.setChecked(
             bool(getattr(self._cfg, "ui_motion_enabled", True)))
         lay.addWidget(self._ui_motion_chk)
+        self._ui_compact_header_chk = QCheckBox("Compact header: group tools into tree menus")
+        self._ui_compact_header_chk.setToolTip(
+            "Folds the header's destination icons into three labelled menus (Views, "
+            "Defense, System) that open while the pointer rests on them. Every "
+            "destination stays one click away and items that need attention are "
+            "counted on their menu. Turn this off to show every icon in the header.")
+        self._ui_compact_header_chk.setChecked(
+            bool(getattr(self._cfg, "ui_compact_header", True)))
+        lay.addWidget(self._ui_compact_header_chk)
         self._adaptive_scan_pacing_chk = QCheckBox("Adaptive background scan pacing")
         self._adaptive_scan_pacing_chk.setChecked(
             bool(getattr(self._cfg, "adaptive_scan_pacing_enabled", True)))
@@ -12920,6 +12929,7 @@ class SettingsDialog(QDialog):
             except (TypeError, ValueError):
                 pass
         candidate.ui_motion_enabled = self._ui_motion_chk.isChecked()
+        candidate.ui_compact_header = self._ui_compact_header_chk.isChecked()
         candidate.adaptive_scan_pacing_enabled = self._adaptive_scan_pacing_chk.isChecked()
         candidate.dashboard_mode = str(
             self._dashboard_mode_combo.currentData() or "classic"
