@@ -94,6 +94,7 @@ from angerona.core.threat import (
 from angerona.gui.animations import begin_loading, finish_loading
 from angerona.gui.alert_preview import AlertPreview
 from angerona.gui.async_snapshot import AsyncSnapshot
+from angerona.gui.header_tree import attach_button_menu
 from angerona.gui.dashboard_details import (
     ConsoleDetailDialog,
     FuturisticDetailDialog,
@@ -6110,11 +6111,12 @@ class AlertsPanel(_MinimizableDashboardFrame):
         self._inline_actions_action.setToolTip("Show per-row response shortcuts. The usual confirmations still apply.")
         self._inline_actions_action.toggled.connect(self._update_optional_columns)
         columns_menu.addAction(self._inline_actions_action)
-        self._columns_button.setMenu(columns_menu)
         self._columns_button.setToolTip(
             "The summary keeps space for the alert message. Show paths or response shortcuts here, "
             "or select an alert and press Enter for complete evidence and guarded actions."
         )
+        # Rest on the button for a quick look; click to keep the choices open.
+        attach_button_menu(self._columns_button, "Columns", columns_menu.actions())
         title_row.addWidget(self._columns_button)
         scan_button = QPushButton("🛡  Scan Center")
         scan_button.setToolTip(

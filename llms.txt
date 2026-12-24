@@ -45,6 +45,17 @@ Repository: https://github.com/Ag3nt47/AngeronaSuite
   `MainWindow._header_attention(source, text)`.
 - Cosmetic animation uses `PresentationTimer(cosmetic=True)` and must land on
   its final state at once under Chill, reduced motion or a hidden window.
+- `gui/netrunner_tip.py` owns hover descriptions and popup-menu opening for
+  the whole main process (`MainWindow._hover_tips`, one application event
+  filter). Do not call `QToolTip.showText`; use
+  `theme_interaction.show_description` / `hide_description`, which fall back
+  to the native tooltip where no controller is installed. Keep the filter's
+  first two checks (widget, then event type) ahead of any other work.
+- Give a button a dropdown with `header_tree.attach_button_menu(button, title,
+  actions)`, not `setMenu`: hover peeks, a click pins, checkable actions
+  toggle in place. A pinned tree closes only on its trigger, Escape, an
+  outside click or a destination row. Window opening animations
+  (`PanelRevealOverlay`) are separate and unchanged.
 - `updater/github_updater.py` is in the pinned startup-recovery bundle. The
   30-minute cadence is `auto_update.automatic_update_check`, a wrapper around
   the unchanged reader; do not edit a pinned file for it. Run

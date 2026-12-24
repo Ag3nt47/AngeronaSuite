@@ -41,6 +41,8 @@ from angerona.gui.async_snapshot import AsyncSnapshot
 from angerona.gui.header_controls import (
     CurrentAssessmentBanner, HeaderActionButton, HeaderActionStrip, NotificationHeaderButton, PanelRevealOverlay, motion_allowed)
 from angerona.gui.holographic_orb import HolographicOrbController
+from angerona.gui.netrunner_tip import menu_qss
+from angerona.gui.theme_interaction import install_hover_descriptions
 from angerona.gui.notification_inbox import NotificationInbox
 from angerona.gui.live_defense_activity import LiveDefenseActivityCard
 from angerona.gui.dashboard_details import (
@@ -1116,6 +1118,10 @@ class MainWindow(QMainWindow):
         self._auto_update_pilot.state_changed.connect(self._on_auto_update_state)
         self._update_controller.check_busy_changed.connect(self._on_update_check_busy)
         self._build_header_trees()
+        # Every description and popup menu in this process opens the Netrunner
+        # way. Window and dialog opening animations are a separate system.
+        self._hover_tips = install_hover_descriptions(
+            self, everywhere=True, labels=False, config=lambda: self.config)
         QApplication.instance().aboutToQuit.connect(self._auto_update_pilot.close)
         from angerona.gui.storage_controls import StorageWarningController
         self._storage_warning_controller = StorageWarningController(
@@ -7329,6 +7335,7 @@ class MainWindow(QMainWindow):
         self.tray = QSystemTrayIcon(self._app_icon, self)
         self.tray.setToolTip("Angerona — running")
         menu = QMenu()
+        menu.setStyleSheet(menu_qss())       # the tray menu has no themed parent
         show = QAction("Open Angerona", self)
         show.triggered.connect(self._restore_from_background)
         quit_ = QAction("Quit", self); quit_.triggered.connect(self._quit)
@@ -7550,6 +7557,9 @@ class MainWindow(QMainWindow):
         monitor = getattr(self, "_responsiveness_monitor", None)
         if monitor is not None:
             monitor.close()
+        tips = getattr(self, "_hover_tips", None)
+        if tips is not None:
+            tips.shutdown()
         self._aria_voice_stop = True
         voice = getattr(self, "aria_voice", None)
         if voice is not None:

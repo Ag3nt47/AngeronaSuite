@@ -44,13 +44,13 @@ from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
     QMenu,
-    QToolTip,
     QWidget,
 )
 from shiboken6 import isValid
 
 from angerona.gui.header_controls import motion_allowed
 from angerona.gui.presentation_timer import PresentationTimer
+from angerona.gui.theme_interaction import hide_description, show_description
 
 
 _CYAN = QColor("#38bdf8")
@@ -877,7 +877,10 @@ class HolographicOrb(QWidget):
             event.accept()
             return
         if event.button() == Qt.RightButton:
+            from angerona.gui.netrunner_tip import menu_qss
+
             menu = QMenu()
+            menu.setStyleSheet(menu_qss())   # no themed parent reaches an orb menu
             open_action = menu.addAction("Open radial controls")
             recent_action = menu.addAction("Restore recent window")
             menu.addSeparator()
@@ -911,13 +914,10 @@ class HolographicOrb(QWidget):
             self._hover_key = key
             if key:
                 service = next(item for item in _SERVICES if item.key == key)
-                QToolTip.showText(
-                    event.globalPosition().toPoint(),
-                    self._service_tooltip(service),
-                    self,
-                )
+                show_description(self, self._service_tooltip(service),
+                                 event.globalPosition().toPoint())
             else:
-                QToolTip.hideText()
+                hide_description(self)
             self.update()
         super().mouseMoveEvent(event)
 

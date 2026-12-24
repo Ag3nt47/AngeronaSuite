@@ -208,7 +208,16 @@ QScrollArea#DashboardViewport {{ border: none; }}
 #Card[alert="true"] {{ border-color: #88ef4444; border-left: 3px solid #ef4444; }}
 QFrame#HeaderTreePanel {{ background: {p['panel']}; border: 1px solid {accent_55};
                           border-top: 0; border-radius: 0; }}
-QPushButton[treeOpen="true"] {{ background: {accent_22}; border-color: {p['accent']}; }}
+QPushButton[treeOpen="true"], QToolButton[treeOpen="true"] {{
+    background: {accent_22}; border-color: {p['accent']}; }}
+QLabel#HeaderTreeCaption {{ color: {p['dim']}; background: transparent; }}
+/* Popup menus share the tree panel: the Netrunner line is drawn above them. */
+QMenu {{ background: {p['panel']}; color: {p['text']}; border: 1px solid {accent_55};
+         border-top: 0; padding: 7px 0 5px 0; }}
+QMenu::item {{ padding: 6px 22px 6px 14px; border-left: 2px solid transparent; }}
+QMenu::item:selected {{ background: {accent_22}; border-left: 2px solid {p['accent']}; }}
+QMenu::item:disabled {{ color: {p['dim']}; }}
+QMenu::separator {{ height: 1px; background: {p['border']}; margin: 5px 10px; }}
 #CardValue {{ font-size: {fs_card_v}; font-weight: 800; color: {p['text']}; }}
 #CardLabel {{ color: {p['dim']}; font-size: {fs_card_l}; letter-spacing: 1px; }}
 

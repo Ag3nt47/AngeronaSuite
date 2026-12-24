@@ -30,6 +30,7 @@ from angerona.core.config import (
     scanner_report_count,
     valid_scanner_report_count,
 )
+from angerona.gui.header_tree import attach_button_menu
 from angerona.gui.presentation_timer import PresentationTimer
 from angerona.gui.progress_ring import ProgressRing
 from angerona.gui.theme import set_function_role
@@ -2075,7 +2076,6 @@ class SpywareScanControls(QWidget):
         self.scope_group = QGroupBox("Scope", self.setup_body)
         scope = QVBoxLayout(self.scope_group)
         self.scope_button = _ScanToolButton()
-        self.scope_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.scope_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.scope_button.setAccessibleName("Change spyware scan scope")
         menu = QMenu(self.scope_button)
@@ -2091,7 +2091,8 @@ class SpywareScanControls(QWidget):
             group.addAction(action)
             action.triggered.connect(lambda _checked=False, value=mode: self._set_scope(value))
             self._scope_actions[mode] = action
-        self.scope_button.setMenu(menu)
+        # Rest on the button for a quick look; click to keep the choices open.
+        attach_button_menu(self.scope_button, "Scan scope", menu.actions())
         scope.addWidget(self.scope_button)
         self.scope_description = _label()
         scope.addWidget(self.scope_description)

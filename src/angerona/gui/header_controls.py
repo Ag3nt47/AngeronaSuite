@@ -49,9 +49,10 @@ from PySide6.QtWidgets import (
     QStyle,
     QStyleOptionButton,
     QStylePainter,
-    QToolTip,
     QWidget,
 )
+
+from angerona.gui.theme_interaction import hide_description, show_description
 
 
 _ICON_COLORS = {
@@ -462,15 +463,11 @@ class HeaderActionButton(QPushButton):
         self.icon().paint(painter, icon_rect, Qt.AlignCenter, mode, state)
 
     def enterEvent(self, event) -> None:  # noqa: N802 - Qt signature
-        QToolTip.showText(
-            self.mapToGlobal(QPoint(self.width() // 2, self.height() + 6)),
-            self.toolTip(),
-            self,
-        )
+        show_description(self)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - Qt signature
-        QToolTip.hideText()
+        hide_description(self)
         super().leaveEvent(event)
 
 
@@ -510,11 +507,7 @@ class NotificationHeaderButton(HeaderActionButton):
         painter.end()
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt signature
-        QToolTip.showText(
-            self.mapToGlobal(QPoint(self.width() // 2, self.height() + 6)),
-            self.toolTip(),
-            self,
-        )
+        show_description(self, focus=True)
         super().focusInEvent(event)
 
 

@@ -4,8 +4,10 @@ The dashboard header used to show every destination as its own icon. A tree
 menu folds a related set behind one labelled trigger. Resting the pointer on
 the trigger opens a connected tree of the destinations, each with its name,
 one line of explanation and any pending-attention badge; moving away closes it
-again. A click or the keyboard pins it open, Escape closes it, and only one
-tree is open at a time.
+again. A click or the keyboard pins it open: a pinned tree stays where it is
+until it is closed (its trigger again, Escape, a click elsewhere, or a row
+that goes somewhere), whatever the pointer does. Only one tree is open at a
+time. Any button can carry a tree of menu actions (``attach_button_menu``).
 
 A tree row is a proxy, never a second implementation: activating it clicks
 the original header button or triggers the original menu action, so
@@ -25,20 +27,22 @@ import time
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFontMetrics, QIcon, QLinearGradient, QPainter, QRegion
+from PySide6.QtGui import (
+    QAction, QColor, QFontMetrics, QIcon, QLinearGradient, QPainter, QPalette, QRegion,
+)
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QFrame, QSizePolicy, QVBoxLayout, QWidget,
+    QAbstractButton, QApplication, QFrame, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid
 
 from angerona.core.background_pacing import get_pacing_controller
 from angerona.gui.header_controls import HeaderActionButton, motion_allowed
-from angerona.gui.netrunner_card import (
-    HOVER_CLOSE_MS, HOVER_OPEN_MS, LINE_END, LINE_GLOW, LINE_START, ease_out,
-)
+from angerona.gui.netrunner_card import LINE_END, LINE_GLOW, LINE_START, ease_out
 from angerona.gui.presentation_timer import PresentationTimer
 
 
+MENU_OPEN_MS = 140         # the pointer rests on a trigger this long before its tree opens
+MENU_CLOSE_MS = 320        # a tree opened by hovering closes this long after the pointer left
 SWITCH_MS = 110            # another tree is already open: follow the pointer
 LINE_MS = 140
 BOX_MS = 200
@@ -78,7 +82,13 @@ def leaf_for_button(button: HeaderActionButton, icon: QIcon | None = None) -> Tr
 
 def leaf_for_action(action: QAction, description: str = "") -> TreeLeaf:
     label = action.text().replace("&", "").rstrip("…. ")
-    return TreeLeaf(label, description or action.toolTip(), action.icon(), action)
+    if not description and action.toolTip().replace("&", "") != action.text().replace("&", ""):
+        description = action.toolTip()   # Qt's default tooltip only repeats the label
+    return TreeLeaf(label, description, action.icon(), action)
+
+
+def _checkable(source) -> bool:
+    return isinstance(source, QAction) and isValid(source) and source.isCheckable()
 
 
 class HeaderTreeButton(HeaderActionButton):
@@ -149,6 +159,7 @@ class _Row(QAbstractButton):
         self.branch = isinstance(entry, TreeBranch)
         self.expanded = False
         self.badge = ""
+        self._cut = ""              # the description, when the row cannot show all of it
         self._accent = QColor(accent)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -156,6 +167,9 @@ class _Row(QAbstractButton):
         self.setAttribute(Qt.WA_Hover)
         self.setAccessibleName(entry.label)
         self.setAccessibleDescription(entry.description)
+        if _checkable(getattr(entry, "source", None)):
+            self.setCheckable(True)      # reported to assistive technology
+            self.setChecked(entry.source.isChecked())
 
     def _content_left(self) -> int:
         return _GUTTER + self.depth * _INDENT
@@ -219,7 +233,29 @@ class _Row(QAbstractButton):
         if self.depth and self.guide:
             painter.drawLine(10, 0, 10, rect.height())
         left = self._content_left()
-        if not self.entry.icon.isNull():
+        source = getattr(self.entry, "source", None)
+        if _checkable(source):
+            # A checkable action shows its state where an icon would be.
+            mark = QRect(left + 2, middle - 7, 14, 14)
+            radio = source.actionGroup() is not None and source.actionGroup().isExclusive()
+            painter.setRenderHint(QPainter.Antialiasing, radio)
+            painter.setPen(self._accent if enabled else spine)
+            painter.setBrush(Qt.NoBrush)
+            if radio:
+                painter.drawEllipse(mark.adjusted(0, 0, -1, -1))
+            else:
+                painter.drawRect(mark.adjusted(0, 0, -1, -1))
+            if source.isChecked():
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(self._accent)
+                if radio:
+                    painter.drawEllipse(mark.adjusted(4, 4, -4, -4))
+                else:
+                    painter.drawRect(mark.adjusted(3, 3, -3, -3))
+            painter.setRenderHint(QPainter.Antialiasing, False)
+            painter.setBrush(Qt.NoBrush)
+            left += _ICON + 8
+        elif not self.entry.icon.isNull():
             self.entry.icon.paint(
                 painter, QRect(left, middle - _ICON // 2, _ICON, _ICON), Qt.AlignCenter,
                 QIcon.Normal if enabled else QIcon.Disabled)
@@ -266,10 +302,15 @@ class _Row(QAbstractButton):
                              Qt.AlignVCenter | Qt.AlignLeft, label)
             painter.setFont(self.font())
             painter.setPen(dim)
+            shown = metrics.elidedText(self.entry.description, Qt.ElideRight, space)
             painter.drawText(
                 QRect(left, top + metrics.height(), space, metrics.height()),
-                Qt.AlignVCenter | Qt.AlignLeft,
-                metrics.elidedText(self.entry.description, Qt.ElideRight, space))
+                Qt.AlignVCenter | Qt.AlignLeft, shown)
+            # A description that did not fit is still readable by resting on the row.
+            cut = self.entry.description if shown != self.entry.description else ""
+            if cut != self._cut:
+                self._cut = cut
+                self.setToolTip(cut)
         else:
             painter.drawText(QRect(left, 0, space, rect.height()),
                              Qt.AlignVCenter | Qt.AlignLeft, label)
@@ -283,11 +324,19 @@ class HeaderTreePanel(QFrame):
     dismissed = Signal()
 
     def __init__(self, host: QWidget, title: str, entries, *, accent: str,
-                 clock=time.monotonic) -> None:
+                 caption: str = "", clock=time.monotonic) -> None:
         super().__init__(host)
         self.setObjectName("HeaderTreePanel")
         self.setAccessibleName(f"{title} menu")
         self.setFocusPolicy(Qt.NoFocus)
+        # A window without the dashboard theme still gets a readable panel;
+        # the theme's own rule for this panel paints over these where it applies.
+        palette = self.palette()
+        palette.setColor(QPalette.Window, QColor("#0c1826"))
+        for role in (QPalette.WindowText, QPalette.ButtonText, QPalette.Text):
+            palette.setColor(role, QColor("#e5f5ff"))
+        self.setPalette(palette)
+        self.setAutoFillBackground(True)
         self._clock = clock
         self._accent = QColor(accent)
         self._opened_at: float | None = None
@@ -297,6 +346,18 @@ class HeaderTreePanel(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 8, 4, 6)
         layout.setSpacing(0)
+        self._caption: QLabel | None = None
+        if caption:
+            # What the trigger's own description said, now that the tree replaces it.
+            self._caption = QLabel(caption, self)
+            self._caption.setObjectName("HeaderTreeCaption")
+            self._caption.setTextFormat(Qt.PlainText)
+            self._caption.setWordWrap(True)
+            self._caption.setContentsMargins(8, 0, 8, 6)
+            dim = self._caption.palette()
+            dim.setColor(QPalette.WindowText, QColor("#9fb6c9"))
+            self._caption.setPalette(dim)
+            layout.addWidget(self._caption)
         entries = tuple(entries)
         for index, entry in enumerate(entries):
             last = index == len(entries) - 1
@@ -359,7 +420,7 @@ class HeaderTreePanel(QFrame):
         for child in self._children[row]:
             child.setVisible(expanded)
         self._settle()
-        self.resize(self.width(), self.layout().sizeHint().height())
+        self.resize(self.width(), self.height_for(self.width()))
 
     def _step(self, row: _Row, delta: int) -> None:
         visible = [item for item in self._rows if not item.isHidden() and item.isEnabled()]
@@ -381,14 +442,29 @@ class HeaderTreePanel(QFrame):
                 row.set_badge(attention.get(id(source), ""))
                 if isinstance(source, QAction):
                     row.set_label(source.text().replace("&", "").rstrip("…. "))
+                    if row.isCheckable():
+                        row.setChecked(source.isChecked())
+                        row.update()
         for parent, nested in self._children.items():
             pending = sum(bool(child.badge) for child in nested)
             parent.set_badge(str(pending) if pending else "")
 
     # ── reveal ──────────────────────────────────────────────────────────────
+    def caption(self) -> str:
+        return self._caption.text() if self._caption is not None else ""
+
+    def height_for(self, width: int) -> int:
+        """The panel's height at ``width``; fixes the wrapped caption to it."""
+        if self._caption is not None:
+            margins = self.layout().contentsMargins()
+            inner = max(40, width - margins.left() - margins.right())
+            self._caption.setFixedHeight(self._caption.heightForWidth(inner))
+        self.layout().invalidate()
+        return self.layout().sizeHint().height()
+
     def open_at(self, origin: QPoint, width: int, *, animate: bool) -> None:
         self._settle()
-        self.setGeometry(origin.x(), origin.y(), width, self.layout().sizeHint().height())
+        self.setGeometry(origin.x(), origin.y(), width, self.height_for(width))
         self.show()
         self.raise_()
         if not animate:
@@ -434,10 +510,17 @@ class HeaderTreePanel(QFrame):
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt signature
         super().paintEvent(event)
+        painter = QPainter(self)
+        edge = QColor(self._accent)
+        edge.setAlpha(110)
+        painter.setPen(edge)
+        painter.drawLine(0, 0, 0, self.height() - 1)
+        painter.drawLine(self.width() - 1, 0, self.width() - 1, self.height() - 1)
+        painter.drawLine(0, self.height() - 1, self.width() - 1, self.height() - 1)
         width = round(self.width() * self._line)
         if width <= 0:
+            painter.end()
             return
-        painter = QPainter(self)
         glow = QColor(LINE_GLOW)
         glow.setAlpha(46)
         painter.fillRect(QRect(0, 0, width, 4), glow)
@@ -473,8 +556,11 @@ class HeaderTreeMenu(QObject):
 
     # ── assembly ────────────────────────────────────────────────────────────
     def add_group(self, trigger: HeaderTreeButton, title: str, entries, *,
-                  accent: str = "#67e8f9") -> HeaderTreePanel:
-        panel = HeaderTreePanel(self._host, title, entries, accent=accent, clock=self._clock)
+                  accent: str = "#67e8f9", caption: str = "") -> HeaderTreePanel:
+        panel = HeaderTreePanel(self._host, title, entries, accent=accent, caption=caption,
+                                clock=self._clock)
+        # The tree explains its trigger; a hover description would cover it.
+        trigger.setProperty("netrunnerTree", True)
         panel.activated.connect(self._activate)
         panel.dismissed.connect(lambda: self.close(focus=True))
         self._panels[trigger] = panel
@@ -543,15 +629,35 @@ class HeaderTreeMenu(QObject):
         panel.sync(self._attention)
         host = self._host
         width = min(max(400, panel.layout().sizeHint().width()), max(200, host.width() - 16), 460)
-        origin = trigger.mapTo(host, QPoint(0, trigger.height() + 4))
-        origin.setX(max(8, min(origin.x(), host.width() - width - 8)))
         self._open, self._pinned = trigger, pinned
-        panel.open_at(origin, width, animate=self._motion())
+        panel.open_at(self._origin(trigger, panel, width), width, animate=self._motion())
         self._mark(trigger, True)
         self._watch(True)
         if focus:
             panel.focus_first()
         self.opened.emit(trigger)
+
+    def _origin(self, trigger, panel: HeaderTreePanel, width: int) -> QPoint:
+        """Under the trigger; above it when the window has no room below."""
+        host = self._host
+        height = panel.height_for(width)
+        origin = trigger.mapTo(host, QPoint(0, trigger.height() + 4))
+        if origin.y() + height > host.height() - 8:
+            above = trigger.mapTo(host, QPoint(0, -4)).y() - height
+            origin.setY(above if above >= 8 else max(8, host.height() - height - 8))
+        origin.setX(max(8, min(origin.x(), host.width() - width - 8)))
+        return origin
+
+    def rehost(self, host: QWidget) -> None:
+        """Follow a trigger that now lives in another window."""
+        if host is self._host:
+            return
+        self.close()
+        self._host = host
+        self.setParent(host)
+        for panel in self._panels.values():
+            panel.setParent(host)
+            panel.hide()
 
     def close(self, *, focus: bool = False) -> None:
         self._timer.stop()
@@ -592,6 +698,13 @@ class HeaderTreeMenu(QObject):
     def _activate(self, entry) -> None:
         trigger = self._open
         source = entry.source
+        if _checkable(source):
+            # A setting, not a destination: toggle it and leave the tree open.
+            if source.isEnabled():
+                source.trigger()
+            if trigger is not None:
+                self._panels[trigger].sync(self._attention)
+            return
         self.close()
         if not isValid(source) or not source.isEnabled():
             return
@@ -619,9 +732,10 @@ class HeaderTreeMenu(QObject):
         self._pending = None
         if trigger is None:
             if self._open is not None and not self._pinned:
-                self._arm("close", None, HOVER_CLOSE_MS)
-        elif trigger is not self._open:
-            self._arm("open", trigger, SWITCH_MS if self._open is not None else HOVER_OPEN_MS)
+                self._arm("close", None, MENU_CLOSE_MS)
+        elif trigger is not self._open and not self._pinned:
+            # A pinned tree is not replaced by resting on another trigger.
+            self._arm("open", trigger, SWITCH_MS if self._open is not None else MENU_OPEN_MS)
 
     def _due(self) -> None:
         pending, self._pending = self._pending, None
@@ -671,10 +785,73 @@ class HeaderTreeMenu(QObject):
             if watched is self._open:
                 self.close(focus=True)
                 return True
-        elif watched is self._host and kind in (
-                QEvent.Resize, QEvent.WindowDeactivate, QEvent.Hide):
+        elif watched is self._host and kind == QEvent.Hide:
             self.close()
+        elif watched is self._host and kind in (QEvent.Resize, QEvent.WindowDeactivate):
+            if not self._pinned:
+                self.close()
+            elif kind == QEvent.Resize:
+                # A pinned tree stays open and keeps its place under the trigger.
+                panel = self._panels[self._open]
+                panel.move(self._origin(self._open, panel, panel.width()))
         elif watched is self._open and kind in (QEvent.Hide, QEvent.EnabledChange):
             if not self._open.isVisible() or not self._open.isEnabled():
                 self.close()
         return False
+
+
+class ButtonTreeMenu(QObject):
+    """Gives one ordinary button a tree of menu actions.
+
+    Resting the pointer on the button opens the tree for a quick look; a click
+    pins it. Checkable actions toggle in place. The tree is built when the
+    button is first shown, in whichever window then holds it.
+    """
+
+    def __init__(self, button: QAbstractButton, title: str, actions, *, config=None,
+                 accent: str = "#67e8f9") -> None:
+        super().__init__(button)
+        self._button = button
+        self._title = title
+        self._actions = tuple(action for action in actions if not action.isSeparator())
+        self._config = config
+        self._accent = accent
+        self._menu: HeaderTreeMenu | None = None
+        button.installEventFilter(self)
+        if button.isVisible():
+            self.menu()
+
+    def actions(self) -> tuple[QAction, ...]:
+        return self._actions
+
+    def menu(self) -> HeaderTreeMenu:
+        host = self._button.window()
+        if self._menu is None:
+            from angerona.gui.netrunner_tip import plain_description
+
+            caption = plain_description(self._button.toolTip())
+            if caption == plain_description(self._button.text()):
+                caption = ""             # the tooltip only repeated the button
+            self._menu = HeaderTreeMenu(host, config=self._config)
+            self._menu.add_group(
+                self._button, self._title,
+                [leaf_for_action(action) for action in self._actions],
+                accent=self._accent, caption=caption)
+        else:
+            self._menu.rehost(host)
+        return self._menu
+
+    def panel(self) -> HeaderTreePanel:
+        return self.menu().panel(self._button)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt signature
+        if event.type() == QEvent.Show:
+            self.menu()
+        return False
+
+
+def attach_button_menu(button: QAbstractButton, title: str, actions, *,
+                       config=None) -> ButtonTreeMenu:
+    """Open ``actions`` under ``button`` as a hover-opening, click-pinned tree."""
+    button._angerona_tree_menu = ButtonTreeMenu(button, title, actions, config=config)
+    return button._angerona_tree_menu

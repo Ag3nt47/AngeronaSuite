@@ -75,3 +75,43 @@ Not changed, and the largest remaining costs seen: the FPS heartbeat while
 Angerona is in the foreground in Full mode, the heartbeat wave in Full mode,
 alert-table column fitting under a live feed, and per-module table and chip
 work at Windows module counts.
+
+## Descriptions and menus
+
+Window and dialog opening animations are unchanged. Pop-up descriptions and
+menus now open the way Consilium's do.
+
+- Hover descriptions replace the native tooltip in every window of the main
+  application: after the pointer rests for 350 ms a bubble opens as a line,
+  then a box, then the text is written into space that is already reserved. A
+  click, a key, the wheel or switching away puts it back. Rows, tabs, column
+  headers and menu actions are described at the pointer. Keyboard focus on the
+  notification bell describes it at once, without motion.
+- Every popup menu (right-click menus, the tray menu, the orb menu and the
+  Updates menu in the classic header) has the same panel styling and opens
+  with the line, then the box.
+- Tree menus and dropdown buttons share one behaviour. Resting on the trigger
+  opens it for a quick look and it closes when the pointer leaves. A click
+  pins it: a pinned menu stays open, whatever the pointer does and through a
+  window resize or a switch to another application, until the trigger is
+  clicked again, Escape is pressed, something else is clicked, or a row that
+  goes somewhere is chosen. Resting on another trigger does not replace a
+  pinned menu. Hover timing follows Consilium's menus: 140 ms to open, 320 ms
+  to close.
+- The Live Alerts **Columns** button and the Spyware Guard **scan scope** button
+  now open such a tree instead of a native dropdown. Their choices toggle in
+  place and the tree stays open; the button's old description is the caption
+  at the top of the tree.
+- Chill, reduced motion and the motion setting show descriptions and menus in
+  their final state at once.
+
+Cost: the application event filter that drives this adds about 0.9
+microseconds to each widget event and 0.4 to each other event (measured on
+Linux). Nothing is polled except while the pointer rests on a described row,
+tab or menu action.
+
+Not covered: the separate helper programs (upgrade console, Red Team window,
+protection service console, sandbox editor, scanner status) keep native
+tooltips, apart from the mini scanner, which already had its own descriptions
+and now uses the same bubble in place of a cursor poll eight times a second.
+Descriptions are for a quick look only; only menus pin.

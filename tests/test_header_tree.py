@@ -23,7 +23,7 @@ from angerona.gui.header_controls import HeaderActionButton, navigation_icon
 from angerona.gui.header_tree import (
     HeaderTreeButton, HeaderTreeMenu, TreeBranch, leaf_for_action, leaf_for_button,
 )
-from angerona.gui.netrunner_card import HOVER_CLOSE_MS, HOVER_OPEN_MS
+from angerona.gui.header_tree import MENU_CLOSE_MS as HOVER_CLOSE_MS, MENU_OPEN_MS as HOVER_OPEN_MS
 
 
 @pytest.fixture
@@ -258,12 +258,46 @@ def test_reveal_is_a_clip_over_the_final_geometry_and_is_skipped_without_motion(
     assert not panel.animating() and panel.mask().isEmpty()
 
 
-def test_resize_deactivation_and_a_disabled_trigger_close_the_tree(stage):
-    menu, defense = stage.menu, stage.defense
-    menu.open(defense, pinned=True)
+def test_a_pinned_tree_persists_until_it_is_closed_and_a_peek_does_not(stage):
+    menu, defense, system = stage.menu, stage.defense, stage.system
+    panel = menu.panel(defense)
+    # Opened by resting the pointer: resizing or losing the window closes it.
+    menu.open(defense)
     stage.host.resize(880, 600)
     stage.app.processEvents()
     assert menu.open_trigger() is None
+    menu.open(defense)
+    QApplication.sendEvent(stage.host, QEvent(QEvent.WindowDeactivate))
+    assert menu.open_trigger() is None
+
+    # Opened by a click: it stays, and follows its trigger when the window resizes.
+    menu.open(defense, pinned=True)
+    stage.host.resize(900, 620)
+    stage.app.processEvents()
+    assert menu.open_trigger() is defense and menu.is_pinned()
+    assert panel.pos() == menu._origin(defense, panel, panel.width())
+    QApplication.sendEvent(stage.host, QEvent(QEvent.WindowDeactivate))
+    assert menu.open_trigger() is defense
+    leave(defense)
+    leave(panel)
+    assert not menu._timer.isActive()                    # leaving never closes a pinned tree
+    enter(system)                                        # nor does resting on another trigger
+    assert not menu._timer.isActive() and menu.open_trigger() is defense
+    stage.system.click()                                 # a click moves the pin
+    assert menu.open_trigger() is system and menu.is_pinned()
+    stage.system.click()                                 # and the trigger again closes it
+    assert menu.open_trigger() is None
+
+    menu.open(defense, pinned=True)
+    stage.host.hide()
+    stage.app.processEvents()
+    assert menu.open_trigger() is None                   # a hidden window has no open tree
+    stage.host.show()
+    stage.app.processEvents()
+
+
+def test_a_disabled_trigger_closes_and_does_not_open(stage):
+    menu, defense = stage.menu, stage.defense
     menu.open(defense, pinned=True)
     defense.setEnabled(False)
     stage.app.processEvents()
@@ -373,6 +407,29 @@ def test_main_window_folds_destinations_into_trees_and_restores_the_icon_row(tmp
                 QTest.keyClick(focused, Qt.Key_Tab)
                 app.processEvents()
             assert seen == [*controls, stop]
+
+            # Descriptions and popup menus in this process open the Netrunner way.
+            from PySide6.QtWidgets import QMenu, QToolTip
+            from angerona.gui import netrunner_tip
+            tips = window._hover_tips
+            assert netrunner_tip.active_tips() is tips
+            QToolTip.showText = staticmethod(lambda *a, **k: forbidden.append('native tooltip'))
+            bell.setFocus(Qt.TabFocusReason)             # keyboard focus describes at once
+            assert tips.visible_text().startswith('Notifications'), tips.visible_text()
+            assert tips.tip().parentWidget() is window and not tips.tip().animating()
+            QTest.keyClick(bell, Qt.Key_Escape)
+            assert tips.visible_text() == ''
+            primary = window._header_primary_buttons[0]
+            assert tips.present(primary) and tips.visible_text()
+            tips.dismiss()
+            assert netrunner_tip.describe_at(views, QPoint(0, 0)) is None   # its tree explains it
+            context = QMenu(window)
+            context.addAction('Review details')
+            context.popup(window.mapToGlobal(QPoint(60, 200)))
+            app.processEvents()
+            assert context.findChild(netrunner_tip.MenuReveal) is not None
+            context.close()
+            assert forbidden == []
 
             assert all(button._angerona_folded_into is menu.trigger_for(button) for button in folded)
             assert menu.trigger_for(spy) is defense and menu.trigger_for(window._settings_btn) is system

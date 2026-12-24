@@ -121,6 +121,13 @@ def test_every_declared_gui_push_button_has_click_wiring() -> None:
                     target = _expression_name(node.func.value)
                     if target:
                         connected.add(target)
+                if (isinstance(node, ast.Call) and len(node.args) >= 3
+                        and _expression_name(node.func) == "attach_button_menu"):
+                    # The tree-menu helper connects the button's click to a
+                    # panel of the given menu actions (header_tree.py).
+                    target = _expression_name(node.args[0])
+                    if target:
+                        connected.add(target)
                 if isinstance(node, ast.For):
                     alias, targets = _loop_button_bindings(node)
                     if alias and targets:
