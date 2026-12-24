@@ -6857,7 +6857,11 @@ class AlertsPanel(_MinimizableDashboardFrame):
         try:
             retained = {table.item(r, 0).data(Qt.UserRole + 1): table.item(r, 0)
                         for r in range(table.rowCount()) if table.item(r, 0) is not None}
-            for _ in range(8):
+            # Bound rows created or removed per turn. Rebinding a retained row
+            # is cheap, so it is limited only by the deadline; charging it to
+            # the row budget re-sorted the whole table ~15 times per refresh.
+            changes = 0
+            while changes < 8:
                 if job is not self._alert_render_job:
                     return
                 if job["index"] < len(job["rows"]):
@@ -6866,6 +6870,7 @@ class AlertsPanel(_MinimizableDashboardFrame):
                     if item is not None:
                         item.setData(Qt.UserRole, row.event)
                     else:
+                        changes += 1
                         # Make room before insertion, keeping the visible table
                         # capped while newest rows arrive ahead of old removals.
                         if table.rowCount() >= self._MAX_ROWS:
@@ -6883,6 +6888,7 @@ class AlertsPanel(_MinimizableDashboardFrame):
                         if item is None or item.data(Qt.UserRole + 1) not in job["wanted"]:
                             self._free_row_widgets(index)
                             table.removeRow(index)
+                            changes += 1
                             break
                     else:
                         done = True

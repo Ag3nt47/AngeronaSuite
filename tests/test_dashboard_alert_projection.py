@@ -255,3 +255,25 @@ def test_failed_paint_restores_qt_state_and_retries_authenticated_snapshot(monke
         assert all(identity.startswith("verified:") for identity in panel._rendered_event_ids)
     finally:
         dispose(panel)
+
+
+def test_retained_rows_do_not_consume_the_insertion_budget(monkeypatch):
+    bus, events = signed_events(43)
+    storage = Storage(events[:40])
+    panel = pages.AlertsPanel(storage, bus=bus)
+    try:
+        panel._apply_loaded_events(*run_reader(panel))
+        wait_until(lambda: panel._alert_render_job is None)
+        storage.events = events  # three new records, forty retained
+        storage.number += 1
+        panel._apply_loaded_events(*run_reader(panel))
+        panel._alert_render_timer.stop()
+        # Freeze the deadline so only the row budget can end this turn.
+        monkeypatch.setattr(pages.time, "monotonic", lambda: 100.0)
+        panel._advance_alert_render()
+        assert panel._alert_render_job is None
+        assert panel.table.rowCount() == 43
+        assert {panel.table.item(row, 0).data(Qt.UserRole).message for row in range(43)} == {
+            event.message for event in events}
+    finally:
+        dispose(panel)
