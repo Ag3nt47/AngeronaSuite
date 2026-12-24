@@ -36,6 +36,13 @@ Zero-Breach release can be downloaded, prepared and tested in a synthetic
 profile. Data-only adapters record immutable commit review requests, and
 external server/agent products are never silently installed or replaced.
 
+When **automatic updates** is enabled (off by default), Angerona requests the
+same public Angerona repository metadata every 30 minutes instead of once a day
+while it is open, and downloads a newer canonical source revision from GitHub
+into an isolated local candidate. Nothing about the host, its local edits or
+its alerts is uploaded; GitHub observes the ordinary public IP and request
+metadata, more often than with the daily check.
+
 Cloud AI fallback, cloud text-to-speech, mailbox triage, Teams, channel push,
 research lookups, SIEM forwarding, mobile integration, and Remote Bridge are
 optional. Each is off until configured. ARIA cloud fallback sends only a

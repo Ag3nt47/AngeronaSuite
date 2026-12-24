@@ -45,9 +45,10 @@ published stable releases are reported separately. A different source revision
 does not prove that the running checkout is older or that a release is safe.
 Unavailable metadata or source identity is shown as unknown.
 
-The app and CLI share a file lease and persisted attempt timestamp. Automatic
-attempts are limited to once per 24 hours; failed attempts also count. Manual
-checks retain a 60-second retry floor. A clock rollback holds the check.
+The app and CLI share a file lease and persisted attempt timestamp. Daily
+attempts are limited to once per 24 hours; failed attempts also count. With
+**automatic updates** on (below) the unattended floor is 30 minutes instead.
+Manual checks retain a 60-second retry floor. A clock rollback holds the check.
 Daily checks run while the application is open. The CLI can be scheduled
 externally for use while it is closed; Angerona does not install a scheduled
 task or service for this option.
@@ -56,6 +57,53 @@ task or service for this option.
 python tools/check_github_updates.py --json
 python tools/check_github_updates.py --check-now --json
 ```
+
+## Automatic updates (optional, off by default)
+
+Two further switches in **Settings → General** (and **Full Setup → Updates and
+storage**) let Angerona carry out the reviewed source-update phases below by
+itself. Both start off, both are listed among optional network features, and
+the second cannot be enabled without the first.
+
+- **Check GitHub every 30 minutes and download new versions in the background.**
+  The unattended check interval drops from 24 hours to 30 minutes, and a newer
+  canonical `main` revision is prepared as an isolated, verified candidate
+  without a prompt. Angerona also rechecks when you return to it after at least
+  30 seconds away. Nothing is installed; a notification says the update is ready.
+- **Install downloaded updates and restart automatically.** When a prepared
+  update is ready, no dialog is open and no tracked work is running, Angerona
+  records the same exact approval the confirmation would record and requests the
+  normal STOP, so the launch controller publishes the update and starts the new
+  version. A notification says what is happening and how to turn it off.
+
+**Update Now** applies a prepared update on request. It is in the **System**
+header menu under **Updates** (or the **Updates** menu when the compact header
+is off), on the "update ready" notification, and behind the status-bar update
+emblem, which pulses while checking, shows an arrow while downloading and a
+dot when an update is ready. Update Now always asks the explicit question.
+
+Automation adds no authority and skips no check. Preparation, the immutable
+plan, exact consent, STOP and supervised publication are the ones described in
+the next sections. It stops and asks you instead when:
+
+- your local edits conflict with the update, or the update changes Python
+  requirements, dependencies, the build system or entry points;
+- the review is held for any reason, including the source-update storage limit
+  (two completed backups by default; export or delete one, or raise the limit in
+  **Updates → Source update storage**);
+- Angerona was not started by the canonical launcher with a verified external
+  update controller. This is always the case on macOS and Linux, where a source
+  update can be prepared but is applied manually; and
+- an install attempt fails. It is retried after 30 minutes, at most three times.
+
+A small ledger (`github-updates/auto-update.json` in the data directory) records
+the one candidate prepared for a revision, so a restart reuses it instead of
+preparing another, and a failed preparation is retried at most three times.
+Automatic install follows whatever the canonical repository's `main` publishes;
+turn it on only if you accept installing those revisions without reading them
+first. Only source `main` is automated. A published Windows release is still
+announced and installed through the protected, separately confirmed release
+helper described below.
 
 ## Download without replacing local edits
 

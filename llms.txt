@@ -25,6 +25,27 @@ Repository: https://github.com/Ag3nt47/AngeronaSuite
   pending. The earlier native-token private protocol check is not live dashboard,
   complete companion retirement, or signed installed Protect acceptance.
 
+## NEXT (unreleased after v1.16.1 — automatic updates and interface consolidation)
+
+- Not a published version. See docs/releases/unreleased.md. Validated on Linux
+  with offscreen Qt only; no Windows run and no live source activation.
+- `github_auto_update_enabled` and `github_auto_install_enabled` (both default
+  False; install requires update) automate the existing reviewed source-update
+  phases. `updater/auto_update.py` is the Qt-free policy and candidate ledger;
+  `gui/auto_update_pilot.py` sequences `UpdateController` signals. It adds no
+  authority: conflicts, dependency changes, a held review or a launch without
+  the verified external controller stop it. Do not let it bypass consent or STOP.
+- `gui/netrunner_card.py` reveals a message by clipping painting over a body
+  that already holds its full text at final size. Keep that invariant: never
+  type by editing the document, and never animate layout during a reveal.
+- `gui/header_tree.py` folds header destinations into Views / Defense / System
+  tree menus (`ui_compact_header`, default True). Rows proxy the original
+  buttons and actions; add a destination by adding its button to a group in
+  `MainWindow._build_header_trees`, and report pending work with
+  `MainWindow._header_attention(source, text)`.
+- Cosmetic animation uses `PresentationTimer(cosmetic=True)` and must land on
+  its final state at once under Chill, reduced motion or a hidden window.
+
 ## PREVIOUS (v1.16.0 — network performance and maintained-tool updates)
 
 - System Pulse identifies the active connection type and makes a bounded speed
