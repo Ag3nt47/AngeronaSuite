@@ -42,8 +42,8 @@ def test_auto_adapt_publication_is_fixed_copy_only_and_explicitly_unverified():
 
 def test_auto_adapt_chapter_extends_all_existing_bounded_demo_slots():
     tool = _demo_tool()
-    assert (tool.CHAPTERS, tool.FRAMES_PER_CHAPTER, tool.FRAME_COUNT) == (14, 10, 140)
-    assert tool.FRAME_COUNT * tool.FRAME_DURATION_MS == 70_000
+    assert (tool.CHAPTERS, tool.FRAMES_PER_CHAPTER, tool.FRAME_COUNT) == (15, 10, 150)
+    assert tool.FRAME_COUNT * tool.FRAME_DURATION_MS == 75_000
     assert tool.MAX_CAPTURE_BYTES == 96 * 1024 * 1024
     assert tool.MAX_GIF == 12 * 1024 * 1024
     assert set(tool.SCREENSHOTS) == {"github-tools-demo", "zero-breach-demo", "spyware-scan-demo",
@@ -53,7 +53,9 @@ def test_auto_adapt_chapter_extends_all_existing_bounded_demo_slots():
         "component-heartbeats-demo", "heartbeat-details-demo"}
     assert {"src/angerona/gui/adaptation_workbench.py", "src/angerona/core/host_adaptation.py",
         "src/angerona/gui/window_controls.py", "src/angerona/gui/recovery_panel.py",
-        "src/angerona/gui/prevention_panel.py", "src/angerona/core/windows_prevention.py"} <= set(tool.CAPTURE_SOURCES)
+        "src/angerona/gui/prevention_panel.py", "src/angerona/core/windows_prevention.py",
+        "src/angerona/gui/mini_scanner.py", "src/angerona/gui/stop_controls.py"} <= set(tool.CAPTURE_SOURCES)
+    assert tool.POSTER_NAME == "demo-poster.png"
 
 
 def test_public_help_scene_uses_actual_modeless_owner_without_exec_shim(monkeypatch):

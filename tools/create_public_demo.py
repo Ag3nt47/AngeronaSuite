@@ -3,11 +3,17 @@
 Capture uses the repository Qt runtime. Encode uses the managed Python/Pillow
 runtime, without importing Angerona or Qt. Every frame retains a visible DEMO
 banner. No scan, response button, model, external service or cloud API is used.
+
+The demo presents the Windows edition. A capture on another system lists the
+Windows module declarations without starting one, and draws text with whatever
+fonts that system maps to Segoe UI and Consolas, so its pixels differ from a
+Windows capture.
 """
 from __future__ import annotations
 
 import argparse
 import ctypes
+import functools
 import hashlib
 import json
 import os
@@ -20,7 +26,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = ROOT / ".tmp" / "public-demo-scan-progress-20261029"
 MAX_GIF = 12 * 1024 * 1024
-CHAPTERS = 14
+# The 1.15.0 Word manual embeds dashboard-demo.png byte for byte, so the current
+# demo's first frame is published under its own name and that figure is left alone.
+POSTER_NAME = "demo-poster.png"
+CHAPTERS = 15
 FRAMES_PER_CHAPTER = 10
 FRAME_DURATION_MS = 500
 FRAME_COUNT = CHAPTERS * FRAMES_PER_CHAPTER
@@ -58,6 +67,7 @@ CAPTURE_SOURCES = (
     "src/angerona/gui/notification_inbox.py", "src/angerona/core/spyware_news.py",
     "src/angerona/core/spyware_scan_schedule.py", "src/angerona/core/spyware_artifact_scan.py",
     "src/angerona/core/spyware_native_windows.py", "src/angerona/core/threat.py",
+    "src/angerona/gui/mini_scanner.py", "src/angerona/gui/stop_controls.py",
 )
 
 
@@ -82,6 +92,12 @@ def plain(path: Path, *, scratch: bool = False) -> Path:
 
 
 def identity() -> dict:
+    if sys.platform != "win32":
+        # One process generation: the kernel's start time for this exact PID.
+        with open("/proc/self/stat", encoding="ascii") as stream:
+            started = stream.read().rsplit(")", 1)[1].split()[19]
+        return {"pid": os.getpid(), "start_ticks": started}
+
     class FileTime(ctypes.Structure):
         _fields_ = [("value", ctypes.c_ulonglong)]
     created, exited, kernel, user = FileTime(), FileTime(), FileTime(), FileTime()
@@ -787,7 +803,7 @@ def capture(runtime_root: Path, frames_root: Path, poster: Path, *, replace: boo
         raise ValueError("capture requires a fresh, separate, task-owned runtime directory")
     poster = plain(poster)
     captured_sources = source_fingerprints()
-    if poster != ROOT / "assets" / "screenshots" / "dashboard-demo.png" or (poster.exists() and not replace):
+    if poster != ROOT / "assets" / "screenshots" / POSTER_NAME or (poster.exists() and not replace):
         raise ValueError("capture requires its explicit poster path and permission to replace an existing demo")
     frames_root.mkdir(parents=True, exist_ok=False)
     import faulthandler
@@ -816,8 +832,11 @@ def capture(runtime_root: Path, frames_root: Path, poster: Path, *, replace: boo
     socket.socket.connect_ex = forbidden
     subprocess.Popen = forbidden
     import capture_public_dashboard as demo
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QStackedWidget, QTextEdit, QVBoxLayout, QWidget
+    if sys.platform != "win32":
+        # Module declarations are listed, never started; see the module docstring.
+        demo.ModuleManager = functools.partial(demo.ModuleManager, target_platform="windows")
+    from PySide6.QtCore import QProcess, Qt
+    from PySide6.QtWidgets import QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QStackedWidget, QTextEdit, QVBoxLayout, QWidget
     from angerona import __version__
     from angerona.core.config import Config
     from angerona.core.eventbus import Event, Severity
@@ -918,13 +937,14 @@ def capture(runtime_root: Path, frames_root: Path, poster: Path, *, replace: boo
                     "after_action_scroll": [], "auto_adapt": [],
                     "red_team_progress": [], "red_team_diagnostics": [],
                     "current_assessment": [], "research_wire": [], "compact_scan": [],
-                    "reader_waypoints": []}
+                    "reader_waypoints": [], "mini_scanner": [], "stop_controls": []}
     captured_bytes = 0
     detail = None
     settings = spyware = spyware_host = attack = None
     heartbeat_details = None
     hub = credits_dialog = after_action = adaptation = None
     help_dialog = red_team = red_team_diagnostics = None
+    stop_controls = stop_host = None
 
     def chapter(number, heading, description, widget, navigate=None, screenshot_at=None):
         nonlocal captured_bytes
@@ -1271,7 +1291,11 @@ def capture(runtime_root: Path, frames_root: Path, poster: Path, *, replace: boo
                     spyware.tabs.setParent(stack)
                     stack.addWidget(spyware.tabs)
                 stack.setCurrentWidget(spyware.tabs)
-                spyware.tabs.setCurrentIndex(spyware.tabs.count() - 1)
+                zero_breach_tab = next((index for index in range(spyware.tabs.count())
+                                        if spyware.tabs.tabText(index) == "Zero-Breach"), None)
+                if zero_breach_tab is None:
+                    raise RuntimeError("the SpywareGuard Zero-Breach tab is missing from the demo plan")
+                spyware.tabs.setCurrentIndex(zero_breach_tab)
                 selected_view = "SpywareGuard - Zero-Breach tab close-up"
             elif step == 7:
                 stack.removeWidget(spyware.tabs)
@@ -1469,6 +1493,115 @@ def capture(runtime_root: Path, frames_root: Path, poster: Path, *, replace: boo
         chapter(14, "Review Auto Adapt changes and rollback scope",
                 "DEMO - the real workbench shows synthetic before/after changes, history and a non-restorable snapshot reference. Preset adjustments require a new exact preview; real rollback restores complete firewall policy. Authority is held and no action is run.",
                 adaptation, browse_adaptation, screenshot_at={3: "auto-adapt-demo"})
+
+        # The companion tab replays fixed progress documents through the panel's
+        # own reader. No companion is located or started, and its process object
+        # and poll timer stay idle. The STOP dialog's signals are left
+        # unconnected, so its buttons reach no session or shutdown code.
+        from types import SimpleNamespace
+        from angerona.gui.stop_controls import StopControlsDialog
+        mini = spyware.mini_scanner
+        mini_tab = next((index for index in range(spyware.tabs.count())
+                         if spyware.tabs.tabText(index) == "Mini Scanner"), None)
+        if mini_tab is None:
+            raise RuntimeError("the SpywareGuard Mini Scanner tab is missing from the demo plan")
+        mini_job = runtime_root / "mini-scanner-demo-progress"
+        mini_job.mkdir()
+        mini_replay = (
+            ("running", 12, 30, 0), ("waiting", 0, None, 0), ("waiting", 0, None, 0),
+            ("waiting", 0, None, 0), ("waiting", 0, None, 0), ("waiting", 0, None, 0)), (
+            ("running", 58, 46, 0), ("running", 40, 65, 0), ("waiting", 0, None, 0),
+            ("clear", 100, 100, 0), ("waiting", 0, None, 0), ("waiting", 0, None, 0)), (
+            ("running", 84, 71, 0), ("review", 100, 100, 1), ("running", 35, 50, 0),
+            ("clear", 100, 100, 0), ("clear", 100, 100, 0), ("running", 20, 40, 0)), (
+            ("clear", 100, 100, 0), ("review", 100, 100, 1), ("running", 80, 90, 0),
+            ("clear", 100, 100, 0), ("clear", 100, 100, 0), ("running", 75, 60, 0)), (
+            ("clear", 100, 100, 0), ("review", 100, 100, 1), ("limited", 100, 100, 0),
+            ("clear", 100, 100, 0), ("clear", 100, 100, 0), ("clear", 100, 100, 0))
+        spyware.layout().removeWidget(spyware.tabs)
+        spyware.tabs.setParent(stack)
+        stack.addWidget(spyware.tabs)
+        spyware.tabs.setCurrentIndex(mini_tab)
+        # The modeless dialog keeps its own compact width, centered in the
+        # frame with an outline, instead of being stretched across the stage.
+        stop_controls = StopControlsDialog()
+        stop_controls.setWindowFlags(Qt.Widget)
+        stop_controls.setFixedSize(760, 470)
+        stop_host = QWidget()
+        stop_host.setStyleSheet("QDialog#OperatorStopConfirmation { background: #0f172a; "
+                                "border: 1px solid #334155; border-radius: 10px; }")
+        stop_row = QHBoxLayout()
+        stop_row.addStretch(1)
+        stop_row.addWidget(stop_controls)
+        stop_row.addStretch(1)
+        stop_column = QVBoxLayout(stop_host)
+        stop_column.addStretch(1)
+        stop_column.addLayout(stop_row)
+        stop_column.addStretch(2)
+        stack.addWidget(stop_host)
+        stop_controls.message_label.setText(
+            "DEMO · Synthetic controls only. No host data, engine or shutdown action is connected.")
+
+        def replay_companion_and_stop(step):
+            if step < 6:
+                if step == 0:
+                    # The same control states the panel's own start path sets.
+                    mini.job = SimpleNamespace(name=str(mini_job), cleanup=lambda: None)
+                    mini.run_button.setEnabled(False)
+                    mini.stop_button.setEnabled(True)
+                stack.setCurrentWidget(spyware.tabs)
+                rows = mini_replay[min(step, len(mini_replay) - 1)]
+                finished = step >= len(mini_replay) - 1
+                (mini_job / "progress.json").write_text(json.dumps({
+                    "schema": 1, "finished": finished,
+                    "scanners": [dict(id=key, state=state, overall=overall, current=current, findings=findings)
+                                 for key, (state, overall, current, findings) in zip(
+                                     ("zero", "miner", "defender", "posture", "startup", "network"), rows)]}),
+                    encoding="ascii")
+                if step == len(mini_replay) - 1:
+                    mini._finished(0, QProcess.ExitStatus.NormalExit)
+                elif not finished:
+                    mini._poll()
+                interactions["mini_scanner"].append({
+                    "status": mini.status.text(), "overall": mini.overall.value(),
+                    "rows": len(mini.details.toPlainText().splitlines()),
+                    "process_started": mini.process.state() != QProcess.ProcessState.NotRunning,
+                    "timer_active": mini.timer.isActive(), "job_open": mini.job is not None})
+            else:
+                if step == 6:
+                    stack.removeWidget(spyware.tabs)
+                    spyware.tabs.setParent(spyware)
+                    spyware.layout().addWidget(spyware.tabs, 1)
+                    spyware.tabs.show()
+                    stack.setCurrentWidget(stop_host)
+                elif step == 7:
+                    stop_controls.set_locked(True)
+                elif step == 8:
+                    stop_controls.confirm_unlock.setChecked(True)
+                else:
+                    stop_controls.set_locked(False)
+                    stop_controls.confirm_stop.setChecked(True)
+                interactions["stop_controls"].append({
+                    "state": stop_controls.state_label.text(),
+                    "lock_enabled": stop_controls.lock_button.isEnabled(),
+                    "unlock_enabled": stop_controls.unlock_button.isEnabled(),
+                    "stop_enabled": stop_controls.stop_button.isEnabled()})
+        chapter(15, "Run the Mini Scanner companion and lock the STOP controls",
+                "DEMO · fixed companion progress is read by the real SpywareGuard tab; no scanner is located or started. The session lock, unlock and stop confirmations are shown with no shutdown connected.",
+                spyware.tabs, replay_companion_and_stop)
+        companion, stop_views = interactions["mini_scanner"], interactions["stop_controls"]
+        if (len(companion) != 6 or any(row["process_started"] or row["timer_active"] for row in companion)
+                or [row["overall"] for row in companion[:5]] != [2, 33, 73, 92, 100]
+                or any(row["rows"] != 6 for row in companion)
+                or any(row["status"] != "Mini Scan running\u2026" for row in companion[:4])
+                or companion[4]["status"] != "Mini Scan finished · 1 to review · 1 scanner(s) with coverage gaps."
+                or companion[5]["status"] != companion[4]["status"] or companion[5]["job_open"]
+                or [row["state"] for row in stop_views] != [
+                    "STOP controls: Unlocked", "STOP controls: Locked",
+                    "STOP controls: Locked", "STOP controls: Unlocked"]
+                or [(row["lock_enabled"], row["unlock_enabled"], row["stop_enabled"]) for row in stop_views] != [
+                    (True, False, False), (False, False, False), (False, True, False), (True, False, True)]):
+            raise RuntimeError("the companion progress or STOP control states differ from the inert plan")
         demo._privacy_guard()
         if (not all(row["fresh"] for row in interactions["heartbeats"][0])
                 or not any(row["role"] == "blackbox" and not row["fresh"]
@@ -1577,7 +1710,7 @@ def capture(runtime_root: Path, frames_root: Path, poster: Path, *, replace: boo
             detail.hide()
         for widget in (settings, spyware, spyware_host, attack, heartbeat_details, hub,
                        credits_dialog, after_action, adaptation, help_dialog,
-                       red_team, red_team_diagnostics):
+                       red_team, red_team_diagnostics, stop_controls, stop_host):
             if widget is not None:
                 widget.close()
         wrapper.hide()
@@ -1683,7 +1816,7 @@ def main():
     parser.add_argument("--runtime-root", type=Path)
     parser.add_argument("--replace-existing-demo", action="store_true",
                         help="Replace only the explicit planned demo asset leaves after successful validation.")
-    parser.add_argument("--poster", type=Path, default=ROOT / "assets" / "screenshots" / "dashboard-demo.png")
+    parser.add_argument("--poster", type=Path, default=ROOT / "assets" / "screenshots" / POSTER_NAME)
     parser.add_argument("--gif", type=Path, default=ROOT / "assets" / "demo" / "angerona-demo.gif")
     args = parser.parse_args()
     if args.encode:
