@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
@@ -105,15 +106,36 @@ class PlatformAvailability:
 
 def availability_for(module: object, platform: str | None = None) -> PlatformAvailability:
     target = normalize_platform(platform)
-    supported = normalize_platforms(
-        getattr(module, "supported_platforms", None)
-    )
-    mode = str(getattr(module, "capability_mode", "protect")).strip().casefold()
+    declared = getattr(module, "supported_platforms", None)
+    mode = getattr(module, "capability_mode", "protect")
+    requirements = getattr(module, "platform_requirements", ())
+    # Lifecycle checks and live tables call this for every module several times
+    # a second.  The result is a frozen value fully determined by these four
+    # inputs, so plain immutable declarations can share one instance.  Anything
+    # else (lists, custom objects) is evaluated afresh on every call.
+    if (
+        (declared is None or _plain_strings(declared))
+        and type(mode) is str
+        and _plain_strings(requirements)
+    ):
+        return _cached_availability(target, declared, mode, requirements)
+    return _build_availability(target, declared, mode, requirements)
+
+
+def _plain_strings(value: object) -> bool:
+    return type(value) in (tuple, frozenset) and all(type(item) is str for item in value)
+
+
+def _build_availability(
+    target: str, declared: object, raw_mode: object, raw_requirements: object,
+) -> PlatformAvailability:
+    supported = normalize_platforms(declared)
+    mode = str(raw_mode).strip().casefold()
     if mode not in {"observe", "detect", "protect", "respond"}:
         mode = "detect"
     requirements = tuple(
         str(item).strip()
-        for item in getattr(module, "platform_requirements", ())
+        for item in raw_requirements
         if str(item).strip()
     )
     available = target in supported
@@ -135,6 +157,9 @@ def availability_for(module: object, platform: str | None = None) -> PlatformAva
         reason=reason,
         requirements=requirements,
     )
+
+
+_cached_availability = lru_cache(maxsize=256)(_build_availability)
 
 
 def declared_platforms_from_source(path: Path) -> frozenset[str]:
