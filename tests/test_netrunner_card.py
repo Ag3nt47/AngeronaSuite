@@ -95,6 +95,17 @@ def test_another_card_taking_the_hover_slot_closes_only_a_hover_opened_card():
     assert not pinned.release() and pinned.is_open
 
 
+@pytest.fixture(autouse=True)
+def os_animations(monkeypatch):
+    """Pin the operating system's animation preference, which CI runners turn off."""
+    from angerona.gui import header_controls
+
+    state = [True]
+    monkeypatch.delenv("ANGERONA_REDUCE_MOTION", raising=False)
+    monkeypatch.setattr(header_controls, "_windows_client_animations_enabled", lambda: state[0])
+    return state
+
+
 @pytest.fixture
 def stage():
     app = QApplication.instance() or QApplication([])
@@ -152,12 +163,17 @@ def test_reveal_clips_painting_only_and_never_edits_or_resizes_the_body(stage):
     assert edits == [] and body.geometry() == geometry and body.toPlainText() == TEXT
 
 
-def test_reduced_motion_chill_and_hidden_windows_show_the_final_state_at_once(stage, monkeypatch):
+def test_reduced_motion_chill_and_hidden_windows_show_the_final_state_at_once(
+        stage, monkeypatch, os_animations):
     card = stage.card
     stage.host.config.ui_motion_enabled = False
     card.reveal()
     assert not card.animating() and card._holder.mask().isEmpty()
     stage.host.config.ui_motion_enabled = True
+    os_animations[0] = False                             # the system preference alone is enough
+    card.reveal()
+    assert not card.animating() and card._holder.mask().isEmpty()
+    os_animations[0] = True
     monkeypatch.setenv("ANGERONA_REDUCE_MOTION", "1")
     card.reveal()
     assert not card.animating()

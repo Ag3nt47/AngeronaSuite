@@ -26,6 +26,17 @@ from angerona.gui.header_tree import (
 from angerona.gui.header_tree import MENU_CLOSE_MS as HOVER_CLOSE_MS, MENU_OPEN_MS as HOVER_OPEN_MS
 
 
+@pytest.fixture(autouse=True)
+def os_animations(monkeypatch):
+    """Pin the operating system's animation preference, which CI runners turn off."""
+    from angerona.gui import header_controls
+
+    state = [True]
+    monkeypatch.delenv("ANGERONA_REDUCE_MOTION", raising=False)
+    monkeypatch.setattr(header_controls, "_windows_client_animations_enabled", lambda: state[0])
+    return state
+
+
 @pytest.fixture
 def stage():
     app = QApplication.instance() or QApplication([])
@@ -233,7 +244,7 @@ def test_keyboard_opens_navigates_and_escape_returns_to_the_trigger(stage):
     assert stage.clicks == ["settings"]
 
 
-def test_reveal_is_a_clip_over_the_final_geometry_and_is_skipped_without_motion(stage):
+def test_reveal_is_a_clip_over_the_final_geometry_and_is_skipped_without_motion(stage, os_animations):
     menu, defense = stage.menu, stage.defense
     panel = menu.panel(defense)
     menu.open(defense, pinned=True)
@@ -241,6 +252,11 @@ def test_reveal_is_a_clip_over_the_final_geometry_and_is_skipped_without_motion(
     menu.close()
 
     stage.host.config.ui_motion_enabled = True
+    os_animations[0] = False                             # the system preference alone is enough
+    menu.open(defense, pinned=True)
+    assert not panel.animating() and panel.mask().isEmpty()
+    menu.close()
+    os_animations[0] = True
     menu.open(defense, pinned=True)
     geometry = panel.geometry()
     assert panel.animating() and panel.mask().boundingRect().height() <= 3

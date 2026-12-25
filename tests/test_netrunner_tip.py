@@ -26,6 +26,17 @@ from angerona.gui.netrunner_tip import (
 TEXT = "Run an on-demand scan of selected folders.\nNothing is quarantined without confirmation."
 
 
+@pytest.fixture(autouse=True)
+def os_animations(monkeypatch):
+    """Pin the operating system's animation preference, which CI runners turn off."""
+    from angerona.gui import header_controls
+
+    state = [True]
+    monkeypatch.delenv("ANGERONA_REDUCE_MOTION", raising=False)
+    monkeypatch.setattr(header_controls, "_windows_client_animations_enabled", lambda: state[0])
+    return state
+
+
 @pytest.fixture
 def app(monkeypatch):
     monkeypatch.delenv("ANGERONA_REDUCE_MOTION", raising=False)
@@ -364,13 +375,26 @@ def test_a_large_control_is_described_only_once_the_pointer_rests(stage, monkeyp
     host.setToolTip("")
 
 
-def test_reduced_motion_and_chill_present_the_description_at_once(stage):
+def test_reduced_motion_and_chill_present_the_description_at_once(stage, os_animations):
     tips, scan = stage.tips, stage.scan
     target = describe_at(scan, QPoint(0, 0))
     stage.host.config.ui_motion_enabled = False
     tips._set_target(target, immediate=True)
     assert tips.visible_text() and not tips.tip().animating()
     stage.host.config.ui_motion_enabled = True
+    tips._set_target(None)
+    os_animations[0] = False                             # the system preference alone is enough
+    tips._set_target(target, immediate=True)
+    assert tips.visible_text() and not tips.tip().animating()
+    menu = QMenu(stage.host)
+    menu.addAction("Review details")
+    menu.popup(stage.host.mapToGlobal(QPoint(40, 40)))
+    stage.app.processEvents()
+    try:
+        assert not menu.findChild(MenuReveal).animating()
+    finally:
+        menu.close()
+    os_animations[0] = True
     tips._set_target(None)
     get_pacing_controller().set_chill_active(True)
     tips._set_target(target, immediate=True)
