@@ -25,13 +25,42 @@ _REVIEW_IMAGES = (
     *_CORE_SIDECARS, "Angerona.exe", "AngeronaReleaseVerifier.exe",
     "AngeronaStartup.exe", "AngeronaSafeStart.exe",
 )
+# https://learn.microsoft.com/azure/artifact-signing/how-to-signing-integrations
+# This tool never contacts these endpoints. Generate only documented public URLs.
+_AZURE_REGIONS = {
+    "brazilsouth": "brs", "centralus": "cus", "eastus": "eus", "japaneast": "jpe",
+    "koreacentral": "krc", "northcentralus": "ncus", "northeurope": "neu",
+    "polandcentral": "plc", "southcentralus": "scus", "switzerlandnorth": "swn",
+    "westcentralus": "wcus", "westeurope": "weu", "westus": "wus",
+    "westus2": "wus2", "westus3": "wus3",
+}
+_AZURE_NAME = re.compile(r"[A-Za-z](?:-?[A-Za-z0-9])*")
 
 
-def build_request(source_commit: str) -> dict:
+def _azure_metadata(fields: list[str]) -> dict[str, str]:
+    if len(fields) != 3 or any(type(item) is not str or not item.isascii() for item in fields):
+        raise ValueError("Expected Azure account, profile and region")
+    account, profile, region = fields
+    if (not 3 <= len(account) <= 24 or account.lower().startswith("one")
+            or not 5 <= len(profile) <= 100 or not _AZURE_NAME.fullmatch(account)
+            or not _AZURE_NAME.fullmatch(profile)):
+        raise ValueError("Invalid Azure signing account or certificate profile name")
+    normalized = region.lower()
+    if re.fullmatch(r"[a-z0-9]+(?: [a-z0-9]+)*", normalized):
+        normalized = normalized.replace(" ", "")
+    for location, code in _AZURE_REGIONS.items():
+        endpoint = f"https://{code}.codesigning.azure.net"
+        if normalized in (location, endpoint, endpoint + "/"):
+            return {"Endpoint": endpoint, "CodeSigningAccountName": account,
+                    "CertificateProfileName": profile}
+    raise ValueError("Unknown Azure signing region or endpoint")
+
+
+def build_request(source_commit: str, *, azure_public_trust: list[str] | None = None) -> dict:
     """Return a deterministic, planning-only contract without host observations."""
     if type(source_commit) is not str or not _COMMIT.fullmatch(source_commit):
         raise ValueError("Source commit must contain exactly 40 lowercase hexadecimal characters")
-    return {
+    request = {
         "schema": SCHEMA,
         "product": "Angerona",
         "classification": "UNTRUSTED_REVIEW_REQUEST",
@@ -167,10 +196,31 @@ def build_request(source_commit: str) -> dict:
             "https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations",
         ],
     }
+    if azure_public_trust is not None:
+        if type(azure_public_trust) is not list:
+            raise ValueError("Expected Azure public profile fields")
+        publisher = request["release_authority_requirements"]["windows_publisher_role"]
+        publisher["azure_artifact_signing"] = {
+            "required_profile_type": "PublicTrust",
+            "proposed_metadata": _azure_metadata(azure_public_trust) if azure_public_trust else None,
+            "profile_verified": False,
+            "timestamp_required": True,
+            "certificate_renewal_tested": False,
+        }
+        request["integration_blockers"].extend([
+            "azure_public_trust_profile_not_independently_verified",
+            "short_lived_publisher_certificate_rollover_not_accepted",
+        ])
+        request["independent_review_required"].append(
+            "Verify the active Public Trust profile and timestamp. Test ordinary upgrade "
+            "with a renewed leaf and watchdog behavior after the prior certificate expires."
+        )
+    return request
 
 
-def request_bytes(source_commit: str) -> bytes:
-    encoded = json.dumps(build_request(source_commit), sort_keys=True,
+def request_bytes(source_commit: str, *, azure_public_trust: list[str] | None = None) -> bytes:
+    body = build_request(source_commit, azure_public_trust=azure_public_trust)
+    encoded = json.dumps(body, sort_keys=True,
                          separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii") + b"\n"
     if len(encoded) > _MAX_REQUEST:
         raise ValueError("Review request exceeds its fixed byte budget")
@@ -214,9 +264,9 @@ def _plain_output(output: Path) -> Path:
     return output
 
 
-def write_request(source_commit: str, output: Path) -> None:
+def write_request(source_commit: str, output: Path, *, azure_public_trust: list[str] | None = None) -> None:
     """Create a new report only; never overwrite, create parents, or install."""
-    encoded = request_bytes(source_commit)
+    encoded = request_bytes(source_commit, azure_public_trust=azure_public_trust)
     output = _plain_output(Path(output))
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     flags |= getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -234,21 +284,30 @@ class _RequestParser(argparse.ArgumentParser):
     def error(self, _message):
         # Do not echo accidentally supplied credential/unsupported-option values.
         self.print_usage(sys.stderr)
-        self.exit(2, "Only --source-commit and --output are accepted; both are required.\n")
+        self.exit(2, "Use --source-commit and --output. Optional --azure-public-trust accepts "
+                     "either no values or ACCOUNT PROFILE REGION.\n")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = _RequestParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source-commit", required=True, help="Unverified metadata: 40 lowercase hex characters")
     parser.add_argument("--output", type=Path, required=True, help="New planning-request file; parent must already exist")
+    parser.add_argument("--azure-public-trust", action="append", nargs="*", metavar="FIELD",
+                        help="Request Azure Public Trust review. Optionally supply ACCOUNT PROFILE "
+                             "REGION (or the regional HTTPS endpoint). Public names only.")
     args = parser.parse_args(argv)
+    azure = None
+    if args.azure_public_trust is not None:
+        if len(args.azure_public_trust) != 1 or len(args.azure_public_trust[0]) not in (0, 3):
+            parser.error("Ambiguous Azure metadata")
+        azure = args.azure_public_trust[0]
     try:
-        write_request(args.source_commit, args.output)
+        write_request(args.source_commit, args.output, azure_public_trust=azure)
     except FileExistsError:
         print("Output already exists; choose a new review-request filename.", file=sys.stderr)
         return 1
     except (OSError, ValueError):
-        print("Request creation did not complete; verify the commit format and a plain existing output parent.", file=sys.stderr)
+        print("Request creation failed. Check the commit, optional Azure metadata and output directory.", file=sys.stderr)
         return 1
     print("UNTRUSTED planning request created. Signing, installation and service readiness remain unverified.")
     return 0

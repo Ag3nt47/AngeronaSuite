@@ -74,6 +74,45 @@ Replace the commit placeholder with the actual 40 lowercase hexadecimal
 characters. A successful exit means the request was written, not that the
 source or installation was approved.
 
+### Azure Public Trust review
+
+In **Artifact Signing Accounts**, select the intended account. Copy its name
+and region or endpoint from **Overview** and the profile name from
+**Certificate profiles**. Confirm that provisioning succeeded, the profile is
+active and its type is **Public Trust**. Public Trust Test, private profiles
+and identity validation by itself do not authorize a public release.
+
+On a preparation machine, include the three public routing values in a new
+review request. The following PowerShell example prompts for names only.
+
+```powershell
+$account = Read-Host 'Artifact Signing account name'
+$profile = Read-Host 'Public Trust certificate profile name'
+$region = Read-Host 'Azure region or regional signing endpoint'
+$source = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Could not determine the source commit.' }
+$report = Join-Path $HOME 'azure-review.json'
+python tools/prepare_windows_service_request.py --source-commit $source --output $report --azure-public-trust $account $profile $region
+```
+
+Using `--azure-public-trust` alone records the intended provider with the
+profile still pending. The tool runs offline. It accepts a documented Azure
+region or its public HTTPS endpoint and leaves all certificate and package
+pins unset. The proposed SignTool metadata lives under
+`release_authority_requirements.windows_publisher_role.azure_artifact_signing`.
+The independent publisher must obtain and verify the profile and its exact
+subject separately. Never run candidate tooling under the signing identity.
+Keep the resulting review file outside source control.
+
+Before distribution, test both first installation and renewal on an isolated
+Windows VM. `Install-Angerona-Release.ps1` rejects an incoming leaf certificate
+whose SHA-256 differs from the installed publisher pin. The native watchdog
+checks current machine trust and certificate expiry. Test a timestamped build
+after its leaf expires, then test an upgrade signed with a renewed certificate.
+The ordinary installer cannot authorize that transition. Require an
+independently reviewed renewal procedure before relying on short-lived
+certificates. Keep the independent two-signer policy in place throughout.
+
 ## Preserve the two different service profiles
 
 | Component | Required SCM entry | Account | SID policy |

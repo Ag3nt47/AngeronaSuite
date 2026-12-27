@@ -201,8 +201,68 @@ def test_cli_reports_only_request_creation_not_installation_readiness(tmp_path, 
     assert request.main(["--source-commit", COMMIT, "--output", str(output)]) != 0
 
 
+def test_azure_review_is_optional_and_cannot_enroll_a_publisher(tmp_path, monkeypatch):
+    monkeypatch.setenv("AZURE_CLIENT_SECRET", "DO_NOT_INCLUDE")
+    monkeypatch.setattr(subprocess, "run", lambda *_a, **_k: pytest.fail("Executed a command"))
+    original = request.build_request(COMMIT)
+    assert "azure_artifact_signing" not in original["release_authority_requirements"]["windows_publisher_role"]
+    output = tmp_path / "review.json"
+    assert request.main(["--source-commit", COMMIT, "--output", str(output),
+                         "--azure-public-trust"]) == 0
+    raw = output.read_bytes()
+    assert b"DO_NOT_INCLUDE" not in raw
+    body = json.loads(raw)
+    publisher = body["release_authority_requirements"]["windows_publisher_role"]
+    azure = publisher["azure_artifact_signing"]
+    assert azure["required_profile_type"] == "PublicTrust"
+    assert azure["proposed_metadata"] is None and not azure["profile_verified"]
+    assert azure["timestamp_required"] and not azure["certificate_renewal_tested"]
+    assert publisher["publisher_certificate_sha256"] is None
+    assert body["required_msix_identity"] == original["required_msix_identity"]
+    assert not any(body["authorization"].values())
+    assert set(original["integration_blockers"]) < set(body["integration_blockers"])
+
+
+@pytest.mark.parametrize("region", ["West US 2", "westus2", "https://wus2.codesigning.azure.net/"])
+def test_azure_public_metadata_is_canonical_and_still_untrusted(region, tmp_path):
+    output = tmp_path / "review.json"
+    assert request.main(["--source-commit", COMMIT, "--output", str(output),
+                         "--azure-public-trust", "Example-Account", "Public-Profile", region]) == 0
+    body = json.loads(output.read_bytes())
+    role = body["release_authority_requirements"]["windows_publisher_role"]
+    assert role["azure_artifact_signing"]["proposed_metadata"] == {
+        "Endpoint": "https://wus2.codesigning.azure.net",
+        "CodeSigningAccountName": "Example-Account",
+        "CertificateProfileName": "Public-Profile",
+    }
+    assert body["classification"] == "UNTRUSTED_REVIEW_REQUEST"
+    assert not role["azure_artifact_signing"]["profile_verified"]
+    assert not body["release_authority_requirements"]["provisioned"]
+    assert not any(body["authorization"].values())
+
+
+@pytest.mark.parametrize("fields", [
+    ["acct", "signer", "https://eus.codesigning.azure.net.example.invalid"],
+    ["acct", "signer", "https://user@eus.codesigning.azure.net"],
+    ["acct", "signer", "https://eus.codesigning.azure.net/?key=DO_NOT_ECHO"],
+    ["acct", "signer", "http://eus.codesigning.azure.net"],
+    ["acct", "signer", "eastus\n"], ["acct", "signer", "unknown"],
+    ["oneName", "signer", "eastus"], ["a" * 25, "signer", "eastus"],
+    ["acct", "a--bcde", "eastus"], ["acct", "a" * 101, "eastus"],
+    ["acct", "signer/other", "eastus"], ["acct", "x", "eastus"],
+])
+def test_azure_review_rejects_malformed_names_and_endpoints(fields, tmp_path, capsys):
+    output = tmp_path / "review.json"
+    assert request.main(["--source-commit", COMMIT, "--output", str(output),
+                         "--azure-public-trust", *fields]) == 1
+    assert not output.exists()
+    assert "DO_NOT_ECHO" not in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("extra", [["--pfx", "DO_NOT_ECHO_SECRET"],
-    ["--token", "DO_NOT_ECHO_SECRET"], ["--install"], ["--source", COMMIT]])
+    ["--token", "DO_NOT_ECHO_SECRET"], ["--install"], ["--source", COMMIT],
+    ["--azure-public-trust", "DO_NOT_ECHO_SECRET"],
+    ["--azure-public-trust", "--azure-public-trust"]])
 def test_cli_rejects_authority_or_abbreviated_options_without_echoing_values(tmp_path, capsys, extra):
     output = tmp_path / "review.json"
     with pytest.raises(SystemExit) as stopped:
