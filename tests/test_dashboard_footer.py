@@ -149,3 +149,28 @@ def test_footer_exposes_automatic_response_holds_without_claiming_readiness():
     finally:
         footer.close()
         footer.deleteLater()
+
+
+def test_footer_reports_exact_pace_without_reflow_for_lag_only_updates(monkeypatch):
+    footer = DashboardFooter()
+    try:
+        sample = dict(active=True, ready=True, fps=10, percent=100 / 3, worst_lag_ms=270,
+                      pacing=dict(enabled=True, multiplier=8, reason="Host CPU pressure"))
+        footer.update_responsiveness(sample)
+        assert footer._pace == "Angerona pace 12.5%"
+        assert "Host CPU pressure" in footer.toolTip()
+        layout, repaint = Mock(), Mock()
+        monkeypatch.setattr(footer, "updateGeometry", layout)
+        monkeypatch.setattr(footer, "update", repaint)
+        footer.update_responsiveness(dict(sample, worst_lag_ms=280))
+        assert "280 ms" in footer.accessibleName()
+        assert "280 ms" in footer.toolTip()
+        layout.assert_not_called()
+        repaint.assert_not_called()
+        footer.update_responsiveness(dict(sample, pacing=dict(enabled=True, multiplier=2)))
+        assert footer._pace == "Angerona pace 50%"
+        layout.assert_called_once()
+        repaint.assert_called_once()
+    finally:
+        footer.close()
+        footer.deleteLater()

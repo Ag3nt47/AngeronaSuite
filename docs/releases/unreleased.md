@@ -71,10 +71,49 @@ Measured on Linux with an offscreen Qt platform and the synthetic dashboard
   after. The remaining ones are the breach and heartbeat polls and the UI
   watchdog beat.
 
-Not changed, and the largest remaining costs seen: the FPS heartbeat while
-Angerona is in the foreground in Full mode, the heartbeat wave in Full mode,
-alert-table column fitting under a live feed, and per-module table and chip
-work at Windows module counts.
+### Dashboard pacing and monitoring follow-up
+
+The footer now displays the exact adaptive pace and explains the strongest
+pressure signal in its tooltip. The percentage describes requested routine
+work cadence. GPU utilization, scan completion and coverage are separate.
+
+- After a severe slowdown the previous controller stayed at 12.5% whenever
+  mild pressure continued. It now recovers one level every eight seconds
+  toward the current load. Moderate UI lag alone targets 50%. High CPU, low
+  available RAM, sustained severe lag and missing visible heartbeats still
+  trigger stronger backoff. Priority scans and Chill keep their own policies.
+- At half pace, small batches share a pause based on elapsed work. This
+  avoids charging the same minimum delay for every short batch. Each
+  checkpoint still checks cancellation, and waits remain bounded at 50 ms.
+- The EKG draws one waveform per frame across live lanes. The footer skips
+  layout when only the tooltip changes. Live Alerts now discards partially
+  rendered rows on errors and scans for obsolete rows once per update turn.
+  The nonempty 24-hour count is refreshed even when no events arrive.
+- Network Monitor now notices connections that finish opening after startup.
+  It retains bounded state across incomplete polls and avoids enriching
+  repeat connections that need only a count. Socket consumers reject process
+  identities created after collection. Beacon Detector and Counter-Agentic
+  recheck process identity after metadata reads.
+- On non-Windows systems the watchdog skips the Windows Firewall worker,
+  avoiding up to a minute of unsuccessful cleanup attempts on exit.
+  Narrow SpywareGuard windows now fit the stacked news controls.
+
+Run `python tools/benchmark_dashboard_monitoring.py` with the app dependencies
+to reproduce the synthetic checks. For a comparison, run the same script in
+both source trees on the same machine. These are seven-trial medians on
+Linux with offscreen Qt 6.9.3. Baseline revision was `93462b6`.
+
+| Workload | Baseline | Updated |
+| --- | ---: | ---: |
+| Five live heartbeat lanes, UI thread CPU per frame | 497 µs | 211 µs |
+| Read recent events and retained serious alerts, thread CPU | 74 µs | 9 µs |
+| Process 32,768 synthetic records at half pace, including waits | 483 ms | 21 ms |
+
+A separate virtual-clock trace injects five seconds of severe pressure
+followed by 21 footer paints per second with CPU at 40% and RAM at 70%.
+The previous controller still requested 12.5% pace at second 45. The new
+controller reached 50% at second 21. These checks do not establish whole-app
+speed, physical GPU performance or throughput on a Windows host.
 
 ## Descriptions and menus
 

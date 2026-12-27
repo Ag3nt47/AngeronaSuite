@@ -287,3 +287,48 @@ def test_large_file_hash_yields_after_8_mib_without_partial_digest(tmp_path, mon
     result = module._hash_once(str(target))
     assert checkpoints == [(128, 128)]
     assert result == ("" if interrupt else hashlib.sha256(payload).hexdigest())
+
+
+def test_severe_spike_recovers_to_half_pace_even_with_sustained_dashboard_jitter():
+    controller, clock = pressured_controller()
+    for second in range(33):
+        controller.report_ui(21, worst_lag_ms=90)
+        expected = 8 if second < 8 else 4 if second < 16 else 2
+        assert controller.multiplier() == expected
+        assert controller.interval(1) == expected
+        clock.value += 1
+    assert controller.snapshot()["pace_percent"] == 50
+    assert controller.snapshot()["reason"] == "UI responsiveness"
+
+
+def test_mild_dashboard_lag_does_not_mask_or_cancel_stronger_host_feedback():
+    clock = Clock()
+    controller = pacing.BackgroundPacingController(clock=clock)
+    for _ in range(10):
+        controller.report_ui(20)
+        assert controller.multiplier() == 2
+        clock.value += 1
+    for _ in range(6):
+        controller.report_ui(20)
+        controller.report_host(99)
+        clock.value += 1
+    assert controller.multiplier() == 8
+    assert controller.snapshot()["reason"] == "Host CPU pressure"
+    for _ in range(20):
+        controller.report_host(88)
+        controller.report_ui(20)
+        clock.value += 1
+    assert controller.multiplier() == 4
+    controller.report_memory(95)
+    assert controller.snapshot()["reason"] == "Host memory pressure"
+    assert controller.multiplier() == 8
+
+
+def test_return_of_severe_lag_restarts_recovery_timer():
+    controller, clock = pressured_controller()
+    for fps in [20] * 7 + [8] + [20] * 8:
+        controller.report_ui(fps)
+        assert controller.multiplier() == 8
+        clock.value += 1
+    controller.report_ui(20)
+    assert controller.multiplier() == 4

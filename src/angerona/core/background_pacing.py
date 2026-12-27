@@ -31,7 +31,7 @@ class BackgroundPacingController:
         self._chill_active = False
         self._step = 0
         self._changed_at = float("-inf")
-        self._healthy_since: float | None = None
+        self._recovery_since: float | None = None
         self._ui: tuple[float, int] | None = None
         self._host: tuple[float, int] | None = None
         self._memory: tuple[float, int] | None = None
@@ -110,7 +110,7 @@ class BackgroundPacingController:
 
     def _reset_locked(self) -> None:
         self._step = 0
-        self._healthy_since = None
+        self._recovery_since = None
         self._changed_at = float("-inf")
         self._reason = "No recent pressure" if self._enabled else "Disabled"
 
@@ -194,28 +194,41 @@ class BackgroundPacingController:
         stale_ui = bool(ui and now - ui[0] > self.UI_STALE_SECONDS)
         if stale_ui:
             ui_pressure = 1
-        pressure = max(ui_pressure, host[1] if host else 0, memory[1] if memory else 0)
-        if pressure:
-            self._healthy_since = None
-            self._reason = ("UI responsiveness" if ui_pressure else
-                            "Host CPU pressure" if host and host[1] else "Host memory pressure")
-            ceiling = 3 if pressure >= 2 else 2
-            if stale_ui and not ((host and host[1]) or (memory and memory[1])):
-                ceiling = 1
-                self._step = min(self._step, ceiling)
+        # Mild paint jitter alone requests half pace. Host pressure keeps
+        # its stronger limits, including when the UI is also a little slow.
+        ui_step = 3 if ui_pressure >= 2 else ui_pressure
+        host_step = host[1] + 1 if host and host[1] else 0
+        memory_step = memory[1] + 1 if memory and memory[1] else 0
+        target = max(ui_step, host_step, memory_step)
+        if target:
+            if memory_step == target:
+                self._reason = "Host memory pressure"
+            elif host_step == target:
+                self._reason = "Host CPU pressure"
+            elif stale_ui:
                 self._reason = "UI feedback unavailable"
-            if self._step < ceiling and now - self._changed_at >= self.STEP_SECONDS:
-                self._step += 1
-                self._changed_at = now
+                self._step = min(self._step, target)
+            else:
+                self._reason = "UI responsiveness"
         elif reset_absent and ui is None and memory is None:
             self._reset_locked()
-        else:
-            if self._healthy_since is None:
-                self._healthy_since = now
-            if self._step and now - self._healthy_since >= self.RECOVERY_SECONDS:
+            return
+
+        # A lower pressure band also permits gradual recovery. Requiring
+        # completely idle samples here left 8x latched under mild jitter.
+        if self._step > target:
+            if self._recovery_since is None:
+                self._recovery_since = now
+            if now - self._recovery_since >= self.RECOVERY_SECONDS:
                 self._step -= 1
-                self._healthy_since = now
+                self._recovery_since = now if self._step > target else None
                 self._changed_at = now
+        else:
+            self._recovery_since = None
+            if self._step < target and now - self._changed_at >= self.STEP_SECONDS:
+                self._step += 1
+                self._changed_at = now
+        if not target:
             self._reason = "Recovering" if self._step else "Normal responsiveness"
 
     def multiplier(self) -> int:
@@ -282,7 +295,7 @@ def get_pacing_controller() -> BackgroundPacingController:
 class RoutineWorkPacer:
     """Per-worker elapsed-work budget, independent of CPU model or item cost.
 
-    Count boundaries retain their existing pauses. Slow items also trigger a
+    Fast batches can share a half-pace yield. Slow items still trigger a
     pause before the count boundary: at 8x, aim for roughly 7ms of work followed
     by up to 50ms of rest. A native call cannot be preempted. This is cooperative
     scheduling, not a process CPU quota or a guaranteed throughput percentage.
@@ -296,19 +309,21 @@ class RoutineWorkPacer:
         self._controller = controller if controller is not None else get_pacing_controller()
         self._clock = clock
         self._work_started = clock()
-        self._work_budget = self.MAX_WORK_SLICE
-        self._set_budget(self._controller.batch_delay())
+        self._refresh_budget()
 
-    def _set_budget(self, delay: float) -> None:
-        # batch_delay encodes (multiplier - 1) * 50ms / 7. Budget the work
-        # that can precede one bounded pause at that requested pacing level.
-        self._work_budget = (self.MAX_WORK_SLICE if delay <= 0 else
-                             min(self.MAX_WORK_SLICE, self.MAX_PAUSE ** 2 / (7 * delay)))
+    def _refresh_budget(self) -> float:
+        # Read the active policy once. A second controller lookup could
+        # change mid-checkpoint and charged every worker another lock.
         factor_reader = getattr(self._controller, "work_multiplier", None)
         if callable(factor_reader):
             factor = max(1.0, min(32.0, float(factor_reader())))
-            if factor > 1:
-                self._work_budget = min(self._work_budget, self.MAX_PAUSE / (factor - 1))
+            requested = min(self.MAX_PAUSE, (factor - 1) * (self.MAX_PAUSE / 7))
+        else:
+            # Standalone pacing adapters supply only a bounded batch delay.
+            requested = min(self.MAX_PAUSE, max(0.0, self._controller.batch_delay()))
+            factor = 1 + 7 * requested / self.MAX_PAUSE
+        self._work_budget = self.MAX_WORK_SLICE / max(1.0, factor - 1)
+        return requested
 
     def pause_seconds(self, completed: int, *, batch_size: int) -> float:
         now = self._clock()
@@ -316,8 +331,13 @@ class RoutineWorkPacer:
         count_due = completed > 0 and completed % max(1, int(batch_size)) == 0
         if not count_due and elapsed < self._work_budget:
             return 0.0
-        requested = min(self.MAX_PAUSE, max(0.0, self._controller.batch_delay()))
-        self._set_budget(requested)
+        requested = self._refresh_budget()
+        # At half pace, paying 7 ms for every sub-millisecond batch can
+        # reduce actual duty to single digits. Accumulate that work across
+        # count boundaries, then rest for elapsed work. Keep checking the
+        # policy at each boundary and retain stronger pressure/Chill waits.
+        if 0 < requested <= self.MAX_PAUSE / 7 and elapsed < requested:
+            return 0.0
         self._work_started = now
         # A nested loop restarting its item counter must not reset elapsed
         # work. Only a serviced checkpoint (or explicit resume) does that.

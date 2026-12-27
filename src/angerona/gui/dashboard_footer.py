@@ -62,6 +62,7 @@ class DashboardFooter(QAbstractButton):
         self._pace_percent = 100.0
         self._heartbeat_requested = False
         self._rendered_accessibility = None
+        self._rendered_cells = None
         self._rows = 1
         self.clicked.connect(self.details_requested.emit)
         self._sync_presentation()
@@ -93,23 +94,23 @@ class DashboardFooter(QAbstractButton):
         pacing = sample.get("pacing") or {}
         multiplier = _number(pacing.get("multiplier")) or 1.0
         pace_percent = max(0.0, min(100.0, 100.0 / max(1.0, multiplier)))
-        pace = f"Angerona pace {pace_percent:.0f}%"
+        pace = f"Angerona pace {pace_percent:g}%"
         if pacing.get("enabled"):
             pacing_text = (
-                f"Adaptive routine-scan pacing: {pacing.get('level', 'normal')}; "
-                f"interval multiplier {multiplier:g}×. {pacing.get('reason', '')}"
+                f"{pace}. {pacing.get('reason', '')}. "
+                f"Routine interval multiplier {multiplier:g}×."
             )
         else:
             pacing_text = "Adaptive routine-scan pacing is off."
+        if pacing.get("priority_focus"):
+            pacing_text += " A priority scan separately slows routine work."
+        if pacing.get("chill_active"):
+            pacing_text += " Chill separately slows optional work."
         description = (
-            "FPS is a small Qt footer paint heartbeat, targeting 30 paints/s "
-            "(100%); it is a responsiveness proxy, not GPU or display frame rate. "
-            f"{state} {pacing_text} Angerona pace is the configured routine-work "
-            "pacing budget (100 divided by the interval multiplier), with bounded "
-            "per-task waits. Reduced pace also pauses active routine batches by elapsed "
-            "work time; individual native calls finish before yielding. It is not a CPU "
-            "quota, measured throughput, or security "
-            "coverage percentage; CPU usage is shown separately."
+            f"{pacing_text} The bar shows adaptive routine pacing. It is not a CPU "
+            "quota, measured throughput, or security coverage percentage. "
+            "FPS measures a small Qt footer paint targeting 30 paints/s, "
+            f"not GPU or display frame rate. {state}"
         )
         if (text, description, pace) == (self._fps, self._fps_description, self._pace):
             return
@@ -186,9 +187,14 @@ class DashboardFooter(QAbstractButton):
             self.setAccessibleName(f"System pulse. {summary}")
             self.setAccessibleDescription("Open system pulse details. Press Enter or Space.")
             self.setToolTip(f"<p>{html.escape(summary)}</p><p>Open system pulse details.</p>")
-        self._fit_rows()
-        self.updateGeometry()
-        self.update()
+        # Exact CPU samples and paint lag can change the tooltip without
+        # changing any visible text. Leave the status bar layout alone then.
+        cells = (self._display_cells(), self._posture_color, self._pace_percent)
+        if cells != self._rendered_cells:
+            self._rendered_cells = cells
+            self._fit_rows()
+            self.updateGeometry()
+            self.update()
 
     def _preferred_widths(self) -> tuple[int, ...]:
         metrics = self.fontMetrics()

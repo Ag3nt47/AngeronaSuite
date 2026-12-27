@@ -131,3 +131,20 @@ def test_lower_pace_slows_same_work_and_breaks_slow_batches_into_shorter_bursts(
     assert normal_rest == 0
     assert paced_rest == pytest.approx(1.6)
     assert longest_burst == pytest.approx(0.02)  # count-only pacing waited 8*20=160ms
+
+
+def test_half_pace_shares_wait_across_cheap_batches_and_honors_escalation():
+    clock = Clock()
+    controller = controller_at(2, clock)
+    pacer = pacing.RoutineWorkPacer(controller, clock=clock)
+    waits = []
+    for completed in range(1, 161):
+        clock.value += 0.000125  # 1 ms of work per eight-item batch
+        delay = pacer.pause_seconds(completed, batch_size=8)
+        if delay:
+            waits.append(delay)
+            clock.value += delay
+            pacer.resume()
+    assert waits == pytest.approx([0.008, 0.008])
+    controller.set_chill_active(True)
+    assert pacer.pause_seconds(168, batch_size=8) == pytest.approx(0.05)
