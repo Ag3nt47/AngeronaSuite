@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,6 +10,14 @@ from angerona.core import executable_trust, windows_package_identity
 from angerona.modules import hermetic_packager
 
 
+@pytest.fixture
+def windows_packager(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Simulate only the packager's platform dispatch. File custody and pytest
+    # must continue using the host's real platform.
+    monkeypatch.setattr(hermetic_packager, "sys", SimpleNamespace(platform="win32"))
+
+
+@pytest.mark.usefixtures("windows_packager")
 def test_frozen_health_uses_os_image_and_exact_package_authority(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -47,6 +56,7 @@ def test_frozen_health_uses_os_image_and_exact_package_authority(
     assert "exact MSIX authority" in note
 
 
+@pytest.mark.usefixtures("windows_packager")
 def test_frozen_metadata_cannot_hide_unprotected_current_image(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -71,6 +81,7 @@ def test_frozen_metadata_cannot_hide_unprotected_current_image(
     assert "lacks protected image custody" in note
 
 
+@pytest.mark.usefixtures("windows_packager")
 def test_build_launch_requires_exact_reviewed_digest_and_retains_custody(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -147,3 +158,29 @@ def test_build_launch_requires_exact_reviewed_digest_and_retains_custody(
     module._reap_build_jobs(stop=True)
     assert module._build_jobs == []
     script.write_bytes(b"@echo safely writable after custody closes\r\n")
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_posix_image_cannot_claim_msix_authority_or_launch_a_windows_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
+) -> None:
+    image = tmp_path / "Angerona"
+    image.write_bytes(b"frozen image")
+    script = tmp_path / "build-hermetic.bat"
+    script.write_bytes(b"reviewed fixture")
+    monkeypatch.setattr(hermetic_packager, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(hermetic_packager, "_is_frozen", lambda: True)
+    monkeypatch.setattr(hermetic_packager, "_current_process_image", lambda: image)
+    monkeypatch.setattr(hermetic_packager, "_BUILD_BAT", script)
+    monkeypatch.setattr(
+        hermetic_packager, "popen_interactive",
+        lambda *a, **kw: pytest.fail("Windows build launched on POSIX"),
+    )
+    module = hermetic_packager.HermeticPackagerModule()
+    pct, note = module._assess()
+    assert pct == 65
+    assert "publisher/package proof unavailable" in note
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()
+    assert module.build_review()["sha256"] == digest
+    assert not module.trigger_build(approved=True, expected_sha256=digest)
+    assert not module._build_jobs
