@@ -775,7 +775,12 @@ class MainWindow(QMainWindow):
         # Right side keeps live evidence, response review, and explicit local
         # scanning together without blocking the dashboard thread.
         self.soar_panel = SoarPanel(bus, manager)
-        self.scan_center = ScanCenterPanel(bus=bus)
+        self.scan_center = ScanCenterPanel(bus=bus, config=config, manager=manager)
+        self._consilium_dialog = None
+        self._consilium_button = QPushButton("Consilium · Pair council")
+        self._consilium_button.setMinimumHeight(32)
+        self._consilium_button.clicked.connect(self._open_consilium)
+        self.scan_center._content.layout().insertWidget(3, self._consilium_button)
         self.ugcap_page = UGCAPPage(manager, config, bus)
         self.ugcap_page.lock_state_changed.connect(self._set_ugcap_workspace_locked)
         self._right_tabs = QTabWidget()
@@ -2814,6 +2819,14 @@ class MainWindow(QMainWindow):
             if "Device Security Lab" in tabs.tabText(index):
                 tabs.setCurrentIndex(index)
                 break
+
+    def _open_consilium(self) -> None:
+        from angerona.gui.consilium_bridge import ConsiliumDialog
+        if self._consilium_dialog is None:
+            self._consilium_dialog = ConsiliumDialog(self, self._consilium_button)
+        self._consilium_dialog.showNormal()
+        self._consilium_dialog.raise_()
+        self._consilium_dialog.activateWindow()
 
     def _open_scan_center(self) -> None:
         """Bring the main window forward and select its local-only Scan Center."""
@@ -6192,6 +6205,9 @@ class MainWindow(QMainWindow):
                     controller = getattr(self, "_update_controller", None)
                     if controller is not None:
                         controller.preferences_changed()
+                    refresh = getattr(getattr(self, "scan_center", None), "refresh_auto_scan_setting", None)
+                    if callable(refresh):
+                        refresh()
 
             dlg.finished.connect(_finished)
             dlg.show()
@@ -6953,6 +6969,9 @@ class MainWindow(QMainWindow):
             return
         self._ugcap_workspace_locked = locked
         if locked:
+            if getattr(self, "_consilium_dialog", None) is not None:
+                self._consilium_dialog.revoke()
+                self._consilium_dialog.hide()
             self._ugcap_widget_states = []
             for index in range(tabs.count()):
                 widget = tabs.widget(index)
@@ -7486,6 +7505,12 @@ class MainWindow(QMainWindow):
         hold_finite_actions()
         hold_report_exports()
         hold_live_debug_streams()
+        if getattr(self, "_consilium_dialog", None) is not None:
+            self._consilium_dialog.revoke()
+            self._consilium_dialog.hide()
+        close_auto = getattr(getattr(self, "scan_center", None), "shutdown_auto_scan", None)
+        if callable(close_auto):
+            close_auto()
         notifications = getattr(self, "_notifications", None)
         if notifications is not None:
             notifications.shutdown()
@@ -7960,6 +7985,9 @@ class MainWindow(QMainWindow):
         if guard is not None and guard.locked != bool(locked):
             return
         self._operator_stop_locked = bool(locked)
+        if locked and getattr(self, "_consilium_dialog", None) is not None:
+            self._consilium_dialog.revoke()
+            self._consilium_dialog.hide()
         question = getattr(self, "_stop_confirmation_dialog", None)
         if question is not None and isValid(question):
             question.set_locked(self._operator_stop_locked)
