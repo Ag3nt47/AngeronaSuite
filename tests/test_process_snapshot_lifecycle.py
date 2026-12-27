@@ -288,19 +288,27 @@ def test_internal_worker_rejects_extra_or_duplicate_arguments(monkeypatch, suffi
     assert entry.main() == 2
 
 
-@pytest.mark.parametrize("frozen,trusted,administrator,expected", [
-    (False, True, False, 19),
-    (False, True, True, 2),
-    (True, False, False, 2),
-    (True, True, False, 19),
-    (True, True, True, 19),
+@pytest.mark.parametrize("frozen,trusted,administrator,pending,expected", [
+    (False, True, False, False, 19),
+    (False, True, True, False, 2),
+    (False, True, False, True, 85),
+    (True, False, False, False, 2),
+    (True, True, False, False, 19),
+    (True, True, True, False, 19),
 ])
 def test_worker_keeps_package_and_source_guards_without_qt_or_uac(
-    monkeypatch, frozen, trusted, administrator, expected,
+    monkeypatch, tmp_path, frozen, trusted, administrator, pending, expected,
 ):
     import angerona.__main__ as entry
     from angerona.core import privilege, windows_package_identity
 
+    # Keep the source guard active without consulting the host's Windows
+    # profile when simulating the worker entry point on any platform.
+    monkeypatch.setattr(entry, "_source_storage_known_folder", lambda: tmp_path)
+    if pending:
+        marker = tmp_path / "Angerona" / "SourceData" / "github-updates" / "activation-pending.json"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("{}", encoding="utf-8")
     calls = []
     worker = ModuleType("angerona.telemetry.process_snapshot_worker")
     worker.worker_main = lambda: calls.append("worker") or 19

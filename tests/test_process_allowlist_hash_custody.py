@@ -49,6 +49,7 @@ def test_swap_read_restore_cannot_authorize_an_unreviewed_named_file(monkeypatch
     expected = hashlib.sha256(reviewed.read_bytes()).hexdigest()
     before = candidate.stat()
     original_open = policy._open_hash_stream
+    opened = []
 
     @contextlib.contextmanager
     def swapped_open(path):
@@ -57,6 +58,7 @@ def test_swap_read_restore_cannot_authorize_an_unreviewed_named_file(monkeypatch
         reviewed.rename(candidate)
         try:
             with original_open(candidate) as stream:
+                opened.append(os.fstat(stream.fileno()))
                 yield stream
         finally:
             candidate.rename(reviewed)
@@ -66,7 +68,14 @@ def test_swap_read_restore_cannot_authorize_an_unreviewed_named_file(monkeypatch
     assert not policy.is_digest_pinned_allowed(
         candidate.name, str(candidate), policy=snapshot(candidate, expected)
     )
-    assert policy._hash_identity(before) == policy._hash_identity(candidate.stat())
+    # A POSIX rename may update inode change time. Confirm both actual file
+    # identities and the restored contents without assuming ctime stayed fixed.
+    assert len(opened) == 1 and os.path.samestat(opened[0], reviewed.stat())
+    after = candidate.stat()
+    assert os.path.samestat(before, after)
+    assert before.st_mtime_ns == after.st_mtime_ns
+    if os.name == "nt":
+        assert policy._hash_identity(before) == policy._hash_identity(after)
     assert candidate.read_bytes() == b"unreviewed executable bytes"
 
 

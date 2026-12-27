@@ -71,7 +71,11 @@ def native_folder(monkeypatch, tmp_path):
     monkeypatch.setattr(publication, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(publication, "wintypes", wintypes, raising=False)
     monkeypatch.setattr(publication, "_TOKEN_QUERY", 0x0008, raising=False)
-    monkeypatch.setattr(publication, "_FOLDERID_LOCAL_APP_DATA", ctypes.c_int(1), raising=False)
+    if os.name != "nt":
+        # The binding declares POINTER(_GUID) before invoking our inert query.
+        guid = ctypes.c_ubyte * 16
+        monkeypatch.setattr(publication, "_GUID", guid, raising=False)
+        monkeypatch.setattr(publication, "_FOLDERID_LOCAL_APP_DATA", guid(), raising=False)
     return state, events, canonical
 
 
