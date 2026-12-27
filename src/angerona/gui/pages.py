@@ -6595,6 +6595,8 @@ class AlertsPanel(_MinimizableDashboardFrame):
         return bool(expired)
 
     def _is_suppressed(self, event, *, now: float | None = None) -> bool:
+        if not self._suppressions:
+            return False
         current = time.time() if now is None else float(now)
         self._expire_suppressions(current)
         if _is_integrity_alert(event):
@@ -6857,13 +6859,22 @@ class AlertsPanel(_MinimizableDashboardFrame):
         done = False
         deadline = time.monotonic() + 0.004
         try:
-            retained = {table.item(r, 0).data(Qt.UserRole + 1): table.item(r, 0)
-                        for r in range(table.rowCount()) if table.item(r, 0) is not None}
+            # Sorting can change between Qt turns. Within this turn new rows
+            # only append and we remove from the bottom, so one pass suffices
+            # even when every old alert sorts above every new one.
+            retained, obsolete = {}, []
+            for index in range(table.rowCount()):
+                item = table.item(index, 0)
+                identity = item.data(Qt.UserRole + 1) if item is not None else None
+                if identity in job["wanted"]:
+                    retained[identity] = item
+                else:
+                    obsolete.append(index)
             # Bound rows created or removed per turn. Rebinding a retained row
             # is cheap, so it is limited only by the deadline; charging it to
             # the row budget re-sorted the whole table ~15 times per refresh.
             changes = 0
-            while changes < 8:
+            while job["index"] < len(job["rows"]) or obsolete:
                 if job is not self._alert_render_job:
                     return
                 if job["index"] < len(job["rows"]):
@@ -6872,31 +6883,35 @@ class AlertsPanel(_MinimizableDashboardFrame):
                     if item is not None:
                         item.setData(Qt.UserRole, row.event)
                     else:
+                        if changes >= 8:
+                            break
                         changes += 1
                         # Make room before insertion, keeping the visible table
                         # capped while newest rows arrive ahead of old removals.
-                        if table.rowCount() >= self._MAX_ROWS:
-                            for index in range(table.rowCount() - 1, -1, -1):
-                                old = table.item(index, 0)
-                                if old is None or old.data(Qt.UserRole + 1) not in job["wanted"]:
-                                    self._free_row_widgets(index)
-                                    table.removeRow(index)
-                                    break
-                        self._insert_row(table.rowCount(), row.event, identity, row)
-                    job["index"] += 1
-                else:
-                    for index in range(table.rowCount() - 1, -1, -1):
-                        item = table.item(index, 0)
-                        if item is None or item.data(Qt.UserRole + 1) not in job["wanted"]:
+                        if table.rowCount() >= self._MAX_ROWS and obsolete:
+                            index = obsolete.pop()
                             self._free_row_widgets(index)
                             table.removeRow(index)
-                            changes += 1
-                            break
-                    else:
-                        done = True
+                        pos = table.rowCount()
+                        try:
+                            self._insert_row(pos, row.event, identity, row)
+                        except Exception:
+                            # A failed cell write may leave a valid identity
+                            # on an incomplete row. Never retain it on retry.
+                            if table.rowCount() > pos:
+                                table.removeRow(pos)
+                            raise
+                    job["index"] += 1
+                else:
+                    if changes >= 8:
                         break
+                    index = obsolete.pop()
+                    self._free_row_widgets(index)
+                    table.removeRow(index)
+                    changes += 1
                 if time.monotonic() >= deadline:
                     break
+            done = job["index"] == len(job["rows"]) and not obsolete
         except Exception:
             self._rendered_event_ids = ()
             self._prepared_alert_rows = None
@@ -6904,9 +6919,8 @@ class AlertsPanel(_MinimizableDashboardFrame):
             self._cancel_alert_render()
         finally:
             if isValid(table):
+                # Enabling sorting already sorts by the current indicator.
                 table.setSortingEnabled(sorting)
-                if sorting:
-                    table.sortByColumn(job["sort_col"], job["sort_order"])
                 _restore_alert_scroll(table, job["sort_col"], job["sort_order"], job["scroll"], job["new"])
                 table.setUpdatesEnabled(updates)
                 table.blockSignals(blocked)

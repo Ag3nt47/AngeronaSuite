@@ -257,6 +257,68 @@ def test_failed_paint_restores_qt_state_and_retries_authenticated_snapshot(monke
         dispose(panel)
 
 
+def test_partial_cell_failure_cannot_leave_a_retained_incomplete_alert(monkeypatch):
+    bus, events = signed_events(1)
+    panel = pages.AlertsPanel(Storage(events), bus=bus)
+    set_item = panel.table.setItem
+
+    def interrupted(row, column, item):
+        if column == 2:
+            raise RuntimeError("synthetic failure after identity insertion")
+        set_item(row, column, item)
+
+    try:
+        snapshot = run_reader(panel)
+        monkeypatch.setattr(panel.table, "setItem", interrupted)
+        panel._apply_loaded_events(*snapshot)
+        panel._advance_alert_render()
+        assert panel.table.rowCount() == 0
+        assert panel._last_storage_revision == -1
+        monkeypatch.setattr(panel.table, "setItem", set_item)
+        panel._apply_loaded_events(*snapshot)
+        panel._advance_alert_render()
+        assert panel.table.rowCount() == 1
+        assert all(panel.table.item(0, col) is not None for col in range(8))
+    finally:
+        dispose(panel)
+
+
+def test_full_feed_replacement_scans_once_per_turn_and_respects_sort_changes(monkeypatch):
+    events = [Event("inert", f"row {i}", Severity.INFO, ts=float(i)) for i in range(240)]
+    panel = pages.AlertsPanel(Storage(events[:120]), bus=EventBus())
+    table = panel.table
+    try:
+        panel._rebuild_event_rows(events[:120])
+        table.sortByColumn(0, Qt.AscendingOrder)
+        rows = pages._prepare_alert_rows(events[120:], panel.bus, 120)
+        panel._apply_loaded_events(2, events[120:], rows)
+        panel._alert_render_timer.stop()
+        reads = []
+        get_item = table.item
+
+        def count_item(row, column):
+            reads.append((row, column))
+            return get_item(row, column)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(table, "item", count_item)
+            patch.setattr(pages.time, "monotonic", lambda: 100.0)
+            panel._advance_alert_render()
+            assert panel._alert_render_job["index"] == 8
+            assert len(reads) <= 120
+        assert table.item(119, 0).data(Qt.UserRole).ts == 127
+        table.sortByColumn(0, Qt.DescendingOrder)
+        for _ in range(120):
+            if panel._alert_render_job is None:
+                break
+            panel._advance_alert_render()
+            assert table.rowCount() == 120
+        assert panel._alert_render_job is None
+        assert [table.item(row, 0).data(Qt.UserRole).ts for row in range(120)] == list(range(239, 119, -1))
+    finally:
+        dispose(panel)
+
+
 def test_retained_rows_do_not_consume_the_insertion_budget(monkeypatch):
     bus, events = signed_events(43)
     storage = Storage(events[:40])
