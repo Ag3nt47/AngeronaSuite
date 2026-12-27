@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 
 EXPECTED_ROLES = ("core", "watchdog", "scanner", "blackbox")
+_LANES = (*EXPECTED_ROLES, "watchdog3")
 MAX_COMPONENTS = 24
 MAX_DEADLINE_SECONDS = 120.0
 _LIVE_STATES = frozenset(("running", "active", "ready", "healthy", "live", "verified"))
@@ -174,6 +175,21 @@ class ComponentHeartbeatModel:
         return tuple(views)
 
 
+def _wave_path(width: float, now: float) -> QPainterPath:
+    """All live lanes share one width and phase for this frame."""
+    phase = (now * 0.8) % 1.0
+    path = QPainterPath(QPointF(0, 28))
+    for step in range(1, 49):
+        x = step / 48
+        position = (x + phase) % 1.0
+        y = 0.0
+        for center, height, radius in ((0.40, 3, 0.06), (0.49, -11, 0.035),
+                                       (0.55, 6, 0.04), (0.69, -3, 0.09)):
+            y += height * max(0.0, 1.0 - abs(position - center) / radius)
+        path.lineTo(x * width, 28 + y)
+    return path
+
+
 class ComponentHeartbeatStrip(QAbstractButton):
     """Small EKG lanes; polling reads only an in-memory copied publication.
 
@@ -295,8 +311,7 @@ class ComponentHeartbeatStrip(QAbstractButton):
             self.setAccessibleName(f"Component heartbeats. {description}")
             self.setAccessibleDescription("Open heartbeat ages, exact generations and unavailable reasons. Press Enter or Space.")
             self.setToolTip(f"<p>{html.escape(description)}</p><p>Click for real heartbeat evidence. Liveness does not verify security coverage.</p>")
-        animate = any(row.fresh for row in records) and self._animation_allowed()
-        if animate:
+        if self._should_animate(records):
             if not self._animation_timer.isActive():
                 self._animation_timer.start()
         else:
@@ -305,7 +320,7 @@ class ComponentHeartbeatStrip(QAbstractButton):
         # Repaint only for a visible change. A moving wave is driven by the
         # animation timer; a still one looks the same until a lane flips.
         lanes = tuple((row.role, row.fresh) for row in records)
-        if animate or lanes != self._painted_lanes:
+        if lanes != self._painted_lanes:
             self._painted_lanes = lanes
             self.update()
 
@@ -315,12 +330,17 @@ class ComponentHeartbeatStrip(QAbstractButton):
         return (self.isVisible() and not self.window().isMinimized()
                 and not get_pacing_controller().chill_active())
 
+    def _should_animate(self, records) -> bool:
+        # Extra helpers are counted in the label, but have no waveform.
+        return any(row.fresh and row.role in _LANES for row in records) and self._animation_allowed()
+
     def _animate(self) -> None:
         # Freshness is evaluated again even if the supplier stops updating.
-        if not any(row.fresh for row in self.snapshot()) or not self._animation_allowed():
+        if not self._should_animate(self.snapshot()):
             self._sync_presentation(self._clock())
             return
-        self.update()
+        # Keep the static labels and signing marker out of the animation.
+        self.update(0, 16, self.width(), self.height() - 16)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -346,7 +366,6 @@ class ComponentHeartbeatStrip(QAbstractButton):
         super().keyPressEvent(event)
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        del event
         now = self._clock()
         records = self._model.snapshot(now)
         painter = QPainter(self)
@@ -360,35 +379,30 @@ class ComponentHeartbeatStrip(QAbstractButton):
                 "unavailable", "No third-watchdog heartbeat has been published.", False)
         visible = (*records[:4], third)
         cell = self.width() / max(1, len(visible))
-        font = painter.font()
-        font.setPointSizeF(max(6.5, min(8.0, font.pointSizeF() - 1)))
-        painter.setFont(font)
-        labels = {"core": "Core", "watchdog": "Watch", "scanner": "Scan",
-                  "blackbox": "BB", "watchdog3": "3rd"}
-        for index, record in enumerate(visible):
-            left, right = index * cell + 4, (index + 1) * cell - 4
+        if event.rect().top() < 16:
+            font = painter.font()
+            font.setPointSizeF(max(6.5, min(8.0, font.pointSizeF() - 1)))
+            painter.setFont(font)
+            labels = {"core": "Core", "watchdog": "Watch", "scanner": "Scan",
+                      "blackbox": "BB", "watchdog3": "3rd"}
+            extras = sum(row.role not in _LANES for row in records)
             painter.setPen(QColor("#9fb1c7"))
-            label = labels.get(record.role, record.role)
-            extras = sum(row.role not in (*EXPECTED_ROLES, "watchdog3") for row in records)
-            if index == 3 and extras:
-                label = f"BB +{extras}"
-            label_right = right - 16 if record.role == "watchdog3" else right
-            painter.drawText(QRectF(left, 0, max(1, label_right - left), 15), Qt.AlignCenter, label)
+            for index, record in enumerate(visible):
+                left, right = index * cell + 4, (index + 1) * cell - 4
+                label = f"BB +{extras}" if index == 3 and extras else labels[record.role]
+                label_right = right - 16 if record.role == "watchdog3" else right
+                painter.drawText(QRectF(left, 0, max(1, label_right - left), 15), Qt.AlignCenter, label)
+        wave = None
+        width = max(1.0, cell - 8)
+        for index, record in enumerate(visible):
+            left = index * cell + 4
             painter.setPen(QPen(QColor("#28df94" if record.fresh else "#ff5363"), 1.5))
-            baseline = 28.0
-            path = QPainterPath(QPointF(left, baseline))
-            width = max(1.0, right - left)
-            phase = (now * 0.8) % 1.0
-            for step in range(1, 49):
-                x = step / 48
-                y = 0.0
-                if record.fresh:
-                    position = (x + phase) % 1.0
-                    for center, height, radius in ((0.40, 3, 0.06), (0.49, -11, 0.035),
-                                                    (0.55, 6, 0.04), (0.69, -3, 0.09)):
-                        y += height * max(0.0, 1.0 - abs(position - center) / radius)
-                path.lineTo(left + x * width, baseline + y)
-            painter.drawPath(path)
+            if record.fresh:
+                if wave is None:
+                    wave = _wave_path(width, now)
+                painter.drawPath(wave.translated(left, 0))
+            else:
+                painter.drawLine(QPointF(left, 28), QPointF(left + width, 28))
         if self.hasFocus():
             painter.setPen(QPen(QColor("#59baff"), 1))
             painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 3, 3)

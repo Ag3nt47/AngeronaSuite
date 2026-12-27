@@ -1,4 +1,4 @@
-"""Unchanged signer evidence must not restyle the marker on every poll."""
+"""Keep animation and signer work proportional to visible changes."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -6,6 +6,53 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from angerona.gui.component_heartbeat import ComponentHeartbeatStrip
+
+
+def test_one_wave_per_frame_with_independent_lane_expiry(monkeypatch):
+    from angerona.gui import component_heartbeat
+
+    app = QApplication.instance() or QApplication([])
+    now = [100.0]
+    strip = ComponentHeartbeatStrip(clock=lambda: now[0])
+    strip.resize(220, 38)
+    records = [
+        {"role": role, "generation_id": "g", "pid": index, "state": "running",
+         "last_heartbeat_monotonic": 100.0, "deadline_seconds": index}
+        for index, role in enumerate((*component_heartbeat.EXPECTED_ROLES, "watchdog3", "helper"), 1)
+    ]
+    calls = []
+    wave_path = component_heartbeat._wave_path
+
+    def count_path(width, timestamp):
+        calls.append(timestamp)
+        return wave_path(width, timestamp)
+
+    monkeypatch.setattr(component_heartbeat, "_wave_path", count_path)
+    try:
+        strip.set_source(lambda: records)
+        strip.show()
+        app.processEvents()
+        calls.clear()
+        strip.grab()
+        assert calls == [100.0]
+        now[0] = 104.0  # Only the third watchdog still has a live lane.
+        image = strip.grab().toImage()
+        assert calls == [100.0, 104.0]
+        for index in range(5):
+            scale = image.devicePixelRatio()
+            pixel = image.pixelColor(round((index * 44 + 5) * scale), round(28 * scale))
+            assert (pixel.green() > pixel.red()) == (index == 4)
+        now[0] = 105.0
+        strip._animate()
+        strip.grab()
+        assert calls == [100.0, 104.0]
+        assert "helper: live" in strip.accessibleName()
+        assert not strip._animation_timer.isActive()
+        assert strip._poll_timer.isActive()
+    finally:
+        strip.close()
+        strip.deleteLater()
+        app.processEvents()
 
 
 def test_signature_marker_is_written_only_when_it_changes(monkeypatch):
