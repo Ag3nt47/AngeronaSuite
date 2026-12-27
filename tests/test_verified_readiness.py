@@ -558,6 +558,7 @@ def test_real_inert_marker_verifier_publishes_readiness_only_after_durable_clean
         row = _row(service, "T1003")
         assert row["stage"] == "response-verified", row
         assert not list((tmp_path / "drill-sandbox").glob("*_practice_*.txt"))
+        assert not list((tmp_path / "drill-sandbox").glob("._angerona_redteam_custody_*"))
         assert row["evidence"]["evidence_id"] == result["results"][0]["receipt_id"]
         assert "inert practice marker" in row["evidence"]["scope"]
         # Real source/response stop invalidates the cache even when its signed

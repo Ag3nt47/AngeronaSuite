@@ -1507,9 +1507,21 @@ def _dispose_held_marker(
         f"._angerona_redteam_custody_{secrets.token_hex(16)}"
     )
     try:
+        # The enrolled digest binds the original absolute path. Verify it and
+        # the held object before deriving the one expected change of name.
+        _unused, current = _marker_path_identity(candidate, hold=False)
+        held = os.fstat(descriptor)
+        if (not current or current != enrolled
+                or (held.st_dev, held.st_ino, held.st_nlink)
+                != (enrolled["device"], enrolled["inode"], 1)):
+            return False
+        expected = dict(enrolled)
+        del expected["identity_sha256"]
+        expected["path"] = str(Path(str(enrolled["path"])).with_name(custody.name))
+        expected["identity_sha256"] = _sha256(expected)
         os.replace(candidate, custody)
         _unused, moved = _marker_path_identity(custody, hold=False)
-        if moved != enrolled:
+        if moved != expected:
             return False
         os.unlink(custody)
         return int(getattr(os.fstat(descriptor), "st_nlink", 1)) == 0
