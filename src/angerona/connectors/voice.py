@@ -130,6 +130,47 @@ def _extract_verified_model_archive(bundle: zipfile.ZipFile, staging: Path) -> N
             raise RuntimeError("speech model member size mismatch")
 
 
+def _prepare_verified_model(archive: Path, staging: Path, cached_archive: Path | None = None) -> Path:
+    """Verify and unpack the pinned model without selecting a runtime data root."""
+    digest = hashlib.sha256()
+    total = 0
+    if (cached_archive is not None and cached_archive.is_file()
+            and cached_archive.stat().st_size <= _VOSK_MODEL_MAX_BYTES):
+        with cached_archive.open("rb") as source, archive.open("wb") as out:
+            while chunk := source.read(1024 * 1024):
+                total += len(chunk)
+                if total > _VOSK_MODEL_MAX_BYTES:
+                    raise RuntimeError("cached speech model exceeded the size limit")
+                digest.update(chunk)
+                out.write(chunk)
+    else:
+        request = urllib.request.Request(
+            _approved_model_url(_VOSK_MODEL_URL),
+            headers={"User-Agent": "Angerona-Installer/1"},
+        )
+        opener = urllib.request.build_opener(_PinnedModelRedirect)
+        with opener.open(request, timeout=30) as response, archive.open("wb") as out:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _VOSK_MODEL_MAX_BYTES:
+                    raise RuntimeError("speech model exceeded the approved size limit")
+                digest.update(chunk)
+                out.write(chunk)
+    if digest.hexdigest().lower() != _VOSK_MODEL_SHA256:
+        raise RuntimeError("speech model checksum verification failed")
+
+    staging.mkdir(parents=True, exist_ok=False)
+    with zipfile.ZipFile(archive) as bundle:
+        _extract_verified_model_archive(bundle, staging)
+    extracted = staging / _VOSK_MODEL_NAME
+    if not (extracted / "am").is_dir():
+        raise RuntimeError("speech model archive did not contain the expected model")
+    return extracted
+
+
 def install_offline_model() -> str:
     """Explicitly download, verify, and safely extract the offline STT model."""
     final = offline_model_path()
@@ -145,41 +186,7 @@ def install_offline_model() -> str:
     staging = root / f".install-{os.getpid()}"
     shutil.rmtree(staging, ignore_errors=True)
     try:
-        digest = hashlib.sha256()
-        total = 0
-        if cached_archive.is_file() and cached_archive.stat().st_size <= _VOSK_MODEL_MAX_BYTES:
-            with cached_archive.open("rb") as source, archive.open("wb") as out:
-                while chunk := source.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > _VOSK_MODEL_MAX_BYTES:
-                        raise RuntimeError("cached speech model exceeded the size limit")
-                    digest.update(chunk)
-                    out.write(chunk)
-        else:
-            request = urllib.request.Request(
-                _approved_model_url(_VOSK_MODEL_URL),
-                headers={"User-Agent": "Angerona-Installer/1"},
-            )
-            opener = urllib.request.build_opener(_PinnedModelRedirect)
-            with opener.open(request, timeout=30) as response, archive.open("wb") as out:
-                while True:
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if total > _VOSK_MODEL_MAX_BYTES:
-                        raise RuntimeError("speech model exceeded the approved size limit")
-                    digest.update(chunk)
-                    out.write(chunk)
-        if digest.hexdigest().lower() != _VOSK_MODEL_SHA256:
-            raise RuntimeError("speech model checksum verification failed")
-
-        staging.mkdir(parents=True, exist_ok=False)
-        with zipfile.ZipFile(archive) as bundle:
-            _extract_verified_model_archive(bundle, staging)
-        extracted = staging / _VOSK_MODEL_NAME
-        if not (extracted / "am").is_dir():
-            raise RuntimeError("speech model archive did not contain the expected model")
+        extracted = _prepare_verified_model(archive, staging, cached_archive)
         if final.exists():
             shutil.rmtree(final)
         os.replace(extracted, final)

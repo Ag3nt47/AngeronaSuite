@@ -1,4 +1,6 @@
+import hashlib
 import io
+import os
 import stat
 import zipfile
 
@@ -87,6 +89,58 @@ def test_voice_model_extraction_is_bounded_and_prevalidates_all_members(tmp_path
         with pytest.raises(ValueError, match="unsafe archive path"):
             _extract_verified_model_archive(bundle, unsafe_root)
     assert list(unsafe_root.rglob("*")) == []
+
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_frozen_model_staging_verifies_download_without_touching_runtime_data(tmp_path, monkeypatch, corrupt):
+    from angerona.connectors import voice
+    from angerona.core import data_paths
+    from tools.stage_release_model import stage_model
+
+    with _model_zip() as fixture:
+        content = fixture._test_memory.getvalue()
+    monkeypatch.setattr(voice, "_VOSK_MODEL_SHA256", hashlib.sha256(content).hexdigest())
+    monkeypatch.setenv("ANGERONA_VOSK_MODEL", "operator-model")
+    monkeypatch.setattr(data_paths, "data_dir", lambda: pytest.fail("build accessed runtime data"))
+
+    def download(self, request, *, timeout):
+        assert request.full_url == voice._VOSK_MODEL_URL
+        return io.BytesIO(content + b"tampered" if corrupt else content)
+
+    monkeypatch.setattr(voice.urllib.request.OpenerDirector, "open", download)
+    bundle = tmp_path / "bundled-runtime"
+    if corrupt:
+        with pytest.raises(RuntimeError, match="checksum"):
+            stage_model(bundle)
+        assert not list(bundle.iterdir())
+    else:
+        model = stage_model(bundle)
+        assert model == bundle / "models" / "vosk" / voice._VOSK_MODEL_NAME
+        assert (model / "am" / "final.mdl").read_bytes() == b"model"
+        assert list(bundle.iterdir()) == [bundle / "models"]
+        with pytest.raises(FileExistsError):
+            stage_model(bundle)
+    assert os.environ["ANGERONA_VOSK_MODEL"] == "operator-model"
+
+
+def test_runtime_model_install_still_uses_the_verified_cache(tmp_path, monkeypatch):
+    from angerona.connectors import voice
+    from angerona.core import data_paths
+
+    with _model_zip() as fixture:
+        content = fixture._test_memory.getvalue()
+    monkeypatch.setattr(data_paths, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(voice, "_VOSK_MODEL_SHA256", hashlib.sha256(content).hexdigest())
+    monkeypatch.setattr(voice.urllib.request, "build_opener", lambda *_: pytest.fail("unexpected download"))
+    monkeypatch.setenv("ANGERONA_VOSK_MODEL", "")
+    cached = tmp_path / "tmp" / (voice._VOSK_MODEL_NAME + ".zip")
+    cached.parent.mkdir()
+    cached.write_bytes(content)
+    voice.install_offline_model()
+    model = tmp_path / "models" / "vosk" / voice._VOSK_MODEL_NAME
+    assert os.environ["ANGERONA_VOSK_MODEL"] == str(model)
+    assert (model / "am" / "final.mdl").read_bytes() == b"model"
+    assert not cached.exists()
 
 
 @pytest.mark.parametrize(

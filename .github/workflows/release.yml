@@ -141,16 +141,20 @@ jobs:
       - name: Run release gates
         shell: pwsh
         run: |
+          # Smoke-test the installed wheel before source-custody tests import
+          # the exact checkout they verify, including in child interpreters.
+          python -I -m angerona --help
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Angerona entry point failed.' }
           python -m compileall -q src tests
+          if ($LASTEXITCODE -ne 0) { throw 'Source compilation failed.' }
+          $env:PYTHONPATH = (Resolve-Path 'src').Path
           python -m pytest -q
 
       - name: Bundle verified offline conversation model
         shell: pwsh
         run: |
-          $bundleData = Join-Path (Resolve-Path ".") "build/bundled-runtime"
-          New-Item -ItemType Directory -Force -Path $bundleData | Out-Null
-          $env:ANGERONA_DATA = $bundleData
-          python -c "from angerona.connectors.voice import install_offline_model; print(install_offline_model())"
+          python -I tools/stage_release_model.py
+          if ($LASTEXITCODE -ne 0) { throw 'Verified speech model staging failed.' }
 
       - name: Build one-file executables with embedded sidecar integrity
         shell: pwsh
@@ -560,8 +564,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python -I -m angerona --help
           python -m compileall -q src tests tools
-          python -m pytest -q
+          # Only pytest and its children require the source tree for custody checks.
+          PYTHONPATH="$PWD/src" python -m pytest -q
           python -m pip_audit
           python - <<'PY'
           from angerona.core.config import Config

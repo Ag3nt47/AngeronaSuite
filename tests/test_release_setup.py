@@ -446,6 +446,21 @@ def test_local_startup_build_uses_checkout_absolute_icon() -> None:
     assert "Build complete - start dist\\Angerona\\AngeronaSafeStart.exe" in text
 
 
+def test_release_gates_check_the_installed_package_and_the_exact_source_tree():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))["jobs"]
+    windows = {step.get("name"): step.get("run") for step in jobs["prepare-windows"]["steps"]}
+    posix = {step.get("name"): step.get("run") for step in jobs["build-posix"]["steps"]}
+    for gate, source in (
+        (windows["Run release gates"], "$env:PYTHONPATH = (Resolve-Path 'src').Path"),
+        (posix["Run platform release gates"], 'PYTHONPATH="$PWD/src"'),
+    ):
+        assert gate.index("python -I -m angerona --help") < gate.index(source) < gate.index("python -m pytest")
+    staging = windows["Bundle verified offline conversation model"]
+    assert "python -I tools/stage_release_model.py" in staging
+    assert "ANGERONA_DATA" not in staging
+    assert "build/bundled-runtime/models" in windows["Build one-file executables with embedded sidecar integrity"]
+
+
 def test_release_workflow_builds_only_wheel_locked_posix_architectures() -> None:
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
