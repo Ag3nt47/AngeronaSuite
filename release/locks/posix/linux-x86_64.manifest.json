@@ -127,11 +127,11 @@
       "version": "1.19.0"
     },
     {
-      "filename": "setuptools-83.0.0-py3-none-any.whl",
+      "filename": "setuptools-84.1.0-py3-none-any.whl",
       "name": "setuptools",
-      "sha256": "29b23c360f22f414dc7336bb39178cc7bcbf6021ed2733cde173f09dba19abb3",
-      "size": 1008090,
-      "version": "83.0.0"
+      "sha256": "5231689c6ac8156cd155cfb98c3fd6fb252c3e7e9bd3d78b64d3c55f132624c9",
+      "size": 819380,
+      "version": "84.1.0"
     },
     {
       "filename": "wheel-0.47.0-py3-none-any.whl",
@@ -253,11 +253,11 @@
       "version": "11.11.0"
     },
     {
-      "filename": "filelock-3.32.3-py3-none-any.whl",
+      "filename": "filelock-4.3.0-py3-none-any.whl",
       "name": "filelock",
-      "sha256": "7f0ca4bcc0e181c60dbbd8aa9ab5b120ebb99e4e064e83636340056f833a1f09",
-      "size": 98901,
-      "version": "3.32.3"
+      "sha256": "f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979",
+      "size": 244553,
+      "version": "4.3.0"
     },
     {
       "filename": "fqdn-1.5.1-py3-none-any.whl",
@@ -337,11 +337,11 @@
       "version": "0.1.2"
     },
     {
-      "filename": "msgpack-1.2.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "filename": "msgpack-1.2.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
       "name": "msgpack",
-      "sha256": "020e881a764b20d8d7ca1a54fc01b8175519d108e3c3f194fddc200bda95951a",
-      "size": 419989,
-      "version": "1.2.1"
+      "sha256": "ede33b2892ceb976283e009ad12fa1834cfdf1f9c43ee9c97849fc588d00a618",
+      "size": 472998,
+      "version": "1.2.3"
     },
     {
       "filename": "packageurl_python-0.17.6-py3-none-any.whl",

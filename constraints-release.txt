@@ -30,7 +30,7 @@ colorama==0.4.6
 websockets==16.1
 comtypes==1.4.16
 pypiwin32==223
-setuptools==83.0.0
+setuptools==84.1.0
 wheel==0.47.0
 PyInstaller==6.21.0
 cyclonedx-bom==7.3.0
