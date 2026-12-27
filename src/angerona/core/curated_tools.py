@@ -10,6 +10,7 @@ import copy
 import ctypes
 from dataclasses import asdict, dataclass, field
 import hashlib
+from itertools import chain
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -1669,7 +1670,8 @@ class CuratedToolService:
                 raw_file = _read(path, limit, private=True)
                 retained_files[name] = {"bytes": len(raw_file), "sha256": hashlib.sha256(raw_file).hexdigest()}
             except (OSError, ValueError, ToolError):
-                result = dict(result, state="incomplete", message="Scanner output requires storage review; its existing data was preserved.")
+                result = dict(result, state="incomplete", coverage_incomplete=True,
+                              message="Scanner output requires storage review; its existing data was preserved.")
         result = dict(result, job_id=job.name, tool=dict(ZERO_BREACH), created_at=time.time(),
                       retained_files=retained_files, cleanup=cleanup,
                       report_storage=dict(self._job_states[job.name].report_storage),
@@ -2011,9 +2013,96 @@ class CuratedToolService:
             return dict(self.status(), state="reverted", message="Managed scanner removed. Angerona preferences and scanner reports were preserved.")
 
 
+def _coverage_preview(rows) -> str:
+    """Return a bounded JSON list without cutting through a check or its reason."""
+    preview = []
+    size = 2
+    omission = '"Additional entries omitted. Review the original report."'
+    for row in rows:
+        if isinstance(row, dict):
+            row = {key: _plain(row[key], 512) for key in ("module", "check", "name", "reason", "status", "source")
+                   if isinstance(row.get(key), str)}
+        else:
+            row = _plain(row, 512)
+        encoded = json.dumps(row or "Unrecognized coverage entry. Review the original report.", ensure_ascii=True)
+        size += len(encoded) + 1
+        if size + len(omission) + 1 > 8192:
+            preview.append(omission)
+            break
+        preview.append(encoded)
+    return "[" + ",".join(preview) + "]"
+
+
+def _report_coverage(document: dict, outcome: dict, *, exit_error: bool) -> tuple[dict, bool]:
+    """Reconcile recorded checks with gaps. Progress can never prove coverage."""
+    coverage = document.get("coverage")
+    checked = coverage.get("checked") if type(coverage) is dict else None
+    missing = coverage.get("not_checked") if type(coverage) is dict else None
+    gaps = document["verdict"].get("gaps", [])
+    reasons = []
+    if exit_error:
+        reasons.append("The scanner failed or its exit code disagreed with the report.")
+    if not isinstance(checked, list) or not checked:
+        reasons.append("No completed checks were recorded.")
+        checked = []
+    elif any(not (_plain(row.get("check") or row.get("name")) if isinstance(row, dict) else _plain(row)).strip()
+             for row in checked):
+        reasons.append("Some completed checks could not be verified.")
+    if type(missing) is not list:
+        reasons.append("Unavailable checks were not documented.")
+        missing = []
+    if type(gaps) is int and gaps >= 0:
+        gaps = [f"The scanner recorded {gaps} coverage gap(s)."] if gaps else []
+    elif type(gaps) is not list:
+        reasons.append("The scanner's coverage gap list was invalid.")
+        gaps = []
+    if document["scope"].get("cancelled") is not False:
+        reasons.append("The scan was cancelled or did not record its cancellation status.")
+    if document["scan_state"] == "partial":
+        reasons.append("The scanner returned a partial report.")
+    if outcome.get("output_dropped") or outcome.get("output_errors"):
+        reasons.append("Scanner output was dropped or could not be collected.")
+    if outcome.get("gap"):
+        reasons.append(outcome["gap"])
+    modules = document["modules"]
+    if not modules or all(module.get("status") == "NOT_APPLICABLE" for module in modules.values()):
+        reasons.append("No applicable scanner readers were reported.")
+    for name, module in modules.items():
+        status = module.get("status")
+        skipped = module.get("skipped", 0)
+        if type(skipped) is not int or skipped < 0:
+            reasons.append(f"{name}: skipped item count unavailable.")
+        elif skipped:
+            reasons.append(f"{name}: {skipped} item(s) skipped.")
+        if status in ("PARTIAL", "UNKNOWN", "FAILED", "ERROR"):
+            reasons.append(f"{name}: reader status {status}.")
+        checks = module.get("checks")
+        if isinstance(checks, list) and any(isinstance(check, dict) and check.get("ran") is False
+                                            for check in checks):
+            reasons.append(f"{name}: one or more checks did not run.")
+        if status == "NOT_APPLICABLE" and (not _plain(module.get("inapplicable_reason")).strip()
+                                           or module.get("hits") or module.get("checked")):
+            reasons.append(f"{name}: inconsistent or unexplained optional reader status.")
+    # A selected reader can fail before it appears in the final module list.
+    # The deliberately omitted quick-mode hash task is outside the request.
+    progress = outcome.get("scanner_progress", {})
+    for row in progress.get("steps", []):
+        if row.get("id") == "report" or (row.get("id") == "hash" and row.get("state") == "skipped"):
+            continue
+        if progress.get("progress_gap") and row.get("state") in ("running", "queued"):
+            continue  # The last sample is stale. Use the actual report for these rows.
+        if row.get("state") != "completed" or row.get("skipped"):
+            reasons.append(f"{row['id']}: reader completion unverified ({row['state']}).")
+    if outcome.get("exit_code") == 3 and not (reasons or missing or gaps):
+        reasons.append("The scanner reported incomplete coverage without a reason.")
+    entries = chain(reasons, missing, gaps if gaps != missing else ())
+    return {"checked": _coverage_preview(checked), "not_checked": _coverage_preview(entries)}, bool(reasons or missing or gaps)
+
+
 def _validate_report(job: Path, outcome: dict) -> dict:
     gap = outcome.get("gap", "")
-    base = dict(outcome, state="incomplete", message="Scanner coverage is incomplete.", findings=[], coverage=[], report=str(job / "report.json"))
+    base = dict(outcome, state="incomplete", message="Scanner coverage is incomplete.", findings=[],
+                coverage=[], coverage_incomplete=True, report=str(job / "report.json"))
     if outcome.get("state") != "complete":
         return dict(base, state="cancelled" if outcome.get("state") == "cancelled" else "incomplete",
                     message="Scanner stopped; coverage is incomplete.",
@@ -2023,15 +2112,18 @@ def _validate_report(job: Path, outcome: dict) -> dict:
     try:
         raw = _read(job / "report.json", MAX_JSON_BYTES, private=True)
         document = _json(raw)
-    except (OSError, ValueError, ToolError):
+    except (OSError, ValueError, ToolError, RecursionError):
         return dict(base, state="error", message="Scanner did not return a valid bounded private report.", details="No scan verdict was accepted.")
     if (type(document) is not dict or document.get("schema_version") != "1.6"
             or type(document.get("tool")) is not dict or document["tool"].get("name") != "zero-breach-toolkit"
-            or document["tool"].get("version") not in _UPSTREAM_VERSIONS):
+            or type(document["tool"].get("version")) is not str or document["tool"]["version"] not in _UPSTREAM_VERSIONS):
         return dict(base, state="error", message="Scanner report identity or schema does not match the pinned adapter.", details="No scan verdict was accepted.")
+    if document.get("training"):
+        return dict(base, state="not-scanned", message="Training report only. No device scan was verified.",
+                    details="Synthetic training matches cannot be used as device findings.")
     scope, verdict = document.get("scope"), document.get("verdict")
     if (type(scope) is not dict or scope.get("scanned") is not True
-            or document.get("scan_state") not in {"completed", "partial"} or type(verdict) is not dict):
+            or document.get("scan_state") not in ("completed", "partial") or type(verdict) is not dict):
         return dict(base, details="Scanner reported an interrupted or unperformed scan; coverage remains incomplete.")
     modules = document.get("modules")
     if type(modules) is not dict or len(modules) > 128:
@@ -2064,15 +2156,12 @@ def _validate_report(job: Path, outcome: dict) -> dict:
     # decisions. Detail text retains original author attribution on pattern hits.
     display = []
     display_bytes = 0
-    for item, classification in zip(hits[:200], classifications):
-        if type(item) is dict:
-            row = {key: _plain(item.get(key), 4096) for key in
-                   ("check", "module", "indicator", "family", "evidence", "detail", "author", "source", "license", "location",
-                    "kind", "tier", "confidence", "observed", "artifact") if isinstance(item.get(key), str)}
-        elif isinstance(item, str):
-            row = {"detail": _plain(item, 4096)}
-        else:
-            continue
+    # Context-only rows must not exhaust the bounded preview before a lead.
+    ordered = sorted(zip(hits, classifications), key=lambda entry: entry[1] != "tool-finding")
+    for item, classification in ordered[:200]:
+        row = {key: _plain(item.get(key), 4096) for key in
+               ("check", "module", "indicator", "family", "evidence", "detail", "author", "source", "license", "location",
+                "kind", "tier", "confidence", "observed", "artifact") if isinstance(item.get(key), str)}
         row["classification"] = classification
         for flag in ("withdrawn_only", "withdrawal_present"):
             row[flag] = item.get(flag, False)
@@ -2089,36 +2178,37 @@ def _validate_report(job: Path, outcome: dict) -> dict:
                 row["indicator_context_omitted"] = len(context) - len(row["indicator_context"])
         else:
             row["classification_metadata_gap"] = "Indicator context had an unsupported type; review the original."
-        count = len(json.dumps(row, ensure_ascii=True).encode())
+        count = len(json.dumps(row, ensure_ascii=True))
+        if count > 128 * 1024:
+            # A single richly annotated Unicode lead can exceed the byte cap.
+            # Keep a compact attributed row in view and retain the full original.
+            row = {key: value[:256] if isinstance(value, str) else value for key, value in row.items()}
+            row["display_truncated"] = True
+            count = len(json.dumps(row, ensure_ascii=True))
         if display_bytes + count > 128 * 1024:
             break
         display_bytes += count
         display.append(row)
-    coverage = document.get("coverage", {})
-    if type(coverage) is not dict:
-        coverage = {}
-    gaps = verdict.get("gaps", [])
-    has_gaps = bool(gaps or coverage.get("not_checked") or outcome.get("output_dropped") or outcome.get("output_errors")
-                    or scope.get("cancelled") is True or document.get("scan_state") == "partial")
     code = outcome.get("exit_code")
-    if code == 2 and counts[1] > 0:
-        state, message = "findings", "External scanner findings require investigation."
-    elif code == 3 or has_gaps:
-        state, message = "incomplete", "Scanner returned coverage gaps; a clean result was not established."
-    elif code == 0 and counts[1] == 0:
-        if counts[3]:
-            state, message = "withdrawn", "Scanner reported withdrawn indicators; they are not active findings."
-        elif counts[2]:
-            state, message = "references", "Scanner reported referenced indicators requiring context; no active finding was established."
-        else:
-            state, message = "complete", "No known indicators reported within this scan's recorded coverage."
-    else:
+    reported_code = document.get("exit_code", code)
+    exit_error = (type(code) is not int or code not in (0, 2, 3)
+                  or type(reported_code) is not int or code != reported_code or (code == 2) != bool(counts[1]))
+    coverage, has_gaps = _report_coverage(document, outcome, exit_error=exit_error)
+    if exit_error:
         state, message = "error", "Scanner ended with an error or inconsistent verdict."
+    elif code == 2:
+        state, message = "findings", "External scanner findings require investigation."
+    elif has_gaps:
+        state, message = "incomplete", "Scanner returned coverage gaps; a clean result was not established."
+    elif counts[3]:
+        state, message = "withdrawn", "Scanner reported withdrawn indicators; they are not active findings."
+    elif counts[2]:
+        state, message = "references", "Scanner reported referenced indicators requiring context; no active finding was established."
+    else:
+        state, message = "complete", "No known indicators reported within this scan's recorded coverage."
     return dict(base, state=state, message=message, findings=display, display_omitted=max(0, len(hits) - len(display)),
                 match_counts=dict(total=counts[0], tool_findings=counts[1], references=counts[2], withdrawn=counts[3],
                                   displayed=len(display), omitted=max(0, len(hits) - len(display))),
-                coverage_incomplete=has_gaps,
-                coverage={"checked": _plain(json.dumps(coverage.get("checked", []), ensure_ascii=True), 8192),
-                          "not_checked": _plain(json.dumps(coverage.get("not_checked", []), ensure_ascii=True), 8192)},
+                coverage_incomplete=has_gaps, coverage=coverage,
                 details="A known-indicator check cannot establish that a device is infection-free. "
                         "References, withdrawn items and unavailable collectors remain separate from active findings.")
