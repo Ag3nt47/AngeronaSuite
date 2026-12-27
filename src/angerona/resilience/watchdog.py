@@ -313,14 +313,17 @@ def main(argv: list[str] | None = None) -> int:
         name="watchdog-source-integrity", daemon=True)
     source_thread.start()
     deadman = None
-    if forward_event is not None and "core" in sup.components:
+    # The hold uses Windows Firewall exclusively. On other platforms its
+    # native probe can only return unavailable, which otherwise causes a
+    # full minute of futile cleanup retries on every orderly shutdown.
+    if os.name == "nt" and forward_event is not None and "core" in sup.components:
         try:  # Off unless an administrator signed the opt-in policy.
             from angerona.resilience.deadman import DeadManOwner
             deadman = DeadManOwner(forward_event)
             deadman.start()
         except Exception:
             deadman = None
-    deadman_state = "disabled"
+    deadman_state = "disabled" if os.name == "nt" else "not-applicable"
     shutdown_reason = "watchdog shutdown"
     n = 0
     while not stop["v"]:

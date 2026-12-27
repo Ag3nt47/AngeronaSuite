@@ -71,8 +71,18 @@ def test_existing_watchdog_forces_chill_for_stored_full_and_fallback_commands(
     monkeypatch, stored_chill, missing_launcher,
 ):
     from pathlib import Path
-    from angerona.resilience import watchdog
+    from angerona.resilience import deadman, watchdog
 
+    # The launch-intent fixture must never query or change real firewall
+    # rules. Also catch creation of a Windows-only worker on other systems.
+    deadman_requests = []
+
+    def inert_owner(publish):
+        deadman_requests.append(publish)
+        return SimpleNamespace(start=lambda: None, request_stop=lambda reason: None,
+                               done=True, join=lambda timeout: True, snapshot=lambda: {})
+
+    monkeypatch.setattr(deadman, "DeadManOwner", inert_owner)
     instances = []
 
     class Supervisor:
@@ -108,6 +118,8 @@ def test_existing_watchdog_forces_chill_for_stored_full_and_fallback_commands(
     monkeypatch.setattr(watchdog.diag, "write_status", lambda *_args: None)
     monkeypatch.setattr(watchdog.signal, "signal", lambda *_args: None)
     assert watchdog.main([]) == 0
+    if watchdog.os.name != "nt":
+        assert not deadman_requests
     command = instances[0].components["core"]
     assert command[0] == watchdog.sys.executable
     assert command[1:3] == ["-m", "angerona"]

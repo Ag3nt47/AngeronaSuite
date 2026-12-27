@@ -68,7 +68,7 @@ def test_startup_eco_defers_heavy_modules_before_their_first_thread() -> None:
     class FakeConfig:
         module_states = {}
 
-    manager = ModuleManager(None, FakeConfig())
+    manager = ModuleManager(None, FakeConfig(), target_platform="windows")
     manager.modules = {
         "Process Monitor": FakeModule("Process Monitor"),
         "Light Monitor": FakeModule("Light Monitor"),
@@ -98,7 +98,7 @@ def test_module_startup_reports_each_module_coming_online() -> None:
     class FakeConfig:
         module_states = {}
 
-    manager = ModuleManager(None, FakeConfig())
+    manager = ModuleManager(None, FakeConfig(), target_platform="windows")
     manager.modules = {
         "Watchdog Monitor": FakeModule("Watchdog Monitor"),
         "Light Monitor": FakeModule("Light Monitor"),
@@ -122,7 +122,7 @@ def test_normal_startup_waits_for_each_initial_work_cycle() -> None:
     class FakeConfig:
         module_states = {}
 
-    manager = ModuleManager(None, FakeConfig())
+    manager = ModuleManager(None, FakeConfig(), target_platform="windows")
     manager.modules = {"first": first, "second": second}
     try:
         manager.start_enabled(cycle_timeout=1.0, min_settle=0.0)
@@ -231,6 +231,7 @@ def test_resilience_sidecars_start_before_module_discovery(monkeypatch) -> None:
     app._mcp = None
     app._resilience = None
 
+    monkeypatch.setattr("angerona.app.current_platform", lambda: "windows")
     monkeypatch.setenv("ANGERONA_RESILIENCE", "1")
     monkeypatch.setattr(
         resilience,
@@ -262,7 +263,7 @@ def test_default_windows_source_runtime_uses_user_profile(monkeypatch, tmp_path)
     assert root != data_paths.project_root().parent / "AngeronaData"
 
 
-def test_frozen_runtime_prefers_configured_fixed_data_drive(monkeypatch) -> None:
+def test_frozen_runtime_prefers_platform_data_root(monkeypatch, tmp_path) -> None:
     from angerona.core import data_paths
 
     data_paths._canonical_data_path.cache_clear()
@@ -271,9 +272,16 @@ def test_frozen_runtime_prefers_configured_fixed_data_drive(monkeypatch) -> None
     monkeypatch.setenv("ANGERONA_DATA_DRIVE", "D:")
     monkeypatch.setattr(data_paths.sys, "frozen", True, raising=False)
     monkeypatch.setattr(data_paths, "_fixed_volume_available", lambda _root: True)
-    root = data_paths.data_dir(create=False)
-    assert root == data_paths.Path(r"D:\AngeronaData")
-    assert data_paths.os.environ["ANGERONA_STORAGE_AUTOMIGRATE"] == "1"
+    if os.name == "nt":
+        root = data_paths.data_dir(create=False)
+        assert root == data_paths.Path(r"D:\AngeronaData")
+        assert data_paths.os.environ["ANGERONA_STORAGE_AUTOMIGRATE"] == "1"
+    else:
+        monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+        expected = (Path.home() / "Library" / "Application Support" / "Angerona"
+                    if data_paths.sys.platform == "darwin" else tmp_path / "angerona")
+        assert data_paths.data_dir(create=False) == expected
+        assert "ANGERONA_STORAGE_AUTOMIGRATE" not in os.environ
 
 
 def test_runtime_path_resolution_is_cached_off_the_gui_hot_path(
