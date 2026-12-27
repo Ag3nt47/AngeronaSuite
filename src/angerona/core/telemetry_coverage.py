@@ -2,19 +2,21 @@
 
 This module does not claim that a sensor observed everything.  It accounts only
 for sequence numbers explicitly supplied by a sensor and reports missing or
-stale sequence coverage as degraded.  Events without sequence metadata are
-visible as ``unknown`` rather than being treated as healthy.
+stale sequence coverage as degraded. Sources without sequence metadata remain
+``unknown``. Unsequenced and duplicate events count as receipts but cannot
+refresh the last sequence advance.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
 import json
+import math
 import os
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Mapping, Optional
 
@@ -38,6 +40,7 @@ class SensorCoverage:
     unsequenced: int
     last_observed_at: Optional[float]
     reason: str
+    last_progress_at: Optional[float] = None
 
 
 @dataclass
@@ -50,6 +53,7 @@ class _MutableCoverage:
     regressions: int = 0
     unsequenced: int = 0
     last_observed_at: Optional[float] = None
+    last_progress_at: Optional[float] = None
 
 
 class TelemetryCoverageAccountant:
@@ -70,8 +74,8 @@ class TelemetryCoverageAccountant:
     ) -> None:
         if max_sensors < 1:
             raise ValueError("max_sensors must be positive")
-        if stale_after_s <= 0:
-            raise ValueError("stale_after_s must be positive")
+        if not math.isfinite(stale_after_s) or stale_after_s <= 0:
+            raise ValueError("stale_after_s must be finite and positive")
         self._max_sensors = max_sensors
         self._stale_after_s = stale_after_s
         self._clock = clock
@@ -100,6 +104,8 @@ class TelemetryCoverageAccountant:
         if sequence is not None and sequence < 0:
             raise ValueError("sequence must be non-negative")
         now = self._clock() if observed_at is None else float(observed_at)
+        if not math.isfinite(now):
+            raise ValueError("observation time must be finite")
 
         with self._lock:
             state = self._states.get(sensor_id)
@@ -117,16 +123,18 @@ class TelemetryCoverageAccountant:
                 state.unsequenced += 1
                 return
             if state.last_sequence is None:
-                state.first_sequence = state.last_sequence = sequence
-                state.accepted += 1
+                state.first_sequence = sequence
             elif sequence == state.last_sequence:
                 state.duplicates += 1
+                return
             elif sequence < state.last_sequence:
                 state.regressions += 1
+                return
             else:
-                state.missing += max(0, sequence - state.last_sequence - 1)
-                state.last_sequence = sequence
-                state.accepted += 1
+                state.missing += sequence - state.last_sequence - 1
+            state.last_sequence = sequence
+            state.last_progress_at = now
+            state.accepted += 1
 
     def observe_event(self, event: Event) -> None:
         """EventBus subscriber using ``sensor_id`` and ``sensor_sequence`` details."""
@@ -194,19 +202,30 @@ class TelemetryCoverageAccountant:
         }
 
     def snapshot(self, *, now: Optional[float] = None) -> dict[str, SensorCoverage]:
-        current = self._clock() if now is None else float(now)
         result: dict[str, SensorCoverage] = {}
         with self._lock:
-            items = list(self._states.items())
+            # Keep timestamps, counters and sequence numbers from one observation.
+            items = [(key, replace(state)) for key, state in self._states.items()]
+        current = self._clock() if now is None else float(now)
         for sensor_id, state in items:
-            if state.last_sequence is None:
-                status, reason = "unknown", "sensor has not supplied sequence metadata"
-            elif state.missing or state.regressions:
-                status, reason = "degraded", "sequence gaps or regressions observed"
-            elif state.last_observed_at is None or current - state.last_observed_at > self._stale_after_s:
-                status, reason = "degraded", "sensor telemetry is stale"
+            sequenced = state.last_sequence is not None
+            reference = state.last_progress_at if sequenced else state.last_observed_at
+            issues = []
+            if state.missing or state.regressions:
+                issues.append("sequence gaps or regressions observed")
+            if reference is None or not math.isfinite(current) or current < reference:
+                issues.append("freshness unavailable")
+            elif current - reference > self._stale_after_s:
+                issues.append("sequence progress is stale" if sequenced else "sensor telemetry is stale")
+            if not sequenced:
+                status = "unknown"
+                issues.insert(0, "sensor has not supplied sequence metadata")
             else:
-                status, reason = "healthy", "no sequence discontinuity observed"
+                status = "degraded" if issues else "healthy"
+                if not issues:
+                    issues.append("no sequence discontinuity observed")
+                if state.unsequenced:
+                    issues.append("unsequenced receipts excluded")
             result[sensor_id] = SensorCoverage(
                 sensor_id=sensor_id,
                 status=status,
@@ -218,7 +237,8 @@ class TelemetryCoverageAccountant:
                 regressions=state.regressions,
                 unsequenced=state.unsequenced,
                 last_observed_at=state.last_observed_at,
-                reason=reason,
+                reason=", ".join(issues),
+                last_progress_at=state.last_progress_at,
             )
         return result
 
@@ -309,7 +329,18 @@ class TelemetryCoverageAccountant:
                             not isinstance(value, int) or value < 0
                         ):
                             raise ValueError("invalid checkpoint sequence")
-                    result._states[sensor_id] = _MutableCoverage(**values)
+                    # Older v1 checkpoints recorded only the last receipt. It is
+                    # also a sequence advance only when every receipt advanced.
+                    progress = item.get("last_progress_at")
+                    if ("last_progress_at" not in item and values["last_sequence"] is not None
+                            and not (values["duplicates"] or values["regressions"] or values["unsequenced"])):
+                        progress = values["last_observed_at"]
+                    for timestamp in (values["last_observed_at"], progress):
+                        if timestamp is not None and (
+                            type(timestamp) not in (int, float) or not math.isfinite(timestamp)
+                        ):
+                            raise ValueError("invalid checkpoint observation time")
+                    result._states[sensor_id] = _MutableCoverage(**values, last_progress_at=progress)
             return result
-        except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        except (OSError, KeyError, TypeError, OverflowError, json.JSONDecodeError) as exc:
             raise ValueError("invalid or incomplete telemetry checkpoint") from exc

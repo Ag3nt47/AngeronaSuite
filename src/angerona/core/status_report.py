@@ -791,6 +791,7 @@ class StatusReporter:
                     "regressions": item.regressions,
                     "unsequenced": item.unsequenced,
                     "last_observed_at": item.last_observed_at,
+                    "last_progress_at": getattr(item, "last_progress_at", None),
                     "reason": item.reason,
                 }
                 for sensor_id, item in self.telemetry_coverage.snapshot().items()
@@ -868,8 +869,8 @@ class StatusReporter:
                 "sensors": telemetry,
                 "evicted_sensors": evicted_sensors,
                 "limitation": (
-                    "Healthy means no observed sequence discontinuity in this "
-                    "process lifetime; it does not prove complete collection."
+                    "Healthy means recent sequence progress with no recorded gaps or "
+                    "regressions. It does not prove complete collection."
                 ),
             },
             "sensor_visibility_attestations": visibility,
@@ -932,7 +933,8 @@ class StatusReporter:
             lines.append(
                 f"  {sensor_id:<26} {item['status']:<8} "
                 f"last={item['last_sequence']} missing={item['missing']} "
-                f"duplicates={item['duplicates']} regressions={item['regressions']}"
+                f"duplicates={item['duplicates']} regressions={item['regressions']} "
+                f"unsequenced={item.get('unsequenced', 'unknown')} — {item.get('reason', 'unknown')}"
             )
         if coverage["evicted_sensors"]:
             lines.append(
