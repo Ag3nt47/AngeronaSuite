@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from angerona.core import executable_trust
+from angerona.core import executable_trust, privilege
 from angerona.modules import frz_heartbeat
 
 
@@ -84,6 +86,54 @@ def test_wrong_authenticode_publisher_is_rejected(
             expected_sha256=digest,
             expected_publisher="CN=Angerona Release",
         )
+
+
+def test_native_publisher_matches_the_complete_unicode_subject(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    candidate = tmp_path / "watchdog.exe"
+    candidate.write_bytes(b"reviewed watchdog")
+    digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    subject = "CN=Éditions Angerona, O=Sécurité Québec, C=CA"
+    monkeypatch.setattr(executable_trust, "_protected_path", lambda _path: True)
+    monkeypatch.setattr(
+        executable_trust, "_authenticode_identity", lambda _path: ("Valid", subject, "A1B2")
+    )
+    with executable_trust.acquire_pinned_executable(
+        candidate, expected_sha256=digest, expected_publisher=subject.lower()
+    ) as receipt:
+        assert receipt.publisher == subject
+    for wrong in (subject.replace("Québec", "Quebec"), subject.split(",")[0], subject + "\ud800"):
+        with pytest.raises(executable_trust.ExecutableTrustError, match="publisher"):
+            executable_trust.acquire_pinned_executable(
+                candidate, expected_sha256=digest, expected_publisher=wrong
+            )
+
+
+def test_authenticode_output_preserves_utf8_and_rejects_invalid_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    powershell = tmp_path / "powershell.exe"
+    powershell.write_bytes(b"fixture")
+    monkeypatch.setattr(executable_trust, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(privilege, "trusted_powershell_path", lambda: powershell)
+    monkeypatch.setattr(privilege, "trusted_windows_directories", lambda: (tmp_path, tmp_path))
+    monkeypatch.setattr(privilege, "sanitized_child_environment", lambda **kwargs: {})
+    response = SimpleNamespace(returncode=0, stdout=b"")
+
+    def run(argv, **kwargs):
+        assert "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false,$true)" in argv[-1]
+        return response
+
+    monkeypatch.setattr(executable_trust.subprocess, "run", run)
+    identity = {"status": "Valid", "publisher": "CN=Éditions Angerona", "thumbprint": "A1B2"}
+    response.stdout = json.dumps(identity, ensure_ascii=False).encode("utf-8")
+    assert executable_trust._authenticode_identity(powershell) == tuple(identity.values())
+    response.stdout = b"\xff"
+    assert executable_trust._authenticode_identity(powershell) == ("Unavailable", "", "")
+    for invalid in (["CN=Angerona"], "CN=invalid\x00", "CN=invalid\ud800", "A" * 513):
+        response.stdout = json.dumps({**identity, "publisher": invalid}).encode("ascii")
+        assert executable_trust._authenticode_identity(powershell) == ("Unavailable", "", "")
 
 
 def test_frz_launch_retains_custody_and_uses_minimal_environment(

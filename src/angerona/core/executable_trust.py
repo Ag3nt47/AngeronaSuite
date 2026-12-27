@@ -23,6 +23,7 @@ from typing import BinaryIO, Callable
 
 _MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_INVALID_IDENTITY_TEXT = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 _REPARSE_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
 
@@ -207,6 +208,11 @@ def _protected_path(path: Path) -> bool:
     return True
 
 
+def _valid_identity_text(value: object, limit: int) -> bool:
+    # JSON escape sequences can represent lone surrogates even in valid UTF-8.
+    return type(value) is str and len(value) <= limit and not _INVALID_IDENTITY_TEXT.search(value)
+
+
 def _authenticode_identity(path: Path) -> tuple[str, str, str]:
     """Return bounded status, certificate subject, and thumbprint."""
     if sys.platform != "win32":
@@ -225,6 +231,8 @@ def _authenticode_identity(path: Path) -> tuple[str, str, str]:
         environment = sanitized_child_environment(source={})
         environment["ANGERONA_NATIVE_PATH"] = str(path)
         script = (
+            "$ErrorActionPreference='Stop';"
+            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false,$true);"
             "$s=Get-AuthenticodeSignature -LiteralPath $env:ANGERONA_NATIVE_PATH "
             "-ErrorAction Stop;"
             "$p=if($s.SignerCertificate){[string]$s.SignerCertificate.Subject}else{''};"
@@ -254,11 +262,12 @@ def _authenticode_identity(path: Path) -> tuple[str, str, str]:
         payload = json.loads(result.stdout.decode("utf-8", errors="strict"))
         if not isinstance(payload, dict):
             return "Unavailable", "", ""
-        return (
-            str(payload.get("status") or "")[:64],
-            str(payload.get("publisher") or "")[:512],
-            str(payload.get("thumbprint") or "")[:128],
-        )
+        # Never truncate a subject into a match with an approved publisher.
+        if not all(_valid_identity_text(payload.get(key), limit) for key, limit in (
+            ("status", 64), ("publisher", 512), ("thumbprint", 128),
+        )):
+            return "Unavailable", "", ""
+        return payload["status"], payload["publisher"], payload["thumbprint"]
     except (
         json.JSONDecodeError,
         OSError,
@@ -329,11 +338,11 @@ def acquire_pinned_executable(
     verified pathname cannot be exchanged between verification and launch.
     """
     digest_pin = str(expected_sha256 or "").strip().casefold()
-    publisher_pin = str(expected_publisher or "").strip()
     if not _SHA256.fullmatch(digest_pin):
         raise ExecutableTrustError("native executable SHA-256 pin is unavailable")
-    if not publisher_pin or len(publisher_pin) > 512 or "\x00" in publisher_pin:
+    if not _valid_identity_text(expected_publisher, 512) or not expected_publisher.strip():
         raise ExecutableTrustError("native executable publisher pin is unavailable")
+    publisher_pin = expected_publisher.strip().casefold().encode("utf-8")
 
     candidate = Path(path)
     raw = str(candidate)
@@ -380,8 +389,10 @@ def acquire_pinned_executable(
         if not hmac.compare_digest(actual_digest, digest_pin):
             raise ExecutableTrustError("native executable SHA-256 does not match its pin")
         status, publisher, thumbprint = _authenticode_identity(resolved)
-        if status.casefold() != "valid" or not hmac.compare_digest(
-            publisher.casefold(), publisher_pin.casefold()
+        if (
+            status.casefold() != "valid"
+            or not _valid_identity_text(publisher, 512)
+            or not hmac.compare_digest(publisher.casefold().encode("utf-8"), publisher_pin)
         ):
             raise ExecutableTrustError(
                 "native executable Authenticode publisher does not match its pin"
