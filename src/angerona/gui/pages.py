@@ -1698,6 +1698,7 @@ class DashboardCards(QWidget):
         # waits behind a SQLite writer/checkpoint on the GUI thread.
         self._last_storage_revision: int = -1
         self._cached_count: int = 0
+        self._count_requested_at: float | None = None
         self._count_reader = AsyncSnapshot(
             self, self._prepare_count_snapshot,
             lambda snapshot: self._apply_count(*snapshot), name="DashboardCountReader",
@@ -1728,7 +1729,16 @@ class DashboardCards(QWidget):
             "Checked means selected, not running. Live monitoring and response remain on."
         )
         revision = self.storage.revision()
-        if revision != self._last_storage_revision and not self._count_reader.busy:
+        # Events can age out of the rolling day without a ledger write.
+        # Recheck a nonempty count once a minute on the existing reader.
+        now = time.time()
+        requested = self._count_requested_at
+        expired = (requested is None or now < requested
+                   or (self._cached_count > 0 and now - requested >= 60))
+        if (revision != self._last_storage_revision or expired) and not self._count_reader.busy:
+            # Throttle even a failed expiry check. New revisions still use
+            # the existing retry path until successfully read.
+            self._count_requested_at = now
             self._count_reader.request()
         self.c_alerts.set(str(self._cached_count))
 

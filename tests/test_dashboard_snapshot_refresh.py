@@ -70,6 +70,47 @@ class _Storage:
         return 12
 
 
+def test_quiet_ledger_expires_the_day_count_without_polling_on_every_refresh(monkeypatch):
+    _app()
+    clock = [100000.0]
+    event_time = clock[0] - 86400 + 30
+    calls = []
+    storage = _Storage()
+
+    def read(since):
+        calls.append(since)
+        if len(calls) == 2:
+            return None  # Busy on the first expiry check.
+        return int(event_time >= since)
+
+    storage.try_count_since = read
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    cards = pages.DashboardCards(EventBus(), storage, SimpleNamespace(modules={}))
+
+    def refresh(after, count, expected_reads):
+        clock[0] += after
+        cards.refresh()
+        _until(lambda: not cards._count_reader.busy)
+        assert cards.c_alerts.value.text() == str(count)
+        assert len(calls) == expected_reads
+
+    try:
+        refresh(0, 1, 1)
+        refresh(59, 1, 1)
+        refresh(1, 1, 2)
+        refresh(59, 1, 2)
+        refresh(1, 0, 3)
+        refresh(3600, 0, 3)  # An unchanged zero cannot decrease further.
+        refresh(-3720, 1, 4)  # Wall-clock correction can bring records back.
+    finally:
+        cards.close()
+        for reader in (cards._count_reader, cards._threat_reader):
+            if reader.thread is not None:
+                reader.thread.join(2)
+                assert not reader.thread.is_alive()
+        cards.deleteLater()
+
+
 def test_cards_policy_io_is_bounded_and_does_not_block_qt(monkeypatch):
     _app()
     entered, release = threading.Event(), threading.Event()
