@@ -83,7 +83,9 @@ def test_fresh_full_window_keeps_bootstrap_clean_and_locks_before_first_paint(tm
         storage = FlightRecorder(config.db_path)
         bus = EventBus()
         bus.arm(storage.authority)
-        manager = ModuleManager(bus, config, recorder=storage)
+        # The two bootstrap controls are Windows-only. Exercise that inventory
+        # even on offscreen Linux CI, with every worker still parked.
+        manager = ModuleManager(bus, config, recorder=storage, target_platform="windows")
         manager.start_enabled = forbid
         manager.discover()
         assert set(manager.modules) == {{'UGCAP Integrity Guard', 'Adversary Combat'}}, manager.modules

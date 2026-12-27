@@ -86,12 +86,16 @@ def test_packaged_console_still_requires_exact_identity_without_uac(monkeypatch)
     assert entry.main() == 2
 
 
-def test_source_elevated_console_remains_refused(monkeypatch):
+@pytest.mark.parametrize(("pending", "exit_code"), [(False, 2), (True, 85)])
+def test_source_elevated_console_remains_refused(monkeypatch, pending, exit_code):
     from angerona import __main__ as entry
     from angerona.core import privilege
     monkeypatch.setattr(sys, "argv", ["angerona", "--engine-console"])
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     monkeypatch.setattr(privilege, "is_admin", lambda: True)
+    # Simulating Windows does not provide its Known Folder API. Exercise
+    # both guard results without touching a real user's activation store.
+    monkeypatch.setattr(entry, "_source_activation_pending_guard", lambda: pending)
     monkeypatch.setattr(entry, "_run_engine_mode", lambda mode: pytest.fail("elevated source ran"))
-    assert entry.main() == 2
+    assert entry.main() == exit_code
