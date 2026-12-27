@@ -35,6 +35,7 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_SCAN_SECONDS = 120.0
 MAX_DEFENDER_SCAN_SECONDS = 30.0 * 60.0
 MAX_FINDINGS = 256
+MAX_SIGNATURE_MATCHES_PER_FILE = 32
 MAX_ERRORS = 32
 MAX_SCAN_DIRECTORY_ENTRIES = 50_000
 MAX_SCAN_DIRECTORIES = 20_000
@@ -965,6 +966,9 @@ class SecurityScanCenter:
             errors: list[str] = []
             files = 0
             scanned_bytes = 0
+            unreadable_files = 0
+            signature_files_completed = 0
+            signature_failures = 0
             skipped_oversize = 0
             skipped_budget = 0
             unsafe_scope_skips = 0
@@ -1038,10 +1042,9 @@ class SecurityScanCenter:
                             if self._monotonic() >= deadline:
                                 timed_out = True
                                 break
-                            for match_index, match in enumerate(
-                                islice(getattr(result, "matching_rules", ()), 32), start=1,
-                            ):
-                                signature_limit_reached |= match_index == 32
+                            # An absent result is not an empty set of matches. Count
+                            # only fully consumed results, including empty ones.
+                            for match_index, match in enumerate(result.matching_rules, start=1):
                                 rule = re.sub(r"[^A-Za-z0-9_.-]", "_", str(match.identifier))[:80]
                                 findings.append(ScanFinding(
                                     _finding_id("yara.match", _private_location(relative), rule),
@@ -1055,9 +1058,15 @@ class SecurityScanCenter:
                                         "Validate the detection, file origin, and signature before a separately approved containment action.",
                                     ),
                                 ))
+                                if match_index >= MAX_SIGNATURE_MATCHES_PER_FILE:
+                                    signature_limit_reached = True
+                                    break
                                 if len(findings) >= MAX_FINDINGS:
                                     break
+                            else:
+                                signature_files_completed += 1
                         except Exception as exc:
+                            signature_failures += 1
                             if len(errors) < MAX_ERRORS:
                                 errors.append(f"yara-file-scan:{type(exc).__name__}")
                 except _UnsafeScanPath as exc:
@@ -1065,6 +1074,7 @@ class SecurityScanCenter:
                     if len(errors) < MAX_ERRORS:
                         errors.append(f"unsafe-file-scope:{exc}")
                 except OSError as exc:
+                    unreadable_files += 1
                     if len(errors) < MAX_ERRORS:
                         errors.append(f"unreadable-file:{type(exc).__name__}")
                 if files == 1 or files % 25 == 0:
@@ -1077,6 +1087,10 @@ class SecurityScanCenter:
                 if self._monotonic() >= deadline:
                     timed_out = True
                     break
+                # Both metadata and signature checks stop at the reporting
+                # limit. Do not read or count additional files after that.
+                if len(findings) >= MAX_FINDINGS:
+                    break
             timed_out = timed_out or traversal.timed_out or self._monotonic() >= deadline
             if traversal.unreadable_entries and len(errors) < MAX_ERRORS:
                 errors.append(f"unreadable-traversal-entries:{traversal.unreadable_entries}")
@@ -1085,20 +1099,29 @@ class SecurityScanCenter:
                 files >= self.max_files or scanned_bytes >= self.max_total_bytes
                 or skipped_oversize > 0 or skipped_budget > 0 or unsafe_scope_skips > 0
                 or len(findings) >= MAX_FINDINGS or timed_out or traversal.limited or bool(errors)
-                or signature_limit_reached
+                or signature_files_completed != files or signature_limit_reached
             )
             status = "cancelled" if cancelled else "limited" if limited else "completed"
             self._notify(progress, ScanProgress(status, files, self.max_files, "Scan finished"))
+            coverage = (
+                f"Signature results complete for {signature_files_completed} of {files} "
+                f"{'file' if files == 1 else 'files'} read."
+                if files else "No files were read for signature review."
+            )
             return self._result(
                 operation, started, status=status, supported=True, executed=True,
                 summary=(
-                    f"Scanned {files} local file(s); produced {len(findings)} review finding(s). "
-                    f"YARA-X status: {yara_status}. No containment or remediation was performed."
+                    f"{coverage} YARA-X status: {yara_status}. "
+                    f"{len(findings)} finding(s) for review. No containment or remediation was performed."
                 ),
                 findings=findings,
                 metrics={
                     "files_scanned": files,
                     "bytes_scanned": scanned_bytes,
+                    "unreadable_files": unreadable_files,
+                    "signature_files_completed": signature_files_completed,
+                    "signature_files_incomplete": files - signature_files_completed,
+                    "signature_failures": signature_failures,
                     "oversize_files_skipped": skipped_oversize,
                     "budget_skips": skipped_budget,
                     "unsafe_scope_skips": unsafe_scope_skips,
@@ -1113,6 +1136,7 @@ class SecurityScanCenter:
                     "directory_limit": self.max_directories,
                     "traversal_limit_reason": traversal.limit_reason,
                     "finding_limit": MAX_FINDINGS,
+                    "finding_limit_reached": len(findings) >= MAX_FINDINGS,
                     "signature_limit_reached": signature_limit_reached,
                     "duration_limit_seconds": self.max_duration_seconds,
                     "timed_out": timed_out,
