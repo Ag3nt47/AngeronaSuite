@@ -35,11 +35,13 @@ import ipaddress
 import math
 import os
 import time
+from functools import lru_cache
 from typing import Dict, Mapping, Set, Tuple
 
 from angerona.core.community_id import community_id_v1
 from angerona.core.module_base import BaseModule, Severity
 from angerona.core.net_interfaces import interface_type_for_local_ip
+from angerona.core.socket_identity import possible_socket_owner
 from angerona.modules.intel_sync import is_ip_flagged
 from angerona.telemetry.sensors import list_connections
 
@@ -204,6 +206,9 @@ class NetworkMonitorModule(BaseModule):
         cache: Dict[int, float | None],
     ) -> float | None:
         """Resolve a PID-reuse-safe birth time once per process per poll."""
+        pid = connection.get("pid")
+        if type(pid) is not int or pid <= 0:
+            return None
         raw = (
             connection.get("process_create_time")
             or connection.get("pid_create_time")
@@ -215,9 +220,6 @@ class NetworkMonitorModule(BaseModule):
             supplied = 0.0
         if supplied > 0 and math.isfinite(supplied):
             return supplied
-        pid = connection.get("pid")
-        if not isinstance(pid, int) or pid <= 0:
-            return None
         if pid in cache:
             return cache[pid]
         try:
@@ -235,10 +237,14 @@ class NetworkMonitorModule(BaseModule):
         cls,
         connection: Mapping[str, object],
         cache: Dict[int, float | None],
+        collected_at: float | None = None,
     ) -> tuple[object, float | None, object, object]:
+        birth = cls._process_birth(connection, cache)
+        if birth is not None and not possible_socket_owner(birth, collected_at):
+            birth = None
         return (
             connection.get("pid"),
-            cls._process_birth(connection, cache),
+            birth,
             connection.get("laddr"),
             connection.get("raddr"),
         )
@@ -263,13 +269,16 @@ class NetworkMonitorModule(BaseModule):
         for key in stale:
             del mapping[key]
 
-    def _prune_state(self, active_connections: Set[Tuple], now: float) -> None:
+    def _prune_state(self, active_connections: Set[Tuple], now: float, *, complete: bool = True) -> None:
         """Drop closed sockets and expired PID/host identities.
 
         This both bounds long-running state and lets a reused PID be assessed as
         a new process instead of inheriting an old process's network history.
         """
-        self._seen.intersection_update(active_connections)
+        # A collection gap does not establish socket closure. Retain known
+        # sockets across partial polls, bounding accumulation during long gaps.
+        if complete or len(self._seen) > _STATE_MAX:
+            self._seen.intersection_update(active_connections)
         pid_cutoff = now - NOVELTY_WINDOW_S
         host_cutoff = now - (NOVELTY_WINDOW_S * 2)
         self._drop_older_than(self._known_pid_hosts, pid_cutoff)
@@ -311,35 +320,44 @@ class NetworkMonitorModule(BaseModule):
             if ok else "network contract fixture failed",
         )
 
-    def _set_connection_health(self, connections) -> None:
+    def _set_connection_health(self, connections, identity_gaps: int = 0) -> None:
         """An empty result only proves coverage when its collector succeeded."""
-        if getattr(connections, "complete", None) is True:
-            self.set_health(100, "connection inventory complete")
-        else:
+        if getattr(connections, "complete", None) is not True:
             reason = str(getattr(connections, "error", "") or "collection receipt unavailable")
             self.set_health(55, f"connection coverage incomplete: {reason[:300]}")
+        elif identity_gaps:
+            self.set_health(70, f"process identity unavailable for {identity_gaps} external socket(s)")
+        else:
+            self.set_health(100, "connection inventory complete")
 
     def run(self) -> None:
+        # Only cache pure address classification. _split_endpoint bounds the
+        # keys, and socket identity, novelty and intel are still checked live.
+        is_local = lru_cache(maxsize=1024)(_is_local)
         now0 = time.time()
         birth_cache: Dict[int, float | None] = {}
         connections = list_connections()
+        collected_at = getattr(connections, "collected_at", None)
+        self._seen.clear()
+        identity_gaps = 0
         for c in connections:
-            key = self._connection_key(c, birth_cache)
+            # Only established external peers belong in the baseline. Seeding
+            # pending sockets here can hide their first successful connection.
+            if c.get("status") != "ESTABLISHED":
+                continue
+            remote = _split_endpoint(c.get("raddr"))
+            if remote is None or is_local(remote[0]):
+                continue
+            ip, _port = remote
+            key = self._connection_key(c, birth_cache, collected_at)
             birth = key[1]
+            if birth is None:
+                identity_gaps += 1
             self._seen.add(key)
-            # Seed already-established peers as "known" so a pre-existing,
-            # long-running connection doesn't get flagged as novel the
-            # moment a second socket to the same host appears after startup.
-            if c.get("raddr"):
-                remote = _split_endpoint(c["raddr"])
-                if remote is None:
-                    continue
-                ip, _port = remote
-                if not _is_local(ip):
-                    self._known_hosts[ip] = now0
-                    if isinstance(c.get("pid"), int) and birth is not None:
-                        self._known_pid_hosts[(c["pid"], birth, ip)] = now0
-        self._set_connection_health(connections)
+            self._known_hosts[ip] = now0
+            if isinstance(c.get("pid"), int) and birth is not None:
+                self._known_pid_hosts[(c["pid"], birth, ip)] = now0
+        self._set_connection_health(connections, identity_gaps)
         self.emit("Network monitor active.", Severity.INFO)
 
         last_summary = time.time()
@@ -354,7 +372,8 @@ class NetworkMonitorModule(BaseModule):
                 if max_age is not None
                 else list_connections()
             )
-            self._set_connection_health(connections)
+            collected_at = getattr(connections, "collected_at", None)
+            identity_gaps = 0
             active_connections: Set[Tuple] = set()
             birth_cache = {}
             for c in connections:
@@ -364,38 +383,17 @@ class NetworkMonitorModule(BaseModule):
                 if remote is None:
                     continue
                 ip, rport = remote
-                if _is_local(ip):
+                if is_local(ip):
                     continue
-                key = self._connection_key(c, birth_cache)
+                key = self._connection_key(c, birth_cache, collected_at)
                 birth = key[1]
+                if birth is None:
+                    identity_gaps += 1
                 active_connections.add(key)
                 if key in self._seen:
                     continue
                 self._seen.add(key)
                 new_external += 1
-                community_id = _native_community_id(c)
-                # Sensor snapshots are shared briefly between modules. Enrich a
-                # private event copy so one consumer cannot mutate telemetry
-                # another consumer is concurrently reading.
-                event_details = dict(c)
-                event_details["process_identity_complete"] = birth is not None
-                if birth is not None:
-                    event_details["process_create_time"] = birth
-                # Raw socket snapshots are data, never an authority channel.
-                # Only the trusted correlation branch below may add a response
-                # contract to the emitted detector event.
-                event_details.pop("response_authorized", None)
-                event_details.pop("response_contract", None)
-                event_details.pop("response_classification", None)
-                if community_id:
-                    event_details["community_id"] = community_id
-
-                # VPN awareness: tag the owning interface (Physical / Virtual_VPN /
-                # Loopback) so downstream (AI triage, split-tunnel rule) has context.
-                _laddr = c.get("laddr") or ""
-                event_details["interface_type"] = interface_type_for_local_ip(
-                    _laddr.rsplit(":", 1)[0] if _laddr else "")
-
                 now = time.time()
                 last_seen = self._known_hosts.get(ip)
                 is_novel_host = last_seen is None or (now - last_seen) > NOVELTY_WINDOW_S
@@ -413,6 +411,36 @@ class NetworkMonitorModule(BaseModule):
                 self._known_hosts[ip] = now
                 if pid_host is not None:
                     self._known_pid_hosts[pid_host] = now
+
+                # Repeat traffic still contributes to the summary and novelty
+                # windows. Only emitted records need flow and adapter details.
+                if rport not in SUSPICIOUS_PORTS and not is_novel_host and not is_novel_for_pid:
+                    continue
+                community_id = _native_community_id(c)
+                # Sensor snapshots are shared briefly between modules. Enrich a
+                # private event copy so one consumer cannot mutate telemetry
+                # another consumer is concurrently reading.
+                event_details = dict(c)
+                event_details["process_identity_complete"] = birth is not None
+                if birth is not None:
+                    event_details["process_create_time"] = birth
+                else:
+                    for field in ("process_create_time", "pid_create_time", "create_time"):
+                        event_details.pop(field, None)
+                # Raw socket snapshots are data, never an authority channel.
+                # Only the trusted correlation branch below may add a response
+                # contract to the emitted detector event.
+                event_details.pop("response_authorized", None)
+                event_details.pop("response_contract", None)
+                event_details.pop("response_classification", None)
+                if community_id:
+                    event_details["community_id"] = community_id
+
+                # VPN awareness: tag the owning interface (Physical / Virtual_VPN /
+                # Loopback) so downstream (AI triage, split-tunnel rule) has context.
+                _laddr = c.get("laddr") or ""
+                event_details["interface_type"] = interface_type_for_local_ip(
+                    _laddr.rsplit(":", 1)[0] if _laddr else "")
 
                 if rport in SUSPICIOUS_PORTS:
                     corroborated = is_ip_flagged(ip)
@@ -436,6 +464,10 @@ class NetworkMonitorModule(BaseModule):
                               f"{mins}min (pid {c['pid']}, port {rport}) — novel-destination "
                               "signal." + (" (web port)" if web else ""),
                               Severity.LOW if web else Severity.MEDIUM, **event_details)
+                elif birth is None:
+                    self.emit(f"Socket to known host {ip}:{rport} (pid {c['pid']}) "
+                              "has no verified process identity.",
+                              Severity.LOW, **event_details)
                 elif is_novel_for_pid:
                     # The host itself is already known (some other process
                     # touched it recently — very common with shared-IP CDN
@@ -446,7 +478,9 @@ class NetworkMonitorModule(BaseModule):
                               f"host {ip}:{rport} — new to this process, not to the machine.",
                               Severity.LOW, **event_details)
 
-            self._prune_state(active_connections, time.time())
+            self._set_connection_health(connections, identity_gaps)
+            self._prune_state(active_connections, time.time(),
+                              complete=getattr(connections, "complete", None) is True)
 
             # One quiet rollup per minute for everything else (repeat
             # connections to already-known hosts on ordinary ports).

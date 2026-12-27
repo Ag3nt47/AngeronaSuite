@@ -28,6 +28,7 @@ from angerona.core.process_allowlist import (
     is_digest_pinned_allowed,
     policy_snapshot,
 )
+from angerona.core.socket_identity import check_process_generation, possible_socket_owner
 from angerona.telemetry.sensors import list_connections
 
 _MIN_PAUSE, _MAX_PAUSE = 1.5, 4.0
@@ -426,6 +427,7 @@ class CounterAgenticModule(BaseModule):
             return PortWatchReceipt(False, 0, 0, 0, 0, str(exc)[:500])
         snapshot = getattr(conns, "receipt", None)
         snapshot_complete = bool(getattr(snapshot, "complete", True))
+        collected_at = getattr(snapshot, "collected_at", None)
         snapshot_error = str(getattr(snapshot, "error", "") or "")[:500]
         try:
             policy = policy_snapshot()
@@ -469,21 +471,20 @@ class CounterAgenticModule(BaseModule):
             try:
                 process = psutil.Process(pid)
                 created = float(process.create_time())
-                if not math.isfinite(created) or created <= 0:
-                    raise ValueError("process birth is unavailable or invalid")
+                if not possible_socket_owner(created, collected_at):
+                    raise ValueError("process birth incompatible with connection snapshot")
                 pname = str(process.name() or "<unnamed>")[:260]
                 executable = str(process.exe() or "")[:32767]
                 if not executable:
                     raise ValueError("process executable path is unavailable")
-                if float(process.create_time()) != created:
-                    raise ValueError("process generation changed during lookup")
+                check_process_generation(process, created)
                 identity_complete = True
             except Exception as exc:
                 identity_failures += 1
                 identity_error = str(exc)[:500] or "process identity unavailable"
                 # A first-read annotation must never become verified identity
                 # after the second birth read failed or observed PID reuse.
-                created, executable = None, ""
+                created, executable, pname = None, "", "<unverified>"
             allowed = bool(
                 identity_complete
                 and is_digest_pinned_allowed(
@@ -561,9 +562,13 @@ class CounterAgenticModule(BaseModule):
                     and raw_status == "LISTEN" and local_match
                     else f"{matched_endpoint}-port-match"
                 )
+                subject = (
+                    f"Unexpected process '{pname}' (PID {pid}) owns an observed socket"
+                    if identity_complete else
+                    f"Unverified owner for observed socket (reported PID {pid})"
+                )
                 self.emit(
-                    f"Unexpected process '{pname}' (PID {pid}) owns an observed socket "
-                    f"matching configured inference port number {port} "
+                    f"{subject} matching configured inference port number {port} "
                     f"(state {socket_status}; role {socket_role}). "
                     "Review socket and process identity; a port match alone does not "
                     "establish locality, initiator or misuse (detection only).",

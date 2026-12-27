@@ -280,3 +280,17 @@ def test_verified_approval_resolves_only_its_subject_without_policy_change(watch
     assert len(watch.events) == 3 and watch.events[:2] == originals
     assert watch.events[-1][1]["pid"] == target["pid"]
     assert all(details["response_authorized"] is False for _args, details in watch.events)
+
+
+@pytest.mark.parametrize("captured,running", [(1200.0, True), (1300.0, False)])
+def test_cached_socket_cannot_approve_a_recycled_pid(watch, monkeypatch, captured, running):
+    from angerona.telemetry.sensors import ConnectionList, ConnectionSnapshot
+
+    rows = ConnectionList(ConnectionSnapshot((_row(),), captured, True, 1, 0))
+    monkeypatch.setattr(counter_agentic, "list_connections", lambda: rows)
+    monkeypatch.setattr(watch.process_type, "is_running", lambda self: running, raising=False)
+    result = watch.module._watch_ollama_port()
+    assert not result.complete and result.identity_failures == 1
+    assert not watch.approval_calls
+    assert watch.events[0][1]["process_identity_complete"] is False
+    assert watch.events[0][1]["process"] == "<unverified>"

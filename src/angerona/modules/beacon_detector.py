@@ -22,6 +22,7 @@ import math
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 
 try:
     import psutil
@@ -30,6 +31,7 @@ except Exception:  # pragma: no cover
 
 from angerona.core.module_base import BaseModule, Severity
 from angerona.core.response_contract import process_and_remote_response
+from angerona.core.socket_identity import check_process_generation, possible_socket_owner
 from angerona.modules.intel_sync import is_ip_flagged
 from angerona.telemetry.sensors import list_connections
 
@@ -67,6 +69,11 @@ def _peer_ip(endpoint: object) -> str | None:
         return str(ipaddress.ip_address(host))
     except ValueError:
         return None
+
+
+def _external_peer(endpoint: str) -> str | None:
+    ip = _peer_ip(endpoint)
+    return ip if ip is not None and _is_external(ip) else None
 
 
 def _beacon_score(timestamps: list[float]) -> tuple[bool, float, float]:
@@ -123,6 +130,9 @@ class BeaconDetectorModule(BaseModule):
         self._alerted: set[tuple] = set()
         self._corroborated_alerted: set[tuple] = set()
         self._detections = 0
+        # Share pure endpoint parsing across polls without caching process
+        # identities, connection state, or threat intelligence.
+        self._external_peer = lru_cache(maxsize=1024)(_external_peer)
 
     @property
     def state(self) -> str:
@@ -188,11 +198,12 @@ class BeaconDetectorModule(BaseModule):
         identity_failures = 0
         for c in conns:
             raddr = c.get("raddr") or ""
-            if not raddr or c.get("status") not in ("ESTABLISHED", "SYN_SENT"):
+            if (type(raddr) is not str or not raddr or len(raddr) > 512
+                    or c.get("status") not in ("ESTABLISHED", "SYN_SENT")):
                 continue
-            ip = _peer_ip(raddr)
+            ip = self._external_peer(raddr)
             pid = c.get("pid")
-            if ip is None or not _is_external(ip) or type(pid) is not int or pid <= 0:
+            if ip is None or type(pid) is not int or pid <= 0:
                 continue
             current.add((pid, ip))
             if pid not in identity_attempted:
@@ -200,12 +211,10 @@ class BeaconDetectorModule(BaseModule):
                 try:
                     process = psutil.Process(pid)
                     created = float(process.create_time())
+                    if not possible_socket_owner(created, collected_at):
+                        raise ValueError("process birth incompatible with connection snapshot")
                     name = str(process.name() or "?")[:260]
-                    if (not math.isfinite(created) or created <= 0
-                            or float(process.create_time()) != created
-                            or type(collected_at) in {int, float} and (
-                                not math.isfinite(collected_at) or created > collected_at)):
-                        raise ValueError("process generation changed during lookup")
+                    check_process_generation(process, created)
                     names[pid] = name
                     create_times[pid] = created
                 except Exception:
