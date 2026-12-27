@@ -35,6 +35,25 @@ from angerona.core.automatic_scan import (
 from angerona.gui.animations import begin_loading, finish_loading, update_loading
 
 
+_AUTO_PATH_LIMITS = {
+    "max_files": 64, "max_total_bytes": 16 * 1024 * 1024,
+    "max_file_bytes": 4 * 1024 * 1024, "max_directory_entries": 512,
+    "max_directories": 64,
+}
+
+
+def _auto_path_candidate(raw: str) -> Path | None:
+    """Check selection syntax without touching a drive on the UI thread."""
+    if (not raw or raw != raw.strip() or len(raw) > 4096 or "\x00" in raw
+            or raw.replace("\\", "/").startswith("//")):
+        return None
+    path = Path(raw)
+    if (not path.is_absolute() or path == Path(path.anchor)
+            or ".." in path.parts or any(":" in part for part in path.parts[1:])):
+        return None
+    return path
+
+
 def _emit_if_accepting(owner, signal_name: str, *args) -> bool:
     """Drop late Python-worker results after the owning Qt panel closes."""
     try:
@@ -104,7 +123,6 @@ class ScanCenterPanel(QFrame):
         self._scope.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self._scope.setStyleSheet("color:#9fb3c8;")
         root.addWidget(self._scope)
-        self._setup_auto_scan(root)
 
         target = QFrame()
         target.setObjectName("Card")
@@ -126,6 +144,7 @@ class ScanCenterPanel(QFrame):
         self.include_defender.setToolTip(
             "Optionally ask Microsoft Defender to scan the selected local folder or drive."
         )
+        self._setup_auto_scan(root)
         root.addWidget(target)
 
         self._actions_layout = QGridLayout()
@@ -333,7 +352,7 @@ class ScanCenterPanel(QFrame):
                 self.findings.setColumnWidth(column, column_width)
 
         min_height = 540 if action_mode == "wide" else 660 if action_mode == "two" else 820
-        self._content.setMinimumHeight(min_height + 145)
+        self._content.setMinimumHeight(min_height + 210)
         self._content.updateGeometry()
 
     def resizeEvent(self, event) -> None:
@@ -342,6 +361,7 @@ class ScanCenterPanel(QFrame):
 
     def _setup_auto_scan(self, root: QVBoxLayout) -> None:
         self._auto_result: dict | None = None
+        self._auto_target: Path | None = None
         self._auto_cancellation = None
         self._auto_worker_thread: threading.Thread | None = None
         self._auto_next_time = 0.0
@@ -360,11 +380,24 @@ class ScanCenterPanel(QFrame):
         layout.addWidget(self.auto_scan_checkbox)
         scope = QLabel(
             "After a local High or Critical active alert, review listeners and network "
-            "settings at most once every five minutes. No files, Defender, probes or "
+            "settings at most once every five minutes. No Defender, probes or "
             "changes. Turn off to cancel. Manual scans take priority."
         )
         scope.setWordWrap(True)
         layout.addWidget(scope)
+        self.auto_path_checkbox = QCheckBox("Include selected path this session")
+        self.auto_path_checkbox.setToolTip(
+            "Enable auto-scan and choose an absolute local path below. Drive roots are excluded."
+        )
+        self.auto_path_checkbox.toggled.connect(self._toggle_auto_path)
+        self.path_edit.textChanged.connect(self._auto_path_changed)
+        layout.addWidget(self.auto_path_checkbox)
+        file_scope = QLabel(
+            "Optional signature check of the local path below. Up to 64 files, "
+            "4 MiB each, 16 MiB total. Changing the path clears this choice."
+        )
+        file_scope.setWordWrap(True)
+        layout.addWidget(file_scope)
         self.auto_scan_status = QLabel()
         self.auto_scan_status.setWordWrap(True)
         self.auto_scan_status.setTextFormat(Qt.TextFormat.PlainText)
@@ -399,9 +432,31 @@ class ScanCenterPanel(QFrame):
                 self._refresh_auto_status()
         else:
             self._auto_timer.stop()
+            self.auto_path_checkbox.setChecked(False)
             if self.auto_scan_busy:
                 self._auto_cancellation.cancel()
             self.auto_scan_status.setText("Off" if available else "Unavailable in this session")
+        self._update_auto_path_availability()
+
+    def _update_auto_path_availability(self) -> None:
+        valid = _auto_path_candidate(self.path_edit.text()) is not None
+        self.auto_path_checkbox.setEnabled(self._auto_timer.isActive() and valid)
+
+    def _auto_path_changed(self) -> None:
+        self.auto_path_checkbox.setChecked(False)
+        self._update_auto_path_availability()
+
+    def _toggle_auto_path(self, enabled: bool) -> None:
+        if enabled and self._auto_timer.isActive():
+            self._auto_target = _auto_path_candidate(self.path_edit.text())
+            if self._auto_target is not None:
+                # Do not add files to work triggered before this specific opt-in.
+                self._auto_revision = self.bus.priority_revision()
+                return
+        if self._auto_target is not None and self.auto_scan_busy:
+            self._auto_cancellation.cancel()
+        self._auto_target = None
+        self.auto_path_checkbox.setChecked(False)
 
     @property
     def auto_scan_busy(self) -> bool:
@@ -429,6 +484,9 @@ class ScanCenterPanel(QFrame):
         if self._auto_result is not None:
             count = len(self._auto_result.get("findings", []))
             state += f" · Latest review {self._auto_result['status']} · {count} findings"
+            components = self._auto_result["components"]
+            if len(components) == 3:
+                state += f" · File check {components[2]['status']}"
         if self.auto_scan_status.text() != state:
             self.auto_scan_status.setText(state)
 
@@ -458,7 +516,7 @@ class ScanCenterPanel(QFrame):
         token = self._auto_cancellation = ScanCancellationToken()
         cursor = max(previous, self._auto_revision - MAX_CANDIDATES)
         self._auto_worker_thread = threading.Thread(
-            target=self._run_auto_scan, args=(cursor, token),
+            target=self._run_auto_scan, args=(cursor, token, self._auto_target),
             name="AngeronaAutomaticReview", daemon=True,
         )
         try:
@@ -468,7 +526,7 @@ class ScanCenterPanel(QFrame):
             self._auto_cancellation = None
             self.auto_scan_status.setText("Could not start the automatic review worker.")
 
-    def _run_auto_scan(self, cursor, token) -> None:
+    def _run_auto_scan(self, cursor, token, target: Path | None) -> None:
         from angerona.core.security_scan_center import SecurityScanCenter
 
         report = None
@@ -487,13 +545,23 @@ class ScanCenterPanel(QFrame):
             started = _emit_if_accepting(self, "auto_started", token)
             if not started:
                 return
-            service = SecurityScanCenter(max_duration_seconds=COMPONENT_SECONDS)
+            service = SecurityScanCenter(
+                max_duration_seconds=COMPONENT_SECONDS,
+                **(_AUTO_PATH_LIMITS if target is not None else {}),
+            )
             listeners = service.audit_listening_exposure(cancellation=token)
             if token.cancelled or self._manager.ugcap_paused:
                 token.cancel()
                 return
             posture = service.summarize_network_posture(cancellation=token)
-            report = self._merge_scan_results(listeners, posture)
+            if token.cancelled or self._manager.ugcap_paused:
+                token.cancel()
+                return
+            if target is None:
+                report = self._merge_scan_results(listeners, posture)
+            else:
+                files = self._scan_auto_path(service, target, token)
+                report = self._merge_scan_results(listeners, posture, files)
             report["operation"] = "automatic_local_review"
         except Exception:
             if not started:
@@ -506,11 +574,41 @@ class ScanCenterPanel(QFrame):
         finally:
             _emit_if_accepting(self, "auto_finished", token, report)
 
+    @staticmethod
+    def _scan_auto_path(service, target: Path, token):
+        """Use only the operator's session selection and the read-only scanner."""
+        try:
+            from angerona.core.spyware_artifact_scan import _is_local_root
+
+            # Reject mapped Windows drives before target I/O. scan_path also
+            # enforces live USB approval, canonical mount checks and link guards.
+            if not _is_local_root(target) or service._remote_mount(target):
+                return {
+                    "operation": "local_path_scan", "status": "rejected",
+                    "supported": True, "executed": False,
+                    "summary": "The selected path must be on a local drive.",
+                    "errors": ["invalid-local-scope"], "findings": [],
+                }
+            if not token.cancelled:
+                return service.scan_path(target, cancellation=token)
+        except Exception:
+            return {
+                "operation": "local_path_scan", "status": "error",
+                "summary": "The local signature check could not finish.",
+                "errors": ["local-file-review-failed"], "findings": [],
+            }
+        return {"operation": "local_path_scan", "status": "cancelled", "findings": []}
+
     def _on_auto_started(self, token) -> None:
         if token is self._auto_cancellation and not self._auto_closed:
             self._auto_next_time = time.monotonic() + COOLDOWN_SECONDS
+            self._auto_result = None
+            self.auto_report_button.setEnabled(False)
             if not token.cancelled:
-                self.auto_scan_status.setText("Reviewing local listeners and network settings…")
+                scope = "listeners and network settings"
+                if self._auto_target is not None:
+                    scope += " and checking file signatures"
+                self.auto_scan_status.setText(f"Reviewing local {scope}…")
 
     def _on_auto_finished(self, token, report) -> None:
         if token is not self._auto_cancellation:
@@ -532,9 +630,10 @@ class ScanCenterPanel(QFrame):
         dialog = QMessageBox(self)
         dialog.setWindowTitle("Latest automatic review")
         dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText(f"Local listeners and network settings · {self._auto_result['status']}")
-        summaries = [f"{item['status'].title()} · {item.get('summary', '')}"
-                     for item in self._auto_result["components"]]
+        dialog.setText(f"Automatic review · {self._auto_result['status']}")
+        labels = ("Listeners", "Network settings", "File signatures")
+        summaries = [f"{label} · {item['status']} · {item.get('summary', '')}"
+                     for label, item in zip(labels, self._auto_result["components"])]
         dialog.setInformativeText("\n".join(summaries + self._auto_result["errors"]))
         lines = []
         for item in self._auto_result["findings"]:
@@ -549,6 +648,7 @@ class ScanCenterPanel(QFrame):
     def shutdown_auto_scan(self) -> None:
         self._auto_closed = True
         self._auto_timer.stop()
+        self.auto_path_checkbox.setChecked(False)
         if self.auto_scan_busy:
             self._auto_cancellation.cancel()
 
@@ -636,13 +736,14 @@ class ScanCenterPanel(QFrame):
         )
 
     @staticmethod
-    def _merge_scan_results(first, second) -> dict[str, object]:
-        left = first.to_dict() if hasattr(first, "to_dict") else dict(first)
-        right = second.to_dict() if hasattr(second, "to_dict") else dict(second)
-        components = (left, right)
-        findings = (
-            list(left.get("findings", [])) + list(right.get("findings", []))
-        )[:512]
+    def _merge_scan_results(first, second, *additional) -> dict[str, object]:
+        components = [
+            result.to_dict() if hasattr(result, "to_dict") else dict(result)
+            for result in (first, second, *additional)
+        ]
+        findings = [
+            finding for item in components for finding in item.get("findings", [])
+        ][:256 * len(components)]
         statuses = [str(item.get("status", "error")).casefold() for item in components]
         if all(status == "completed" for status in statuses):
             aggregate_status = "completed"
@@ -688,7 +789,7 @@ class ScanCenterPanel(QFrame):
             "errors": component_errors[:32],
         }
         merged["findings"] = findings
-        merged["components"] = [left, right]
+        merged["components"] = components
         merged["summary"] = {
             "finding_count": len(findings),
             "requested_components": len(components),

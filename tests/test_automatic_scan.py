@@ -114,8 +114,10 @@ def ui(source, monkeypatch, tmp_path):
     calls = []
 
     class Service:
-        def __init__(self, *, max_duration_seconds):
+        def __init__(self, *, max_duration_seconds, **limits):
             calls.append(("create", max_duration_seconds, threading.get_ident()))
+            if limits:
+                calls.append(("limits", limits))
 
         def audit_listening_exposure(self, *, cancellation):
             calls.append("listeners")
@@ -126,6 +128,14 @@ def ui(source, monkeypatch, tmp_path):
             calls.append("posture")
             return {"operation": "network_posture_summary", "executed": True,
                     "status": "completed", "findings": []}
+
+        def _remote_mount(self, target):
+            return False
+
+        def scan_path(self, target, *, cancellation):
+            calls.append(("files", target))
+            return {"operation": "local_path_scan", "executed": True, "status": "limited",
+                    "findings": [{"title": "sample file"}], "errors": ["fixture-limit"]}
 
     monkeypatch.setattr(security_scan_center, "SecurityScanCenter", Service)
     panel = ScanCenterPanel(bus=bus, config=Config(data_dir=tmp_path), manager=manager)
@@ -291,3 +301,135 @@ def test_failure_private_and_rate_limited(ui, monkeypatch):
     detector.emit("cooldown", Severity.HIGH)
     panel._poll_auto_scan()
     assert not panel.auto_scan_busy and len(calls) == 1
+
+
+def test_session_file_scope_is_explicit_bounded_and_never_taken_from_alert(ui, tmp_path):
+    panel, detector, calls, app = ui
+    chosen = tmp_path / "operator-selection"
+    chosen.mkdir()
+    panel.path_edit.setText(str(chosen))
+    assert not panel.auto_path_checkbox.isEnabled()
+    panel.auto_scan_checkbox.click()
+    assert panel.auto_path_checkbox.isEnabled()
+    assert not panel.auto_path_checkbox.isChecked()
+    detector.emit("before session consent", Severity.HIGH)
+    panel.auto_path_checkbox.click()
+    panel.include_defender.setChecked(True)
+    panel._poll_auto_scan()
+    assert not panel.auto_scan_busy
+    detector.emit("fixture", Severity.CRITICAL, path=str(tmp_path / "other"))
+    panel._poll_auto_scan()
+    _settle(panel, app)
+    assert calls[0][1] == 3
+    assert calls[1] == ("limits", {
+        "max_files": 64, "max_total_bytes": 16 * 1024**2,
+        "max_file_bytes": 4 * 1024**2, "max_directory_entries": 512,
+        "max_directories": 64,
+    })
+    assert calls[2:] == ["listeners", "posture", ("files", chosen)]
+    report = panel._auto_result
+    assert report["status"] == "limited"
+    assert report["summary"]["requested_components"] == 3
+    assert report["components"][2]["operation"] == "local_path_scan"
+    assert len(report["findings"]) == 2
+    assert "local_path_scan:fixture-limit" in report["errors"]
+    assert "File check limited" in panel.auto_scan_status.text()
+    assert chosen.name not in json.dumps(report)
+    panel._config.save()
+    assert chosen.name not in panel._config.settings_path.read_text(encoding="utf-8")
+    reopened = ScanCenterPanel(bus=panel.bus, manager=panel._manager, config=Config.load())
+    try:
+        assert reopened.auto_scan_checkbox.isChecked()
+        assert not reopened.auto_path_checkbox.isChecked() and reopened._auto_target is None
+    finally:
+        reopened.close()
+        reopened.deleteLater()
+
+
+def test_session_permission_does_not_follow_new_or_invalid_path(ui, tmp_path):
+    panel, detector, calls, app = ui
+    panel.auto_scan_checkbox.click()
+    panel.path_edit.setText(str(tmp_path))
+    panel.auto_path_checkbox.click()
+    assert panel._auto_target == tmp_path
+    panel.path_edit.setText(str(tmp_path / "another"))
+    assert not panel.auto_path_checkbox.isChecked() and panel._auto_target is None
+    panel.auto_path_checkbox.click()
+    panel.auto_scan_checkbox.click()
+    panel.auto_scan_checkbox.click()
+    assert not panel.auto_path_checkbox.isChecked() and panel._auto_target is None
+    for raw in ("", "relative", "~/Downloads", "//server/share", r"\\server\share",
+                tmp_path.anchor, str(tmp_path / ".." / "sibling")):
+        panel.path_edit.setText(raw)
+        assert not panel.auto_path_checkbox.isEnabled()
+        panel.auto_path_checkbox.click()
+        assert panel._auto_target is None
+    detector.emit("fixture", Severity.CRITICAL, path=str(tmp_path))
+    panel._poll_auto_scan()
+    _settle(panel, app)
+    assert calls[1:] == ["listeners", "posture"]
+
+
+def test_path_change_cancels_inflight_file_check(ui, tmp_path, monkeypatch):
+    panel, detector, calls, app = ui
+    started = threading.Event()
+
+    def hold(self, target, *, cancellation):
+        started.set()
+        cancellation.wait(2)
+        return {"operation": "local_path_scan", "status": "completed"}
+
+    monkeypatch.setattr(security_scan_center.SecurityScanCenter, "scan_path", hold)
+    panel.auto_scan_checkbox.click()
+    panel.path_edit.setText(str(tmp_path))
+    panel.auto_path_checkbox.click()
+    detector.emit("fixture", Severity.HIGH)
+    panel._poll_auto_scan()
+    assert started.wait(1)
+    panel.path_edit.setText(str(tmp_path / "other"))
+    assert panel._auto_cancellation.cancelled and not panel.auto_path_checkbox.isChecked()
+    _settle(panel, app)
+    assert panel._auto_result is None
+
+
+def test_rejected_mount_preserves_passive_results_without_file_access(ui, tmp_path, monkeypatch):
+    panel, detector, calls, app = ui
+    monkeypatch.setattr(security_scan_center.SecurityScanCenter, "_remote_mount", lambda *_: True)
+    panel.auto_scan_checkbox.click()
+    panel.path_edit.setText(str(tmp_path))
+    panel.auto_path_checkbox.click()
+    detector.emit("fixture", Severity.HIGH)
+    panel._poll_auto_scan()
+    _settle(panel, app)
+    assert calls[2:] == ["listeners", "posture"]
+    report = panel._auto_result
+    assert report["status"] == "partial" and len(report["findings"]) == 1
+    assert report["components"][2]["status"] == "rejected"
+    assert "local_path_scan:invalid-local-scope" in report["errors"]
+
+
+def test_optional_files_real_reader_preserves_signature_coverage(tmp_path, monkeypatch):
+    from angerona.gui.scan_center import _AUTO_PATH_LIMITS
+
+    body = b"benign data"
+    (tmp_path / "tiny.txt").write_bytes(body)
+    with (tmp_path / "large.txt").open("wb") as stream:
+        stream.truncate(4 * 1024**2 + 1)
+    reads = []
+
+    def scan(data):
+        reads.append(data)
+        return SimpleNamespace(matching_rules=[])
+
+    center = security_scan_center.SecurityScanCenter(
+        max_duration_seconds=COMPONENT_SECONDS, **_AUTO_PATH_LIMITS,
+        psutil_module=SimpleNamespace(disk_partitions=lambda **_: []),
+        usb_authorizer=lambda path: (True, "fixture"),
+    )
+    monkeypatch.setattr(center, "_make_yara_scanner", lambda: (SimpleNamespace(scan=scan), "active"))
+    report = ScanCenterPanel._scan_auto_path(
+        center, tmp_path, security_scan_center.ScanCancellationToken())
+    assert report.status == "limited"
+    assert reads == [body]
+    assert report.metrics["signature_files_completed"] == 1
+    assert report.metrics["oversize_files_skipped"] == 1
