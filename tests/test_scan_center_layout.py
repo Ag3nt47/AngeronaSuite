@@ -97,3 +97,20 @@ def test_scan_center_uses_two_columns_then_restores_wide_layout() -> None:
     panel.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
+
+
+def test_new_attempt_cannot_reuse_older_findings_or_success() -> None:
+    app = _app()
+    panel = ScanCenterPanel()
+    try:
+        panel._apply_result({"status": "completed", "findings": [{"title": "Earlier observation"}]})
+        assert panel.findings.rowCount() == 1
+        panel._apply_error("Current attempt failed")
+        assert panel.last_attempt_state == "failed" and panel._result is None
+        assert panel.findings.rowCount() == 0
+        panel._apply_result({})
+        assert "Complete" not in panel.status.text() and panel.last_attempt_state == "unknown"
+    finally:
+        panel.close()
+        panel.deleteLater()
+        app.processEvents()

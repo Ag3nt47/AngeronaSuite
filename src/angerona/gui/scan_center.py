@@ -66,6 +66,7 @@ class ScanCenterPanel(QFrame):
         self._busy = False
         self._cancellation = None
         self._result: dict[str, object] | None = None
+        self.last_attempt_state = "unavailable"
         self._last_progress_message = ""
         self._accept_async_results = True
         self._worker_thread: threading.Thread | None = None
@@ -701,6 +702,10 @@ class ScanCenterPanel(QFrame):
         if self._busy:
             QMessageBox.information(self, "Scan Center", "A scan is already running.")
             return
+        # Keep the previous report exportable only until the next accepted attempt.
+        self._result = None
+        self.findings.setRowCount(0)
+        self.last_attempt_state = "running"
         try:
             from angerona.core.security_scan_center import ScanCancellationToken
 
@@ -823,7 +828,8 @@ class ScanCenterPanel(QFrame):
         self.stop_button.setEnabled(False)
         self.progress.setRange(0, 100)
         self.progress.setValue(100)
-        result_status = str(data.get("status", "completed")).casefold()
+        result_status = str(data.get("status", "unknown")).casefold()
+        self.last_attempt_state = result_status
         if result_status == "cancelled":
             self.status.setText("Cancelled · scan stopped")
             self.progress.setFormat("Cancelled")
@@ -870,6 +876,9 @@ class ScanCenterPanel(QFrame):
         if not self._accept_async_results:
             return
         self._busy = False
+        self._result = None
+        self.findings.setRowCount(0)
+        self.last_attempt_state = "failed"
         finish_loading(self._loading_token)
         self._loading_token = None
         self._cancellation = None
