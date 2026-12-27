@@ -19,7 +19,7 @@ from PySide6.QtGui import QActionGroup, QDesktopServices, QPainter, QTextCursor,
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
-    QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QTabWidget, QToolButton,
+    QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QTabBar, QTabWidget, QToolButton,
     QHeaderView, QSizePolicy, QStyle, QStyleOptionToolButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid
@@ -2061,7 +2061,7 @@ class ScanStepRow(QWidget):
 class SpywareScanControls(QWidget):
     """Readable request scope, included checks and copied workflow observations."""
 
-    def __init__(self, manager, parent=None, *, controller=None, scope_controls=True):
+    def __init__(self, manager, parent=None, *, controller=None, scope_controls=True, presentation=None):
         super().__init__(parent)
         self.controller = controller or get_curated_tools_controller(manager)
         self._has_scope_controls = scope_controls
@@ -2329,10 +2329,14 @@ class SpywareScanControls(QWidget):
                               (self.setup_toggle, "configure"), (self.step_toggle, "monitor"),
                               (self.storage_button, "configure"), (self.explanation_toggle, "analysis")):
             set_function_role(control, role)
-        initial = self.controller.snapshot()
-        self._apply(initial)
-        self._presentation = _ScanViewPresentation(self, initial)
-        self.controller.status_changed.connect(self._presentation.receive)
+        if presentation is None:
+            initial = self.controller.snapshot()
+            self._apply(initial)
+            self._presentation = _ScanViewPresentation(self, initial)
+            self.controller.status_changed.connect(self._presentation.receive)
+        else:
+            # Setup and progress share one status stream in the toolkit view.
+            self._presentation = presentation
         self._clock = PresentationTimer(self, pressure_sensitive=False, chill_sensitive=False)
         self._clock.setInterval(1000)
         self._clock.timeout.connect(self._tick_elapsed)
@@ -2837,6 +2841,7 @@ class SpywareScanControls(QWidget):
 
 class CuratedScannerWidget(QWidget):
     analysis_requested = Signal()
+    SETUP, PROGRESS, RESULTS, TOOLKIT = range(4)
 
     def __init__(self, manager, parent=None, *, controller=None):
         super().__init__(parent)
@@ -2856,18 +2861,19 @@ class CuratedScannerWidget(QWidget):
         title = _label("Zero-Breach Toolkit")
         title.setObjectName("SectionTitle")
         layout.addWidget(title)
-        layout.addWidget(_label("Checks known spyware traces using the pinned toolkit. Coverage, gaps and findings remain separate."))
         self.status = _label()
         layout.addWidget(self.status)
         row = QGridLayout()
         self._primary_actions = row
         self.install_button = QPushButton("Install / repair")
-        self.run_button = QPushButton("Run scan")
+        self.run_button = QPushButton("Run Zero-Breach")
+        self.run_button.setToolTip("Run the verified toolkit alone on the selected scope.")
         self.priority_button = QPushButton("Spyware Scan")
+        self.priority_button.setToolTip("Run the checks selected under Spyware Scan settings.")
         style_spyware_scan_button(self.priority_button)
         self.cancel_button = QPushButton("Stop scan")
         self.credits_button = QPushButton("Credits")
-        self._primary_buttons = (self.install_button, self.run_button, self.priority_button, self.cancel_button, self.credits_button)
+        self._primary_buttons = (self.run_button, self.priority_button, self.cancel_button)
         for index, button in enumerate(self._primary_buttons):
             row.addWidget(button, 0, index)
         layout.addLayout(row)
@@ -2876,8 +2882,26 @@ class CuratedScannerWidget(QWidget):
         self.priority_button.clicked.connect(lambda: self._scan(priority=True))
         self.cancel_button.clicked.connect(self.controller.cancel)
         self.credits_button.clicked.connect(self._request_credits)
-        self.priority_controls = SpywareScanControls(manager, self, controller=self.controller, scope_controls=False)
-        layout.addWidget(self.priority_controls)
+        self.sections = QTabBar()
+        self.sections.setAccessibleName("Zero-Breach sections")
+        for title in ("Setup", "Progress", "Results", "Toolkit"):
+            self.sections.addTab(title)
+        layout.addWidget(self.sections)
+        initial = self.controller.snapshot()
+        self._presentation = _ScanViewPresentation(self, initial)
+        self.priority_controls = SpywareScanControls(manager, self, controller=self.controller, scope_controls=False,
+                                                     presentation=self._presentation)
+        controls = self.priority_controls
+        controls.cancel_button.hide()  # The shared stop button stays visible in every section.
+        self._pages = (QWidget(), controls, QWidget(), QWidget())
+        for page in self._pages:
+            layout.addWidget(page)
+        layout.setStretchFactor(self._pages[self.RESULTS], 1)
+        layout.addStretch(0)
+        setup, results, toolkit = (QVBoxLayout(self._pages[index]) for index in (self.SETUP, self.RESULTS, self.TOOLKIT))
+        for page_layout in (setup, results, toolkit):
+            page_layout.setContentsMargins(0, 6, 0, 0)
+        setup.addWidget(_label("Run Zero-Breach for toolkit checks only. Spyware Scan runs the checks selected below."))
         mode_row = QFormLayout()
         self.mode = ClickChoice()
         self.mode.setMinimumContentsLength(16)
@@ -2888,14 +2912,14 @@ class CuratedScannerWidget(QWidget):
         self.mode.setCurrentIndex(self.mode.findData("full"))
         mode_row.addRow("Scope", self.mode)
         mode_row.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        layout.addLayout(mode_row)
+        setup.addLayout(mode_row)
         self.options_toggle = QToolButton()
         self.options_toggle.setText("Scan options")
         self.options_toggle.setToolTip("Choose local evidence, indicator files and optional scan flags.")
         self.options_toggle.setCheckable(True)
         self.options_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.options_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        layout.addWidget(self.options_toggle)
+        setup.addWidget(self.options_toggle, 0, Qt.AlignmentFlag.AlignLeft)
         self.options = QGroupBox()
         options_layout = QVBoxLayout(self.options)
         form = QFormLayout()
@@ -2938,7 +2962,14 @@ class CuratedScannerWidget(QWidget):
                                         "encrypted backups, pattern engines and device acquisition."))
         self.options.hide()
         self.options_toggle.toggled.connect(self._toggle_options)
-        layout.addWidget(self.options)
+        setup.addWidget(self.options)
+        controls.setup_toggle.setText("Spyware Scan settings")
+        setup.addWidget(controls.setup_toggle, 0, Qt.AlignmentFlag.AlignLeft)
+        setup.addWidget(controls.setup_summary)
+        setup.addWidget(controls.setup_body)
+        self.mode.currentIndexChanged.connect(self._scope_changed)
+        self.device.currentIndexChanged.connect(self._evidence_changed)
+        self.targets.textChanged.connect(self._evidence_changed)
         actions = QGridLayout()
         self._secondary_actions = actions
         self.verify_button = QPushButton("Verify / self-test")
@@ -2947,24 +2978,41 @@ class CuratedScannerWidget(QWidget):
         self.advanced_button = QPushButton("Advanced toolkit options…")
         self.revert_button = QPushButton("Revert")
         self.project_button = QPushButton("Project ↗")
-        self._secondary_buttons = (self.verify_button, self.settings_button, self.analysis_button,
-                                   self.advanced_button, self.revert_button, self.project_button)
+        self._secondary_buttons = (self.install_button, self.verify_button, self.revert_button,
+                                   self.settings_button, self.advanced_button, self.analysis_button,
+                                   self.credits_button, self.project_button)
         for index, button in enumerate(self._secondary_buttons):
+            button.adjustSize()
             actions.addWidget(button, index // 3, index % 3)
-        layout.addLayout(actions)
+        toolkit.addWidget(_label("Manage the pinned scanner, verify its installation or review its source."))
+        toolkit.addLayout(actions)
         self.verify_button.clicked.connect(self.controller.self_test)
         self.settings_button.clicked.connect(self._show_settings)
         self.analysis_button.clicked.connect(self.analysis_requested.emit)
         self.advanced_button.clicked.connect(self._show_advanced)
         self.revert_button.clicked.connect(self._revert)
         self.project_button.clicked.connect(lambda: _open_link(_PROJECT))
-        self.results = QPlainTextEdit()
-        self.results.setReadOnly(True)
-        self.results.setUndoRedoEnabled(False)
-        self.results.setMinimumHeight(130)
-        self.results.document().setMaximumBlockCount(2000)
-        self.results.setPlaceholderText("Scan coverage and results appear here. Source-analysis sandbox controls are separate from host scanning.")
-        layout.addWidget(self.results, 1)
+        self.coverage_notice = _label()
+        self.coverage_notice.setStyleSheet("font-weight:600;")
+        results.addWidget(self.coverage_notice)
+        self.report_tabs = QTabWidget()
+        self.report_tabs.setAccessibleName("Scan results")
+        for bar in (self.sections, self.report_tabs.tabBar()):
+            bar.setStyleSheet("QTabBar::tab { padding: 6px 10px; border-bottom: 2px solid transparent; }"
+                              "QTabBar::tab:hover:!selected { border-bottom-color: palette(mid); }"
+                              "QTabBar::tab:selected { border-bottom-color: palette(highlight); font-weight: 700; }")
+        self.findings, self.context, self.checks, self.results = (QPlainTextEdit() for _ in range(4))
+        for name, editor in (("Hits", self.findings), ("Context", self.context), ("Checks", self.checks),
+                             ("Details", self.results)):
+            editor.setAccessibleName("Scan results · " + name)
+            editor.setReadOnly(True)
+            editor.setUndoRedoEnabled(False)
+            editor.setMinimumHeight(130)
+            editor.document().setMaximumBlockCount(2000)
+            self.report_tabs.addTab(editor, name)
+        results.addWidget(self.report_tabs, 1)
+        results.addWidget(controls.review_notice)
+        results.addWidget(controls.review_button, 0, Qt.AlignmentFlag.AlignLeft)
         review = QHBoxLayout()
         self.investigate_button = QPushButton("Investigate")
         self.investigate_button.setToolTip("Open the detailed after-action report and response availability.")
@@ -2973,18 +3021,36 @@ class CuratedScannerWidget(QWidget):
         self.trace_button.clicked.connect(lambda: self._investigate(trace=True))
         review.addWidget(self.investigate_button)
         review.addWidget(self.trace_button)
-        layout.addLayout(review)
-        initial = self.controller.snapshot()
+        results.addLayout(review)
+        self.sections.currentChanged.connect(self._show_section)
+        self._show_section(self.SETUP)
+        self._scan_phase = None
+        self._clear_review("Run a scan to review its findings and coverage.")
         self._apply(initial)
-        self._presentation = _ScanViewPresentation(self, initial)
         self.controller.status_changed.connect(self._presentation.receive)
         self.controller.credits_ready.connect(self._show_credits)
         self._action_columns = None
         self._reflow_actions()
 
+    def _show_section(self, index):
+        # Hidden sections must not impose their size on the surrounding scroll area.
+        for number, page in enumerate(self._pages):
+            page.setVisible(number == index)
+        self.updateGeometry()
+
     def _toggle_options(self, opened):
         self.options.setVisible(opened)
         self.options_toggle.setArrowType(Qt.ArrowType.DownArrow if opened else Qt.ArrowType.RightArrow)
+
+    def _scope_changed(self):
+        if self.mode.currentData() == "targeted":
+            self.options_toggle.setChecked(True)
+        else:
+            self.device.setCurrentIndex(self.device.findData("desktop"))
+
+    def _evidence_changed(self):
+        if self.device.currentData() != "desktop" or (self.sender() is self.targets and self.targets.toPlainText().strip()):
+            self.mode.setCurrentIndex(self.mode.findData("targeted"))
 
     def _reflow_actions(self):
         if not hasattr(self, "_secondary_buttons"):
@@ -3004,7 +3070,7 @@ class CuratedScannerWidget(QWidget):
                     return count
             return 1
 
-        columns = (fitted(self._primary_buttons, 5, self._primary_actions),
+        columns = (fitted(self._primary_buttons, 3, self._primary_actions),
                    fitted(self._secondary_buttons, 3, self._secondary_actions))
         if columns == getattr(self, "_action_columns", None):
             return
@@ -3037,23 +3103,32 @@ class CuratedScannerWidget(QWidget):
         if selected:
             self.iocs.setText(selected)
 
+    def _setup_error(self, message):
+        self.sections.setCurrentIndex(self.SETUP)
+        self.options_toggle.setChecked(True)
+        self.status.setText(message)
+
     def _scan(self, *, priority=False):
-        targets = tuple(line.strip() for line in self.targets.toPlainText().splitlines() if line.strip())[:16]
         device = self.device.currentData()
         mode = self.mode.currentData()
-        if (mode == "targeted" or device != "desktop") and not targets:
-            self.status.setText("Choose the local evidence path before scanning.")
-            self.options_toggle.setChecked(True)
-            return
-        selected = dict(mode="targeted" if device == "android" else mode,
-                        targets=targets, phone=device in {"backup", "filesystem", "sysdiagnose"},
-                        ios_input=device if device in {"backup", "filesystem", "sysdiagnose"} else "backup",
+        phone = device in {"backup", "filesystem", "sysdiagnose"}
+        targets = ()
+        if mode == "targeted":
+            targets = tuple(line.strip() for line in self.targets.toPlainText().splitlines() if line.strip())[:16]
+            if not targets:
+                return self._setup_error("Choose the local evidence path before scanning.")
+            if phone and len(targets) != 1:
+                return self._setup_error("Choose one iPhone backup or export per scan.")
+            if phone and priority and self.priority_controls.native.isChecked():
+                return self._setup_error("Use Run Zero-Breach for iPhone evidence. Native checks use desktop scope.")
+            if self.quick.isChecked():
+                return self._setup_error("Quick mode applies to desktop checks. Turn it off for selected evidence.")
+        # The adapter accepts one iOS input in its default mode, never as a desktop target.
+        selected = dict(mode="default" if phone else mode, targets=targets, phone=phone,
+                        ios_input=device if phone else "backup",
                         quick=self.quick.isChecked(), preview=self.preview.isChecked(),
                         extended_windows=self.extended.isChecked(), include_feeds=False,
                         iocs=(self.iocs.text().strip(),) if self.iocs.text().strip() else ())
-        if selected["quick"] and selected["mode"] == "targeted":
-            self.status.setText("Quick mode applies to desktop checks; turn it off for selected evidence.")
-            return
         if priority:
             self.priority_controls.start(**selected)
         else:
@@ -3063,14 +3138,15 @@ class CuratedScannerWidget(QWidget):
             self.controller.scan(**selected)
 
     def _apply(self, state):
+        self.priority_controls._apply(state)
         busy = bool(state.get("busy"))
         verified = bool(state.get("verified"))
         executable = state.get("execution_available") is not False
         enabled = bool(getattr(_config(self.controller.manager), "github_tools_enabled", True))
         summary = _match_summary(state)
-        self.status.setText(f"{_literal(state.get('state', 'unknown'), 80)} · v{_literal(state.get('version', '3.0.2'), 40)}\n"
-                            + _literal(state.get("message"), 1200)
-                            + ("\n" + summary if summary else ""))
+        status = f"{_literal(state.get('state', 'unknown'), 80)} · v{_literal(state.get('version', '3.0.2'), 40)}"
+        install = "Use Toolkit → Install / repair to prepare Zero-Breach." if not verified and enabled and not busy else ""
+        self.status.setText("\n".join(filter(None, (status, _literal(state.get("message"), 1200), install, summary))))
         _set_enabled(self.install_button, not busy and enabled)
         _set_enabled(self.run_button, not busy and verified and enabled and executable)
         _set_enabled(self.priority_button, not self.controller._closed)
@@ -3080,10 +3156,42 @@ class CuratedScannerWidget(QWidget):
         _set_enabled(self.revert_button, not busy and bool(state.get("installed")))
         _set_enabled(self.credits_button, not busy)
         _set_enabled(self.settings_button, not busy)
-        selected = {key: state[key] for key in ("state", "message", "coverage", "coverage_incomplete", "match_counts", "findings", "details", "report", "latest_report", "partial_result")
+        action = state.get("active_action")
+        if action not in ("scan", "priority_scan") and (action or not (state.get("scan_progress") or summary)):
+            return
+        phase = (state.get("started_monotonic"), busy)
+        changed = self._scan_phase != phase
+        self._scan_phase = phase
+        if busy:
+            if changed:
+                self._clear_review("Scan in progress. Results appear when the scan stops.")
+                self.sections.setCurrentIndex(self.PROGRESS)
+            return
+        if changed:
+            self.sections.setCurrentIndex(self.RESULTS)
+            self.report_tabs.setCurrentIndex(0)
+        self._show_review(state)
+
+    def _clear_review(self, message):
+        self.coverage_notice.setText(message)
+        for editor in (self.findings, self.context, self.checks, self.results):
+            _set_document_text(editor, "")
+            editor.setPlaceholderText(message)
+
+    def _show_review(self, state):
+        from angerona.gui.breach_display import scan_review_sections
+
+        selected = {key: state[key] for key in ("state", "message", "coverage", "coverage_incomplete", "match_counts",
+                                                "findings", "details", "report", "latest_report", "partial_result", "error")
                     if key in state}
-        content = _literal(selected)
-        _set_document_text(self.results, content)
+        report = _literal(selected)
+        incomplete = (state.get("state") not in ("complete", "completed", "findings", "references", "withdrawn")
+                      or state.get("coverage_incomplete") is not False)
+        self.coverage_notice.setText("Coverage incomplete or unavailable. Review Checks for gaps."
+                                     if incomplete else "Recorded checks only. Review any hits before drawing conclusions.")
+        for editor, content in zip((self.findings, self.context, self.checks, self.results),
+                                   (*scan_review_sections(state), report)):
+            _set_document_text(editor, content)
 
     def _revert(self):
         if QMessageBox.question(self, "Revert Zero-Breach integration",

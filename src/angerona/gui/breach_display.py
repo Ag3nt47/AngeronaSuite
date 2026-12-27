@@ -300,7 +300,23 @@ def _toolkit_summary(toolkit):
     return lines
 
 
-def _scan_coverage(report, native, toolkit):
+def _coverage_rows(coverage, key):
+    entries = coverage.get(key, [])
+    if type(entries) is str and len(entries) <= 8192:
+        try:
+            entries = json.loads(entries)
+        except (ValueError, RecursionError):
+            return None
+    return entries if type(entries) in (tuple, list) else None
+
+
+def _check_name(item):
+    row = _report_mapping(item)
+    return (_summary_literal(item) or next((text for key in ("check", "name", "module", "source")
+                                            if (text := _summary_literal(row.get(key)))), "an unnamed check"))
+
+
+def _scan_coverage(report, native, toolkit, *, detailed=False):
     lines = ["Coverage gaps"]
     for label, source in (("Native Angerona", native), ("Zero-Breach", toolkit)):
         state = _recorded_token(source.get("state"))
@@ -346,27 +362,66 @@ def _scan_coverage(report, native, toolkit):
             else:
                 lines.append(f"• {label} was limited or unavailable.")
 
-    skipped = _report_mapping(toolkit.get("coverage")).get("not_checked")
-    if type(skipped) is str and len(skipped) <= 8192:
-        try:
-            skipped = json.loads(skipped)
-        except (ValueError, RecursionError):
-            skipped = None
-    if type(skipped) in (list, tuple):
-        for item in skipped[:4]:
-            row = _report_mapping(item)
-            check = _summary_literal(row.get("check")) or _summary_literal(item)
-            reason = _summary_literal(row.get("reason"))
-            if check:
-                lines.append(f"• Toolkit skipped {check}." + (f" {reason}" if reason else ""))
-        if len(skipped) > 4:
-            lines.append("• More skipped checks are available in technical details.")
+    coverage = _report_mapping(toolkit.get("coverage"))
+    skipped = _coverage_rows(coverage, "not_checked")
+    if skipped is None:
+        lines.append("• The list of skipped checks was unreadable. Review the retained report.")
+    limit = 200 if detailed else 4
+    for item in (skipped or ())[:limit]:
+        row = _report_mapping(item)
+        check = _check_name(item)
+        reason = _summary_literal(row.get("reason")) or _summary_literal(row.get("status"))
+        lines.append(f"• Toolkit skipped {check}." + (f" {reason}" if reason else ""))
+    if skipped and len(skipped) > limit:
+        lines.append("• More skipped checks are available in technical details.")
     error = _summary_literal(report.get("error"))
     if error:
         lines.append(f"• Reported problem — {error}")
     if len(lines) == 1:
         lines.append("No coverage gaps were listed for the recorded checks.")
+    if detailed:
+        checked = _coverage_rows(coverage, "checked")
+        if checked is None:
+            lines.append("The list of completed checks was unreadable. Review the retained report.")
+        elif checked:
+            lines.extend(("", "Checked"))
+            for entry in checked[:limit]:
+                lines.append("• " + _check_name(entry))
+            if len(checked) > limit:
+                lines.append("See the retained report for additional checks.")
     return lines
+
+
+def scan_review_sections(report):
+    """Read-only, bounded lists for the toolkit's results view."""
+    details = _report_mapping(report.get("details"))
+    native = _report_mapping(details.get("native")) or _report_mapping(report.get("native"))
+    toolkit = (_report_mapping(details.get("zero_breach")) or _report_mapping(report.get("partial_result"))
+               or report)
+    hits, context = [], []
+    rows = toolkit.get("findings")
+    for row in rows[:200] if type(rows) in (tuple, list) else ():
+        row = _report_mapping(row)
+        kind = _recorded_token(row.get("classification"))
+        if kind not in _TOOLKIT_ROW_NAMES:
+            continue
+        label = next((text for key in ("indicator", "artifact", "check", "family", "detail")
+                      if (text := _summary_literal(row.get(key), 200))), "See the retained report")
+        description = " · ".join(text for key in ("evidence", "module", "location", "observed")
+                                 if (text := _summary_literal(row.get(key))))
+        line = f"{_TOOLKIT_ROW_NAMES[kind]} · {label}"
+        (hits if kind == "tool-finding" else context).append(line + ("\n" + description if description else ""))
+    if toolkit.get("state") == "disabled":
+        hits.append("Zero-Breach was disabled for this scan.")
+    elif not hits:
+        hits.append("No toolkit finding rows available for review. Check the recorded coverage.")
+    if not context:
+        context.append("No references or withdrawn entries were displayed.")
+    if native and native.get("state") != "disabled":
+        hits.append("\n".join(_native_summary(native)))
+
+    checks = _scan_coverage(report, native or {"state": "disabled"}, toolkit, detailed=True)
+    return "\n\n".join(hits), "\n\n".join(context), "\n".join(checks)
 
 
 def _plain_scan_summary(report):
