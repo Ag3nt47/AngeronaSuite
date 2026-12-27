@@ -489,6 +489,66 @@ def test_full_setup_dialog_constructs_without_writing(tmp_path, monkeypatch) -> 
         app.processEvents()
 
 
+@pytest.mark.skipif(os.environ.get("CI_NO_QT") == "1", reason="Qt disabled by runner")
+@pytest.mark.parametrize("host", ["linux", "darwin", "win32"])
+def test_each_setup_control_stages_only_its_own_value(tmp_path, monkeypatch, host):
+    """Walk every page and change each ordinary field without applying setup."""
+    from PySide6.QtWidgets import QApplication
+    from angerona.connectors.voice import Voice
+    from angerona.gui import setup_wizard
+
+    monkeypatch.setattr(setup_wizard, "platform_family", lambda platform=None: platform or host)
+    monkeypatch.setattr(Voice, "list_input_devices", lambda: [(3, "Synthetic input")])
+    app = QApplication.instance() or QApplication([])
+    cfg = Config(data_dir=tmp_path)
+    wizard = setup_wizard.SetupWizard(cfg)
+    try:
+        wizard.show()
+        defaults, secrets, providers = wizard._staged()
+        assert not secrets and not providers
+        for index, step in enumerate(STEPS):
+            app.processEvents()
+            assert wizard._stack.currentIndex() == index
+            for field in step.fields:
+                if field.kind not in CONFIG_KINDS:
+                    continue
+                key = field.key
+                widget = wizard._widgets[index][key]
+                assert widget.isEnabled() == (not field.platforms or host in field.platforms), key
+                assert defaults[key] == getattr(cfg, key), key
+                old = wizard._widget_value(widget)
+                if field.kind in {"combo", "mic"}:
+                    previous_index = widget.currentIndex()
+                    widget.setCurrentIndex((previous_index + 1) % widget.count())
+                elif field.kind == "check":
+                    widget.setChecked(not old)
+                elif field.kind in {"spin", "double"}:
+                    widget.setValue(widget.maximum() if old != widget.maximum() else widget.minimum())
+                else:
+                    wizard._set_widget(key, "inert")
+                staged, secrets, providers = wizard._staged()
+                assert not secrets and not providers
+                assert {k for k, v in defaults.items() if staged[k] != v} == {key}
+                if field.kind in {"combo", "mic"}:
+                    widget.setCurrentIndex(previous_index)
+                else:
+                    wizard._set_widget(key, old)
+                assert wizard._staged()[0] == defaults, key
+            if index + 1 < len(STEPS):
+                wizard._next.click()
+        for name, profile in SETUP_PROFILES.items():
+            wizard._profile_combo.setCurrentText(name)
+            wizard._do_action("apply_profile")
+            values, secrets, providers = wizard._staged()
+            assert values == {**defaults, **profile}
+            assert not secrets and not providers and not validate_setup(values)
+        assert not (tmp_path / "settings.json").exists()
+    finally:
+        wizard.reject()
+        wizard.deleteLater()
+        app.processEvents()
+
+
 def test_witness_setup_rejects_enabled_missing_or_untrusted_enrollment():
     values = _default_values()
     values["ugcap_witness_enabled"] = True
