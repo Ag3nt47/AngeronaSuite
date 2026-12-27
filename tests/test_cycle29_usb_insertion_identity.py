@@ -74,23 +74,26 @@ def test_production_policy_cannot_approve_mount_without_identity() -> None:
     assert policy.trust_state("E:\\") == "identity_unavailable"
 
 
-def test_every_active_scan_authorization_revalidates_live_insertion_identity() -> None:
+def test_every_active_scan_authorization_revalidates_live_insertion_identity(tmp_path: Path) -> None:
+    # Authorization compares paths with the native host's os.path semantics.
+    mount = Path("X:\\") if tmp_path.drive else tmp_path / "sample-mount"
+    target = str(mount / "sample.bin")
     current = {"identity": "volume-a"}
     policy = UsbApprovalPolicy(
         pin_loader=lambda: "246810",
         identity_provider=lambda _mount: current["identity"],
         require_identity=True,
     )
-    request = policy.request("X:\\", volume_id="volume-a")
+    request = policy.request(str(mount), volume_id="volume-a")
     assert policy.verify(request.approval_id, "246810").approved
-    assert active_usb_scan_authorization("X:\\sample.bin") == (True, "trusted")
+    assert active_usb_scan_authorization(target) == (True, "trusted")
 
     current["identity"] = ""
-    allowed, reason = active_usb_scan_authorization("X:\\sample.bin")
+    allowed, reason = active_usb_scan_authorization(target)
 
     assert allowed is False
     assert reason == "identity_unavailable"
-    assert policy.trust_state("X:\\") == "identity_unavailable"
+    assert policy.trust_state(str(mount)) == "identity_unavailable"
 
 
 def test_approval_time_identity_swap_is_revoked_before_trust_return(
