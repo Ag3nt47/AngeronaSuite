@@ -7921,6 +7921,7 @@ class MainWindow(QMainWindow):
 
     def _full_shutdown(self) -> None:
         """Show one modeless STOP control; opening, locking or closing never stops."""
+        from angerona.gui.session_lock import SessionLock
         from angerona.gui.stop_controls import StopControlsDialog
         from angerona.gui.telemetry_storage_controls import telemetry_pending_text, telemetry_storage_snapshot
         question = getattr(self, "_stop_confirmation_dialog", None)
@@ -7934,7 +7935,10 @@ class MainWindow(QMainWindow):
             return
         if getattr(self, "_termination_started", False):
             return
-        question = StopControlsDialog(self)
+        # The verifier and retry limit outlive a closed or rebuilt dialog.
+        if getattr(self, "_operator_stop_guard", None) is None:
+            self._operator_stop_guard = SessionLock()
+        question = StopControlsDialog(self, guard=self._operator_stop_guard)
         question.set_locked(getattr(self, "_operator_stop_locked", False))
         pending = telemetry_storage_snapshot(getattr(self, "storage", None))
         question.set_pending_text(telemetry_pending_text(pending)
@@ -7952,6 +7956,9 @@ class MainWindow(QMainWindow):
         if (getattr(self, "_termination_started", False)
                 or getattr(self, "_termination_preparing", False)):
             return
+        guard = getattr(self, "_operator_stop_guard", None)
+        if guard is not None and guard.locked != bool(locked):
+            return
         self._operator_stop_locked = bool(locked)
         question = getattr(self, "_stop_confirmation_dialog", None)
         if question is not None and isValid(question):
@@ -7962,6 +7969,7 @@ class MainWindow(QMainWindow):
         # Recheck the owner's current lock and the exact retained question. A
         # queued/stale signal cannot reuse a confirmation made before locking.
         if (getattr(self, "_operator_stop_locked", False)
+                or getattr(getattr(self, "_operator_stop_guard", None), "locked", False)
                 or getattr(self, "_termination_preparing", False)
                 or getattr(self, "_termination_started", False)
                 or question is None or not isValid(question)

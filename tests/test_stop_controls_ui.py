@@ -144,18 +144,39 @@ def test_dismiss_never_stops_and_reopening_requires_fresh_consent(app, control, 
     assert not question.stop_button.isEnabled()
 
 
+def set_session_lock(app, owner, phrase="local test phrase"):
+    question = owner._stop_confirmation_dialog
+    question.lock_button.click()
+    assert question.phrase.isVisible() and question.repeat_phrase.isVisible()
+    assert not question.stop_button.isEnabled()
+    question.phrase.setText(phrase)
+    question.repeat_phrase.setText(phrase)
+    question.lock_button.click()
+    assert not question.phrase.text() and not question.repeat_phrase.text()
+    wait_for(app, lambda: owner._operator_stop_locked)
+    assert question._guard.locked and not question._poll.isActive()
+
+
+def unlock_session(app, owner, phrase="local test phrase"):
+    question = owner._stop_confirmation_dialog
+    question.phrase.setText(phrase)
+    question.confirm_unlock.setChecked(True)
+    question.unlock_button.click()
+    wait_for(app, lambda: question._check is None)
+    assert not question.phrase.text()
+
+
 def test_lock_then_confirmed_unlock_never_implicitly_stops_and_stale_stop_is_rejected(app, control):
     owner, _ = control
     owner._full_shutdown()
     question = owner._stop_confirmation_dialog
     question.confirm_stop.setChecked(True)
-    question.lock_button.click()
+    set_session_lock(app, owner)
     assert owner._operator_stop_locked and "Locked" in question.state_label.text()
     assert not question.stop_button.isEnabled() and not question.confirm_stop.isChecked()
     question.unlock_button.click()  # Disabled: affirmative unlock was not given.
     assert owner._operator_stop_locked
-    question.confirm_unlock.setChecked(True)
-    question.unlock_button.click()
+    unlock_session(app, owner)
     assert not owner._operator_stop_locked
     assert not question.confirm_stop.isChecked() and not question.stop_button.isEnabled()
     assert owner._prepared_calls == []
@@ -173,7 +194,7 @@ def test_lock_then_confirmed_unlock_never_implicitly_stops_and_stale_stop_is_rej
 def test_authenticated_stop_bypasses_only_the_ui_lock(app, control):
     owner, _ = control
     owner._full_shutdown()
-    owner._stop_confirmation_dialog.lock_button.click()
+    set_session_lock(app, owner)
     assert owner._operator_stop_locked
     owner._terminate()  # Exact authenticated peer path never consults UI consent.
     wait_for(app, lambda: owner._prepared_calls == ["accepted"])
@@ -243,10 +264,9 @@ def test_authorization_failure_keeps_controls_open_and_dialog_can_retry(app, con
     assert "authorization is held" in question.message_label.text()
     assert question.isVisible() and question.cancel_button.isEnabled()
     assert not question.confirm_stop.isChecked()
-    question.lock_button.click()
+    set_session_lock(app, owner)
     assert owner._operator_stop_locked
-    question.confirm_unlock.setChecked(True)
-    question.unlock_button.click()
+    unlock_session(app, owner)
     assert not owner._operator_stop_locked and owner._prepared_calls == []
     owner._shutdown_prepare = lambda: None
     question.confirm_stop.setChecked(True)
@@ -310,3 +330,144 @@ def test_pending_finalization_is_explicit_forced_incomplete(app, control):
         assert exits[0]["retirement_callback_completed"] is False
     finally:
         release.set()
+
+
+def test_unlock_requires_session_phrase_across_reopen_and_dialog_rebuild(app, control):
+    owner, _ = control
+    owner._full_shutdown()
+    set_session_lock(app, owner)
+    question = owner._stop_confirmation_dialog
+    question.confirm_unlock.setChecked(True)
+    assert not question.unlock_button.isEnabled()
+    question.lock_changed.emit(False)
+    question.set_locked(False)
+    question.confirm_stop.setChecked(True)
+    question.stop_requested.emit()
+    assert owner._operator_stop_locked and not owner._termination_preparing
+    question.reject()
+    owner._quit()
+    unlock_session(app, owner, "wrong phrase")
+    assert "Incorrect" in question.message_label.text()
+    assert owner._operator_stop_locked and not question.stop_confirmed()
+    delete(question)
+    owner._quit()
+    rebuilt = owner._stop_confirmation_dialog
+    assert rebuilt is not question and rebuilt._guard.locked
+    assert not rebuilt.confirm_stop.isChecked() and rebuilt.phrase.isVisible()
+    unlock_session(app, owner)
+    assert not owner._operator_stop_locked
+    assert not rebuilt.stop_confirmed() and owner._prepared_calls == []
+
+
+def test_setup_cancel_and_mismatch_leave_no_new_lock_or_confirmation(app, control):
+    owner, _ = control
+    owner._quit()
+    dialog = owner._stop_confirmation_dialog
+    dialog.confirm_stop.setChecked(True)
+    dialog.lock_button.click()
+    for first, second in (("small", "small"), ("long phrase", "different phrase")):
+        dialog.phrase.setText(first)
+        dialog.repeat_phrase.setText(second)
+        dialog.lock_button.click()
+        assert not dialog.phrase.text() and not dialog.repeat_phrase.text()
+        assert not owner._operator_stop_locked and not dialog.stop_confirmed()
+        assert first not in dialog.message_label.text()
+    dialog.phrase.setText("uncommitted phrase")
+    dialog.reject()
+    owner._quit()
+    assert not dialog.phrase.text() and not dialog.confirm_stop.isChecked()
+    assert not owner._operator_stop_locked and owner._prepared_calls == []
+
+
+def test_cancel_pending_unlock_discards_success_and_keeps_gui_responsive(app, control, monkeypatch):
+    from angerona.gui import session_lock
+    owner, unrelated = control
+    owner._full_shutdown()
+    set_session_lock(app, owner)
+    dialog = owner._stop_confirmation_dialog
+    entered, release = threading.Event(), threading.Event()
+    original = session_lock._Check.run
+    def delayed(check):
+        entered.set()
+        release.wait(3)
+        original(check)
+    monkeypatch.setattr(session_lock._Check, "run", delayed)
+    dialog.phrase.setText("local test phrase")
+    dialog.confirm_unlock.setChecked(True)
+    dialog.unlock_button.click()
+    job = dialog._check
+    try:
+        assert entered.wait(1)
+        assert unrelated.isEnabled() and dialog.cancel_button.isEnabled()
+        assert not dialog.unlock_button.isEnabled()
+        dialog.reject()
+        owner._quit()
+    finally:
+        release.set()
+        job.join(4)
+    app.processEvents()
+    assert not job.is_alive() and not dialog._poll.isActive()
+    with pytest.raises(ValueError):
+        dialog._guard.finish(job)
+    assert owner._operator_stop_locked and not dialog.stop_confirmed()
+    assert owner._prepared_calls == []
+
+
+def test_unlocked_padlock_animation_is_visual_only_and_respects_reduced_motion(app, control, monkeypatch):
+    from angerona.gui import stop_controls
+    owner, _ = control
+    owner._quit()
+    dialog = owner._stop_confirmation_dialog
+    button = dialog.unlock_button
+    monkeypatch.setattr(stop_controls, "motion_allowed", lambda *_: True)
+    frames = []
+    button._animation.valueChanged.connect(frames.append)
+    set_session_lock(app, owner)
+    wait_for(app, lambda: button._progress == 1.0)
+    assert any(0 < v < 1 for v in frames)
+    frames.clear()
+    unlock_session(app, owner)
+    wait_for(app, lambda: button._progress == 0.0)
+    assert any(0 < v < 1 for v in frames)
+    assert not dialog.stop_confirmed() and owner._prepared_calls == []
+    monkeypatch.setattr(stop_controls, "motion_allowed", lambda *_: False)
+    frames.clear()
+    set_session_lock(app, owner)
+    assert button._progress == 1.0 and not frames
+    unlock_session(app, owner)
+    assert button._progress == 0.0 and not frames
+
+
+def test_passphrase_enter_moves_focus_without_cancelling_or_stopping(app, control):
+    owner, _ = control
+    owner._full_shutdown()
+    question = owner._stop_confirmation_dialog
+    question.lock_button.click()
+    app.processEvents()
+    QTest.keyClick(question.phrase, Qt.Key_Return)
+    assert question.isVisible() and question.focusWidget() is question.repeat_phrase
+    QTest.keyClick(question.repeat_phrase, Qt.Key_Enter)
+    assert question.isVisible() and question.focusWidget() is question.lock_button
+    assert not owner._termination_preparing
+
+
+def test_unlock_cooldown_stays_with_session(monkeypatch):
+    from types import SimpleNamespace
+    from angerona.gui import session_lock
+    now = [100.0]
+    monkeypatch.setattr(session_lock, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    guard = session_lock.SessionLock()
+    def attempt(phrase):
+        check = guard.begin(phrase, unlocking=guard.locked)
+        check.join(5)
+        guard.finish(check)
+    attempt("test passphrase")
+    for _ in range(3):
+        with pytest.raises(ValueError, match="Incorrect"):
+            attempt("wrong passphrase")
+    with pytest.raises(ValueError, match="wait"):
+        attempt("test passphrase")
+    assert guard.locked
+    now[0] += 3
+    attempt("test passphrase")
+    assert not guard.locked
