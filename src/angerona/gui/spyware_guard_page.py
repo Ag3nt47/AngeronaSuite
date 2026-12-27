@@ -1351,8 +1351,11 @@ class SpywareGuardPage(QWidget):
                     self._news_grid.removeWidget(widget)
                 self._news_grid.addWidget(self._news_identity, 0, 0)
                 self._news_grid.addWidget(self.news_scroll, 0, 1)
+                # The footer spans all three columns. In stacked mode use
+                # that same width or Qt reserves an extra inter-column gap
+                # after the actions, pushing narrow views past the viewport.
                 self._news_grid.addWidget(self._news_actions, 1 if stacked else 0,
-                                          0 if stacked else 2, 1, 2 if stacked else 1)
+                                          0 if stacked else 2, 1, 3 if stacked else 1)
                 for button in (self.news_source_button, self.news_pause_button,
                                self.news_refresh_button, self.news_settings_button):
                     self._news_action_grid.removeWidget(button)
