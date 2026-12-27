@@ -404,19 +404,46 @@ def test_posix_manifest_rejects_a_one_byte_wheel_mutation(tmp_path: Path) -> Non
         verify_wheelhouse(manifest_path, lock_path, wheelhouse, "linux-x86_64")
 
 
+def test_posix_lock_checks_dependencies_for_the_target_and_rejects_missing_mac_wheels(tmp_path):
+    shared = tmp_path / "constraints-posix-release.txt"
+    mac = tmp_path / "constraints-macos-release.txt"
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    shared.write_text("parent==1\n", encoding="utf-8")
+    mac.write_text("", encoding="utf-8")
+    _wheel(wheels, "parent", "1", requires=(
+        'mac-helper>=1; sys_platform == "darwin" and platform_release >= "24.0"',
+        'unrelated; sys_platform == "win32"',
+    ))
+    assert len(select_artifacts(shared, wheels, target="linux-x86_64")) == 1
+    with pytest.raises(ValueError, match="missing target dependency mac-helper"):
+        select_artifacts(shared, wheels, target="macos-arm64")
+    mac.write_text("mac-helper==1\n", encoding="utf-8")
+    _wheel(wheels, "mac_helper", "1")
+    assert len(select_artifacts(shared, wheels, target="macos-arm64")) == 2
+    with pytest.raises(ValueError, match="unreviewed extra"):
+        select_artifacts(shared, wheels, target="linux-x86_64")
+
+
 def test_each_posix_target_has_an_exact_complete_artifact_lock() -> None:
-    pins = {
-        line.split("==", 1)[0].casefold().replace("_", "-")
-        for line in (ROOT / "constraints-posix-release.txt")
-        .read_text(encoding="utf-8")
-        .splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    }
+    def pin_set(filename: str) -> set[str]:
+        return {
+            line.strip()
+            for line in (ROOT / filename).read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        }
+
+    shared = pin_set("constraints-posix-release.txt")
+    mac = pin_set("constraints-macos-release.txt")
+    assert pin_set("requirements-posix-release.in") <= shared
+    assert {"hypothesis==6.163.0", "blake3==1.0.11", "typing-extensions==4.16.0"} <= shared
+    assert {"macholib", "pyobjc", "pyobjc-core"} <= {pin.split("==")[0] for pin in mac}
     lock_root = ROOT / "release" / "locks" / "posix"
     for target in ("linux-x86_64", "macos-arm64"):
+        pins = shared | mac if target == "macos-arm64" else shared
         lock = (lock_root / f"{target}.txt").read_text(encoding="utf-8")
         locked = {
-            line.split("==", 1)[0].casefold().replace("_", "-")
+            line.split()[0]
             for line in lock.splitlines()
             if "==" in line and not line.lstrip().startswith("#")
         }
@@ -424,6 +451,7 @@ def test_each_posix_target_has_an_exact_complete_artifact_lock() -> None:
             (lock_root / f"{target}.manifest.json").read_text(encoding="utf-8")
         )
         artifacts = manifest["artifacts"]
+        assert {f"{item['name']}=={item['version']}" for item in artifacts} == pins
 
         assert locked == pins
         assert manifest["target"] == target

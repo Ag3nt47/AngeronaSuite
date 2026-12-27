@@ -13,10 +13,22 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from packaging.tags import compatible_tags, cpython_tags, mac_platforms
 from packaging.utils import canonicalize_name, parse_wheel_filename
+
+if __package__:
+    from .build_release_hash_lock import CPYTHON_312, read_wheel_metadata, validate_closure
+else:
+    from build_release_hash_lock import CPYTHON_312, read_wheel_metadata, validate_closure
 
 
 _PIN = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s#]+)$")
+_TARGETS = {
+    "linux-x86_64": dict(sys_platform="linux", platform_system="Linux",
+                         platform_release="6.8.0", platform_machine="x86_64"),
+    "macos-arm64": dict(sys_platform="darwin", platform_system="Darwin",
+                        platform_release="24.0.0", platform_machine="arm64"),
+}
 
 
 @dataclass(frozen=True)
@@ -49,7 +61,22 @@ def _pins(path: Path) -> list[tuple[str, str]]:
     return result
 
 
-def select_artifacts(constraints: Path, wheelhouse: Path) -> list[Artifact]:
+def select_artifacts(
+    constraints: Path, wheelhouse: Path, *, target: str = "linux-x86_64",
+) -> list[Artifact]:
+    """Validate the release runner's dependency graph, including platform markers."""
+    environment = {**CPYTHON_312, "os_name": "posix", "platform_version": "", **_TARGETS[target]}
+    pins = _pins(constraints)
+    if target == "macos-arm64":
+        pins.extend(_pins(constraints.with_name("constraints-macos-release.txt")))
+        platforms = list(mac_platforms((15, 0), "arm64"))
+    else:
+        # Ubuntu 24.04, glibc 2.39, including legacy manylinux aliases.
+        platforms = [f"manylinux_2_{minor}_x86_64" for minor in range(39, 4, -1)]
+        platforms.extend(["manylinux2014_x86_64", "manylinux2010_x86_64",
+                          "manylinux1_x86_64", "linux_x86_64"])
+    tags = frozenset(cpython_tags((3, 12), abis=("cp312",), platforms=platforms))
+    tags |= frozenset(compatible_tags((3, 12), interpreter="cp312", platforms=platforms))
     wheels: dict[tuple[str, str], list[Path]] = {}
     all_wheels: set[Path] = set()
     for path in sorted(wheelhouse.iterdir()):
@@ -63,7 +90,8 @@ def select_artifacts(constraints: Path, wheelhouse: Path) -> list[Artifact]:
 
     selected: list[Artifact] = []
     selected_paths: set[Path] = set()
-    for display_name, version in _pins(constraints):
+    metadata = []
+    for display_name, version in pins:
         matches = wheels.get((canonicalize_name(display_name), version), [])
         if len(matches) != 1:
             raise ValueError(
@@ -71,6 +99,7 @@ def select_artifacts(constraints: Path, wheelhouse: Path) -> list[Artifact]:
                 f"found {len(matches)}"
             )
         path = matches[0]
+        metadata.append(read_wheel_metadata(path, supported_tags=tags))
         selected_paths.add(path)
         selected.append(
             Artifact(
@@ -85,6 +114,7 @@ def select_artifacts(constraints: Path, wheelhouse: Path) -> list[Artifact]:
     extras = sorted(path.name for path in all_wheels - selected_paths)
     if extras:
         raise ValueError(f"unreviewed extra wheel(s): {', '.join(extras)}")
+    validate_closure(metadata, [], environment=environment)
     return selected
 
 
@@ -127,13 +157,14 @@ def build_manifest(target: str, artifacts: list[Artifact]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", required=True)
-    parser.add_argument("--constraints", type=Path, default=Path("constraints-posix-release.txt"))
+    parser.add_argument("--target", required=True, choices=tuple(_TARGETS))
+    parser.add_argument("--constraints", type=Path, default=Path("constraints-posix-release.txt"),
+                        help="Shared pins. macOS also requires adjacent constraints-macos-release.txt.")
     parser.add_argument("--wheelhouse", type=Path, required=True)
     parser.add_argument("--lock", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     args = parser.parse_args()
-    artifacts = select_artifacts(args.constraints, args.wheelhouse)
+    artifacts = select_artifacts(args.constraints, args.wheelhouse, target=args.target)
     args.lock.parent.mkdir(parents=True, exist_ok=True)
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
     args.lock.write_text(build_lock(args.target, artifacts), encoding="utf-8", newline="\n")

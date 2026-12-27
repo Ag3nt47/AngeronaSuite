@@ -226,3 +226,492 @@ uri-template==1.3.0 \
 
 webcolors==25.10.0 \
     --hash=sha256:032c727334856fc0b968f63daa252a1ac93d33db2f5267756623c210e57a4f1d
+
+hypothesis==6.163.0 \
+    --hash=sha256:0a0c396244c13805edcb73ff467c4c8178ccefc41c4ef5ed00a68e612fd773e9
+
+blake3==1.0.11 \
+    --hash=sha256:418410e4ebbc9f9d67e8a70651734341a61342a9a319c44fc8781fb9a7710dbc
+
+typing-extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+
+macholib==1.16.4 \
+    --hash=sha256:da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea
+
+pyobjc==13.1 \
+    --hash=sha256:24d5c3a5ccc477d0c7f19974c8d0f86e13a17614891a1ba9679d9e950125035c
+
+pyobjc-core==13.1 \
+    --hash=sha256:0882594c79adee620a30dcb9ef370dcc2d40c43d5039aa44432b2d36b5af00ff
+
+pyobjc-framework-libdispatch==13.1 \
+    --hash=sha256:a31961a4a9f0a9a5c592d8092177e2aefa84cfb1f4378d117896093ba1423ad6
+
+pyobjc-framework-libxpc==13.1 \
+    --hash=sha256:bfe3d473055d55761babe29b5346080853900edb3dbcdff2132f77ad74739aed
+
+pyobjc-framework-Accessibility==13.1 \
+    --hash=sha256:e92c482b65f92c2c40c314b35109ce868e28975c60ed6f8d2fb72907f4a052ee
+
+pyobjc-framework-AdServices==13.1 \
+    --hash=sha256:83f8d3c4b5d4dabfa613e6ebecb4adcd78be46eb87ceb92c5a57fb4e266222e2
+
+pyobjc-framework-AdSupport==13.1 \
+    --hash=sha256:70fae4d8e1d318350ef65b86f766960fbdc64e45875281cd8aa2474cf826b950
+
+pyobjc-framework-AppTrackingTransparency==13.1 \
+    --hash=sha256:357a1b3eecfb8c6dd2770bcae36f6b910ea5c278716ace96e8d79d2133961ddc
+
+pyobjc-framework-AudioVideoBridging==13.1 \
+    --hash=sha256:c32f26810572f999575259bd7c5b95b55f5760f296841a4f95c87dfc4c6a9d4b
+
+pyobjc-framework-AuthenticationServices==13.1 \
+    --hash=sha256:14552acb4e5c6ff1c8bc01d4b26beabb266ea8f23a8d1dfbfe0876d12e9eac70
+
+pyobjc-framework-AutomaticAssessmentConfiguration==13.1 \
+    --hash=sha256:fc1da0b5059cc89949db4057f68274fdc2157c05c309d52aa58bc61ac0c4ab46
+
+pyobjc-framework-AVKit==13.1 \
+    --hash=sha256:169b0934dd25d9baa2b9128cf4c0904e87a3a3cf193dd6bb1ec93a07d49b966c
+
+pyobjc-framework-AVFoundation==13.1 \
+    --hash=sha256:788402cd9b263f119d696466c9776530447c709b4e682eecc64fbbafa6b78874
+
+pyobjc-framework-AVRouting==13.1 \
+    --hash=sha256:42b9f9681de8c306193db651ec74bcd955c8e755c036a64c6cfa90a9d35e3941
+
+pyobjc-framework-Accounts==13.1 \
+    --hash=sha256:0dfc0c52b63999d94aada8d3c230350a3b2692d0e2e12e41347bf8d1a42e2c07
+
+pyobjc-framework-AddressBook==13.1 \
+    --hash=sha256:22e207f204353c16c668b2bebec281d29cd93aa24f19f710de898262650e59e0
+
+pyobjc-framework-AppleScriptKit==13.1 \
+    --hash=sha256:bba6acf57a27f576f7660b76726cdfa926c697567ff2606ff0970d62af88b8b9
+
+pyobjc-framework-AppleScriptObjC==13.1 \
+    --hash=sha256:567454399a7c9a6edaf13a13bcd2ccf7f685ee064dac344c562408a778101ddf
+
+pyobjc-framework-ApplicationServices==13.1 \
+    --hash=sha256:c74c5422f8511e8d0bc0d0339874c638ba006916f8741111985fbcc34ea8c1fd
+
+pyobjc-framework-Automator==13.1 \
+    --hash=sha256:82282cb14bebd5b6b258ad17552dd155bc5388e2093f3a7f4b6b4aa24618f6b7
+
+pyobjc-framework-BackgroundAssets==13.1 \
+    --hash=sha256:480bd8ebae44e2d204398f2fe658b815201889b0e58628843145897f62085b66
+
+pyobjc-framework-BrowserEngineKit==13.1 \
+    --hash=sha256:bb88eb94dfb87d46dd4ef723b6a5e6bd4f79405638c2c4a279fb2e4bdd5b1bb5
+
+pyobjc-framework-BusinessChat==13.1 \
+    --hash=sha256:a60cf5acfce29f1f9463c1f623f7333cd6605aad8a553a382708afd27b7606e1
+
+pyobjc-framework-CFNetwork==13.1 \
+    --hash=sha256:4fd42aad56a283ebbf35d41d0e0ce2764788e6fbf889d8ec5107d3c2b7d0672e
+
+pyobjc-framework-CalendarStore==13.1 \
+    --hash=sha256:ffa018a81f0e67d07a61293348669fb6141a6f3364673e7a72308fe5b30b5689
+
+pyobjc-framework-CallKit==13.1 \
+    --hash=sha256:350582d2ff32a6af72ab8efb46511837d338025b5a499c0bdda1b1eaddfa6d04
+
+pyobjc-framework-Carbon==13.1 \
+    --hash=sha256:fb080282382af8aaf745ac8f17708f5eaeded2feb8c8af1c889d7a65320b91c6
+
+pyobjc-framework-Cinematic==13.1 \
+    --hash=sha256:b72b4b3170c6694ee5059fe6f0a0db7cc43cdfbb627b2fbdab5dd931e7a069cc
+
+pyobjc-framework-ClassKit==13.1 \
+    --hash=sha256:2281c5f2092742770554145f2b275e5d821ae73c1de3ec52c185b90b49191587
+
+pyobjc-framework-CloudKit==13.1 \
+    --hash=sha256:a2785ef8194a520ce0f9b77ba0f9cd77e903f2f681612e6adde6d2a3c14b57b9
+
+pyobjc-framework-Cocoa==13.1 \
+    --hash=sha256:97c0be3d7142597a7d895fe5e79721e9d2500a472136c017f0cbf27b18d3dda1
+
+pyobjc-framework-Collaboration==13.1 \
+    --hash=sha256:307dcd93103440bfcddbfbf73c8d9cf3822eb67c451c681be611a7bc68b9c23c
+
+pyobjc-framework-ColorSync==13.1 \
+    --hash=sha256:fa98d70ee0bf27a4145c090f309a87b8da356b7f3dc2a13667217fe9966fbeeb
+
+pyobjc-framework-Contacts==13.1 \
+    --hash=sha256:0f8eb79c9d6a33fcdf5ef7b4fa2a3979ca1110d5613789c1672467b79f83c80d
+
+pyobjc-framework-ContactsUI==13.1 \
+    --hash=sha256:8d793460f5c3f95a609da0897e1c228e4a9a23d94c9d430ba950625ae9524039
+
+pyobjc-framework-CoreAudio==13.1 \
+    --hash=sha256:ba7738d35e484d95713e4ade20730a72db8855fe246a84f192d4942643723053
+
+pyobjc-framework-CoreAudioKit==13.1 \
+    --hash=sha256:18177ad569d8ba016d4cc6bdec04b99c5f65f1991bece49e2e267627fcf6b119
+
+pyobjc-framework-CoreBluetooth==13.1 \
+    --hash=sha256:86d148387e4901260f9d2654b90098d317d4651295a2c0688f0ee7f1b48aab84
+
+pyobjc-framework-CoreData==13.1 \
+    --hash=sha256:483472917dc494fa232bb1e773a4a5da84b4b59d4d11bede5c47ca83f49aeaa9
+
+pyobjc-framework-CoreHaptics==13.1 \
+    --hash=sha256:b5660950c1da77f317f74a20e1323c2388e9f03dd40511c5abb77b6cd9eb9f34
+
+pyobjc-framework-CoreLocation==13.1 \
+    --hash=sha256:e4e898c82802f3a30222e5bf0343d6a0fe9fa372c49a441336c0e1848da1041d
+
+pyobjc-framework-CoreMedia==13.1 \
+    --hash=sha256:a1030ef92817a6ee8ded1e36db23ad342f0115beb736c6af88c44cf3400117d6
+
+pyobjc-framework-CoreMediaIO==13.1 \
+    --hash=sha256:810dadb81037552f93b18d005c5a141552630fbe6034d2f03872a21f6a0714ab
+
+pyobjc-framework-CoreMIDI==13.1 \
+    --hash=sha256:0df7d30fc22b42f4707d7d85e1e25cb5fee5e1671e2bad74706169bfef1b50e9
+
+pyobjc-framework-CoreML==13.1 \
+    --hash=sha256:12bab792715ff41fdedb45133322a7e2003d27fb1f016dd007813cae2ae59a26
+
+pyobjc-framework-CoreMotion==13.1 \
+    --hash=sha256:6aa8e8c4755aec8eec022fd671d96b53ea34f2e68b5f60cc6fcd64e758351e17
+
+pyobjc-framework-CoreServices==13.1 \
+    --hash=sha256:ff8c4ea7503f45ff816eb9b29ee2ced4b8f9bd1fb459367b6b4c8a44752450a4
+
+pyobjc-framework-CoreSpotlight==13.1 \
+    --hash=sha256:bd4029619316450f5b0a8acf064caa8611f7995160b68b919b63b13a223a3dc0
+
+pyobjc-framework-CoreText==13.1 \
+    --hash=sha256:8f05dc4b00bc325a20dc50f0f446b44c4ac11d84ba1927452e8fc5fd14844587
+
+pyobjc-framework-CoreWLAN==13.1 \
+    --hash=sha256:8d3257d13c361ec66c8e45936c5397547a38c1a515e44b3cd9a58b8801faebe2
+
+pyobjc-framework-CryptoTokenKit==13.1 \
+    --hash=sha256:4b6e50ad662baa61df6c754d6c344435812c596c3ef9189c4ebf62fa9071f2f1
+
+pyobjc-framework-DataDetection==13.1 \
+    --hash=sha256:a96276b0632a6fa69ac8cc81f077af0e62545c27f6d20f0e09f9e0c3bcc70432
+
+pyobjc-framework-DeviceCheck==13.1 \
+    --hash=sha256:026e6ce2409839d77f6275008891f0d7243f995954419068968bf8325feed1a4
+
+pyobjc-framework-DeviceDiscoveryExtension==13.1 \
+    --hash=sha256:a56f27e41f4a7518b6ffe38376af5e8f444bdbf7e08960b99ab3cb9754ddeb57
+
+pyobjc-framework-DictionaryServices==13.1 \
+    --hash=sha256:653a6b19ef7822e2d253406e1c61521663e838209c14c9a3578af02bb55f62be
+
+pyobjc-framework-DiscRecording==13.1 \
+    --hash=sha256:a4289ac97e9931fadc617a409c23d3b0a75c077b02bc0401f52cd9c2895d645e
+
+pyobjc-framework-DiscRecordingUI==13.1 \
+    --hash=sha256:508a9fe6dbf81735ba620e57edc508de366f5b133e02754dc7d263bd71076c85
+
+pyobjc-framework-DiskArbitration==13.1 \
+    --hash=sha256:a14b80ce0f746285f52d0451e6277d203add5cfc627be0ec29b257984d57d482
+
+pyobjc-framework-DVDPlayback==13.1 \
+    --hash=sha256:4ef934e8bb80a9b2692c2a95137025cca3a6692a58b7c9a3026aae9887b4a108
+
+pyobjc-framework-EventKit==13.1 \
+    --hash=sha256:79faf103e40b7ad5b503fe6c488e1c3c5a07dccf5a5ac24877182b7266754d55
+
+pyobjc-framework-ExceptionHandling==13.1 \
+    --hash=sha256:8b7a8af8b7638d0f7cf2b23e258ea8ecfd6425ac7f1232a1d7347dd75a70ed66
+
+pyobjc-framework-ExecutionPolicy==13.1 \
+    --hash=sha256:7892ce2c1e8e1c10507ac4ffba583e2c160be02b9886c01cf121f4a687633cde
+
+pyobjc-framework-ExternalAccessory==13.1 \
+    --hash=sha256:88d1d9b30aed388be72e2a526f5306c977b7c2927c1e03ae856db49abbff2c38
+
+pyobjc-framework-ExtensionKit==13.1 \
+    --hash=sha256:31f30c3f9f540d30f15b640df272dc311606cfba7c661689982b64c0cb60cfd6
+
+pyobjc-framework-FileProvider==13.1 \
+    --hash=sha256:10bb66f38f278e2226256e5c21c899e27654f22627e8b00156b549bd7cf5327f
+
+pyobjc-framework-FileProviderUI==13.1 \
+    --hash=sha256:1de393dc56c3acc605dca2cc88e29ee682204d274f88d5783c293fc572b6b850
+
+pyobjc-framework-FSEvents==13.1 \
+    --hash=sha256:7c86c1e0ba0438bf4f6ff6d7b614f98a649b0170c39a4915fdff80967893756a
+
+pyobjc-framework-FSKit==13.1 \
+    --hash=sha256:374b0e33b2103fe185678e05a5efbf4b4755a299271ecba33214893aaebc5ffa
+
+pyobjc-framework-FinderSync==13.1 \
+    --hash=sha256:c8d0be378ebcad1010a16e2f5b7d1394fadb7413119090a68262f5957d865161
+
+pyobjc-framework-GameCenter==13.1 \
+    --hash=sha256:a4f7c7a2e2726e8e5c56c281d3fd6a425180ce5ce291e0335d24ab2381d6b42b
+
+pyobjc-framework-GameController==13.1 \
+    --hash=sha256:0657bae1fc066ba5c722b8f76a3e0b8508f9e14ff015d341ca935760f9bfc562
+
+pyobjc-framework-HealthKit==13.1 \
+    --hash=sha256:920ae6a8f4144861c985b16bcbe7d77f3c3f3a8dea2dc6977a4f7959f35a209b
+
+pyobjc-framework-InputMethodKit==13.1 \
+    --hash=sha256:b83c0880a54456e228fe13b3400a39c501085f40d4dbcc12552a48d0df1856aa
+
+pyobjc-framework-ImageCaptureCore==13.1 \
+    --hash=sha256:1435982778aab4765bde67aa5c702b2a92837b2e1d2a1a877e457de6c57d106a
+
+pyobjc-framework-Intents==13.1 \
+    --hash=sha256:51abc7da925a0b30dc7ac424ce3a4aa986a77abacac8cbb5a3a5c1cd294e054c
+
+pyobjc-framework-IntentsUI==13.1 \
+    --hash=sha256:621c425d5294084eeb7d6b69c70ab0f5013b8c2d5f279c901e01df0d09d63022
+
+pyobjc-framework-InstallerPlugins==13.1 \
+    --hash=sha256:36c87ce4408abc52a86ccdd1ed1f906bb4bafcb64b5eedf65c101ad855a43477
+
+pyobjc-framework-InstantMessage==13.1 \
+    --hash=sha256:b5f7b2b61a967a52cff02595a32f3b00b27f81d3d8a6c1a3eb3a2be1d146efd0
+
+pyobjc-framework-IOBluetooth==13.1 \
+    --hash=sha256:9e70b726cfed17bdb43cded30a2975b0754b6ffcb6f1683fe8589f0d8ef64321
+
+pyobjc-framework-IOBluetoothUI==13.1 \
+    --hash=sha256:a347f316c25437f25cf26562c24b19131dcc3e4301c850c9850db615377e4222
+
+pyobjc-framework-IOSurface==13.1 \
+    --hash=sha256:0bc83d3ffe88c4145432f39edd2201f9c686e6b142789c96a77cd779abbc097f
+
+pyobjc-framework-KernelManagement==13.1 \
+    --hash=sha256:14e8b9d38c0df1b62fa3021755da5cead3b2c8c28b662561e37258462bd66fa0
+
+pyobjc-framework-LatentSemanticMapping==13.1 \
+    --hash=sha256:3c306724cf412d5cbc315bb7fab5a323d0017c8b93b51ce7c070b9e145202b56
+
+pyobjc-framework-LaunchServices==13.1 \
+    --hash=sha256:3348793cc3a2046c6c64b0102d660c211eddca28a63d803c29c2601fb653b5b8
+
+pyobjc-framework-LinkPresentation==13.1 \
+    --hash=sha256:62b081ba013b1634e85eb6b832efc0470e11c6f65d26604586b274b77996d638
+
+pyobjc-framework-LocalAuthentication==13.1 \
+    --hash=sha256:6a05e19ad9c522fd751c496adcdf3468e1b69668d8fbcf17db87b3f79cc83b6e
+
+pyobjc-framework-LocalAuthenticationEmbeddedUI==13.1 \
+    --hash=sha256:3bfe6505ba2617a1ed6b1428c4c331b28c3e6ba3d3da245511c00aca0314c49b
+
+pyobjc-framework-MailKit==13.1 \
+    --hash=sha256:b3f37e726c0475c04f4d3f1443f3e8bbb104c5a8e99ebc70d4a08cba7908f9e7
+
+pyobjc-framework-MapKit==13.1 \
+    --hash=sha256:fd31753e1ea3277d0a90b87d6c2d5837040aeebdabc9733049e9e8b02babba1d
+
+pyobjc-framework-MediaAccessibility==13.1 \
+    --hash=sha256:96c07c00d784234a6d09d499e6d4d60bc4bcfb4603c01fa2a96d118af3139908
+
+pyobjc-framework-MediaExtension==13.1 \
+    --hash=sha256:b647c59ae1b63924a5ee6f0f6d915969375d41d07933dac6ce857fdbcb7d17fd
+
+pyobjc-framework-MediaLibrary==13.1 \
+    --hash=sha256:83169b085bb490f3f040c6b62a6813f25327a1d25ef81efa80f6340998dfd742
+
+pyobjc-framework-MediaPlayer==13.1 \
+    --hash=sha256:1feb253e9b6586ae6fe4717c1a0b0d3efd8d055086f238e9c1598030f6cbb5f0
+
+pyobjc-framework-MediaToolbox==13.1 \
+    --hash=sha256:1713375a321775608dd559cf374786f7a21e83be255d7a9dd290303b7690ae8e
+
+pyobjc-framework-Metal==13.1 \
+    --hash=sha256:0fa1f98c89d6aecaa4652105ead2cc47df6f11248b661339a18e6004f47f31ba
+
+pyobjc-framework-MetalFX==13.1 \
+    --hash=sha256:13159eb9b3859065bff19ca5a2c4dfee1e74bab6b372d086d87435c72340391a
+
+pyobjc-framework-MetalKit==13.1 \
+    --hash=sha256:a5d1cccb81dfc0a31366f4ddba7c187778cb045e88f7ae8328fc7fc9e78f4271
+
+pyobjc-framework-MetalPerformanceShaders==13.1 \
+    --hash=sha256:b7513fa38238c4514e6d3a07c07153ce08c2d90d212e7432f844ed34d43548d9
+
+pyobjc-framework-MetalPerformanceShadersGraph==13.1 \
+    --hash=sha256:dc4eb5ccff03d23cb9ddcd4c27f944f31c5c694cd8ce128f637967678c931ed6
+
+pyobjc-framework-MetricKit==13.1 \
+    --hash=sha256:b66c02d09e7fc79fd8a01206d1419fe9d1491e50ed7ff4cb31c2846e6dede6ed
+
+pyobjc-framework-MLCompute==13.1 \
+    --hash=sha256:2acdeef2ef9bb106fe64bb602b5235a1b71859c660cedc6f50c943045f795ddc
+
+pyobjc-framework-ModelIO==13.1 \
+    --hash=sha256:0dbf89490b15cd7b97a192b19a622ba6c12796a94bd2b9379c85064845e72971
+
+pyobjc-framework-MultipeerConnectivity==13.1 \
+    --hash=sha256:e24d9f0cae9efb539112ca00a560e82685107632cc1b35db9dc088a6d38f182b
+
+pyobjc-framework-NaturalLanguage==13.1 \
+    --hash=sha256:cfe61ec01ff5df0448b2780ae2db1eed93b9ed622e8c316be8b9f8e3a7aff9df
+
+pyobjc-framework-NetFS==13.1 \
+    --hash=sha256:a49b20bcd1ad4c81b48751efeda52415e1af308dae49647d38ffacbd4e54ca89
+
+pyobjc-framework-Network==13.1 \
+    --hash=sha256:8de06e083f93cd4e0d9b2abdaff066ad0f872454fd6de775c74cb1193efc062f
+
+pyobjc-framework-NetworkExtension==13.1 \
+    --hash=sha256:36cab4d2eca151828147929b931fabcfd86e7b26d62e100c63214895c4ef42c0
+
+pyobjc-framework-NotificationCenter==13.1 \
+    --hash=sha256:c17a11ac9a03daa18c59885ebee949ad41b83968159d154d7393748316861694
+
+pyobjc-framework-OpenDirectory==13.1 \
+    --hash=sha256:80a6ae61557c5391e772c0679f2cc023b34a2c525fe46dc4d6e04440b861301b
+
+pyobjc-framework-OSAKit==13.1 \
+    --hash=sha256:28ee354200b40bc16b9883ff88d7b4de4d4bfaa0cf239ab14bf002a59c821258
+
+pyobjc-framework-OSLog==13.1 \
+    --hash=sha256:f07076706b57580ae2d099652735f4923136485589cd7a14da3f213576e71ded
+
+pyobjc-framework-PassKit==13.1 \
+    --hash=sha256:98420d3867b3915f83c49d9ebdf5a5d42a6e3e956b54f6bb9bdf047b93356d74
+
+pyobjc-framework-PencilKit==13.1 \
+    --hash=sha256:cca403015cdb7641cc23546012351d98b7902f77bedaea0b6fd1cbe089a2b249
+
+pyobjc-framework-PHASE==13.1 \
+    --hash=sha256:b4abf9ead17d36f07ca8dd198c672000231cbaf17ba0d2691457ab546e911648
+
+pyobjc-framework-Photos==13.1 \
+    --hash=sha256:626430ed4087952bb98afd31758a8cd70508ca5c91b5c4c2ee849ec5e9447a2f
+
+pyobjc-framework-PhotosUI==13.1 \
+    --hash=sha256:b6549a684fbb1508d0ecabf6eafc1c9845869f062b912b9bea779b9c1cd923ba
+
+pyobjc-framework-PreferencePanes==13.1 \
+    --hash=sha256:e9ea3d111cba73240111f8cc2f1a20d917497d44bf55b48712ef3eb146537170
+
+pyobjc-framework-PushKit==13.1 \
+    --hash=sha256:b8af3e2b021b19a6fe2168233f4a32dbfa16efd0911be04a83886e34368708b2
+
+pyobjc-framework-Quartz==13.1 \
+    --hash=sha256:c7806ed9f79778b2668c79ce8dc1bc540bfc1de0f77a143eea289dcc078ffb77
+
+pyobjc-framework-QuickLookThumbnailing==13.1 \
+    --hash=sha256:5c3261d609b6a0b28a9a16ccbfd539bba3b8bcdd83a162135e67b7d54dd24863
+
+pyobjc-framework-ReplayKit==13.1 \
+    --hash=sha256:e1c6903c0eb2b36c97683b6a885dc7de13bbf3bf315c6ffd03c31c11e750b8c9
+
+pyobjc-framework-SafetyKit==13.1 \
+    --hash=sha256:aea968ec63180851cacd0fc9e05afbaa730f29162554773fb991722cf4809ac3
+
+pyobjc-framework-SafariServices==13.1 \
+    --hash=sha256:d4b902c7ab0e184cfd92db0495135d35206e165f6d38ccbfeb50b171651d2a51
+
+pyobjc-framework-ScreenSaver==13.1 \
+    --hash=sha256:921be17122ce783a8ef8f1d1c005d3f63a342f76a114e5ccc40772c80dd16701
+
+pyobjc-framework-ScreenTime==13.1 \
+    --hash=sha256:bc7a2da98b7ed779ba515bb0a8086a596cd2c01729af2600a2c82d803daa1e8b
+
+pyobjc-framework-ScriptingBridge==13.1 \
+    --hash=sha256:d8b1e66bdecfbaa940faef8ca0e8975afa3892aa04f58ea28c7a1128856e2ea6
+
+pyobjc-framework-Security==13.1 \
+    --hash=sha256:9040f43f0ebda725f120b9d9aa435d875a42069e619a831304807530827af1d9
+
+pyobjc-framework-SecurityFoundation==13.1 \
+    --hash=sha256:2fb36ec7f995e59ca12b8eff34b63180accfc2d57c2a7a37c1d32266cf63eeba
+
+pyobjc-framework-SecurityInterface==13.1 \
+    --hash=sha256:42ad290f1eba5de0d5b9dd887a4b24980a39423b6501c5dc97410d023d74c43f
+
+pyobjc-framework-SecurityUI==13.1 \
+    --hash=sha256:9433c233c4a501ba7c7ff156a1893eee17c156b3ba05fbb150c75e78861b58ea
+
+pyobjc-framework-SearchKit==13.1 \
+    --hash=sha256:66400554358f69e2bf1a0cd4e5b63f4b0812e307883669e13b63d81dfa7422d6
+
+pyobjc-framework-ServiceManagement==13.1 \
+    --hash=sha256:6391dfc1199093782d8de0b1195221de10db7e142ee5a7c24b03a39d3af735c7
+
+pyobjc-framework-ShazamKit==13.1 \
+    --hash=sha256:f99cde3382b87a9a8e051393bae539024cadb185fd93c785e3f7102d628bb63d
+
+pyobjc-framework-Social==13.1 \
+    --hash=sha256:b8dadd83cfc3cc032ed2119e12f44127d76afb85fc6e82aff31201fe0c8bf487
+
+pyobjc-framework-Speech==13.1 \
+    --hash=sha256:35e3855011918a6a7aa2d0733aa9e7d99ca69cb4f99d17eb8a4399eafcb8479d
+
+pyobjc-framework-SpriteKit==13.1 \
+    --hash=sha256:2aefe72b3aa5ccc220fd402ba0f109f34a567a71f2574bf2d38154b0e012c27e
+
+pyobjc-framework-StoreKit==13.1 \
+    --hash=sha256:be062faf2ee21fab9fff344a69e648b4df7e0adfd7208cea15fec29b72f724fb
+
+pyobjc-framework-SyncServices==13.1 \
+    --hash=sha256:9a8c65a8193a85d0327563acd797571340b9abdf37a5d5057f1d2c9536f40d57
+
+pyobjc-framework-SystemConfiguration==13.1 \
+    --hash=sha256:c07465ce4311ddc71a1e03e6f6a5a259cc5f55150c4eeb147621e7c71f9683a9
+
+pyobjc-framework-WebKit==13.1 \
+    --hash=sha256:8e3b7ad228dfe609b8d608d7c26512f1fd06333b3ce4e93453fd1d4b9c038b7a
+
+pyobjc-framework-GameKit==13.1 \
+    --hash=sha256:189a48282fa3844280b22cd967257e0e061097a60701129de067836c643ae37b
+
+pyobjc-framework-GameplayKit==13.1 \
+    --hash=sha256:4f959c2a9fd0dd7af22690b94050dbc28abd8905f8b90076b5582913b6eae570
+
+pyobjc-framework-SceneKit==13.1 \
+    --hash=sha256:d298c2194d7ace70ff2480b3553d3524a389188176d66113899576ed34b6a518
+
+pyobjc-framework-SensitiveContentAnalysis==13.1 \
+    --hash=sha256:1c17c21d6c7d90f4f7f10fed05ea638fa46f031b8639f15e22af2a4901c53066
+
+pyobjc-framework-SharedWithYouCore==13.1 \
+    --hash=sha256:ad5d2d3495e38bd91e7f1b39493dc16df53b4e1e6714a03abe310c6e38b505df
+
+pyobjc-framework-SharedWithYou==13.1 \
+    --hash=sha256:c05a958c4f77a83a796929ed91464f658ab8475d89a9acbd63719c74cfb8e623
+
+pyobjc-framework-SoundAnalysis==13.1 \
+    --hash=sha256:4b61b468c7225b30a0f2778c40fda28c7af6e7ab75eeb68fa77a07f4e37a1b55
+
+pyobjc-framework-ScreenCaptureKit==13.1 \
+    --hash=sha256:f8ac6398261198f793998dfe059740a33d444d4410a2ad1b4734af578f42857e
+
+pyobjc-framework-Symbols==13.1 \
+    --hash=sha256:d5648d82af96ee72a88a2f991200f02c0da9acae77b41a02124f25aceb347ea0
+
+pyobjc-framework-SystemExtensions==13.1 \
+    --hash=sha256:4b740f6d23efaeca66d3546551b2f54442ce2b87909f74ddb6f71f098fb152f4
+
+pyobjc-framework-ThreadNetwork==13.1 \
+    --hash=sha256:2c88bcb0474cc164f7fe36e0206aeaaa84096365e4a6b923aac53d325f630f75
+
+pyobjc-framework-UniformTypeIdentifiers==13.1 \
+    --hash=sha256:ce86daab419e96faece6dc6a707f4173cc4823ccdd7649e17fc36d08b8e632c6
+
+pyobjc-framework-UserNotifications==13.1 \
+    --hash=sha256:a38c3584352450515b90b49217b348f16e9b54fb94d4184ee5c3de90d74eee44
+
+pyobjc-framework-UserNotificationsUI==13.1 \
+    --hash=sha256:27a5e7f8d9178a7111e3aac99b27ef54ac8586d3e01de8ca146acbc97603c064
+
+pyobjc-framework-VideoSubscriberAccount==13.1 \
+    --hash=sha256:04b4f6be4c3f2c9ad1418117334de5f9584e98a06bf58f5324e511641d0a5d7a
+
+pyobjc-framework-VideoToolbox==13.1 \
+    --hash=sha256:4f0e2f4d0acb385b4f48137ad46de69793813eeb147bcbfd72f521d331d2b9aa
+
+pyobjc-framework-Virtualization==13.1 \
+    --hash=sha256:d527a41c3c76a8906fd5163e847bfe942023f8123f58e36d26daec6955d8d90a
+
+pyobjc-framework-Vision==13.1 \
+    --hash=sha256:f122e8fe9ae25b1b727c2deb0e89165d4736644936a9b35e2be106484c5fd8b4
+
+pyobjc-framework-iTunesLibrary==13.1 \
+    --hash=sha256:9dba1ab30bffba171032e319658f8f82544e2197dd759bdeb8121444dddb4b36

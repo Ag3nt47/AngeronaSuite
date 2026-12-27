@@ -20,18 +20,22 @@ from zipfile import ZipFile
 
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
-from packaging.tags import compatible_tags, cpython_tags, parse_tag
+from packaging.tags import Tag, compatible_tags, cpython_tags, parse_tag
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
 
 _PIN = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s#]+)$")
-TARGET = {
+CPYTHON_312 = {
     "implementation_name": "cpython", "implementation_version": "3.12.0",
+    "platform_python_implementation": "CPython", "python_full_version": "3.12.0",
+    "python_version": "3.12",
+}
+TARGET = {
+    **CPYTHON_312,
     "os_name": "nt", "platform_machine": "AMD64", "platform_release": "10",
     "platform_system": "Windows", "platform_version": "10.0",
-    "platform_python_implementation": "CPython", "python_full_version": "3.12.0",
-    "python_version": "3.12", "sys_platform": "win32",
+    "sys_platform": "win32",
 }
 _TAGS = frozenset(cpython_tags((3, 12), abis=("cp312",), platforms=("win_amd64",))) | frozenset(
     compatible_tags((3, 12), interpreter="cp312", platforms=("win_amd64",))
@@ -47,7 +51,7 @@ class Wheel:
     extras: frozenset[str]
 
 
-def _metadata(path: Path) -> Wheel:
+def read_wheel_metadata(path: Path, *, supported_tags: frozenset[Tag] = _TAGS) -> Wheel:
     info = path.lstat()
     if (
         not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
@@ -56,8 +60,8 @@ def _metadata(path: Path) -> Wheel:
     ):
         raise ValueError(f"wheel is not a bounded plain single-link file: {path.name}")
     name, version, _build, tags = parse_wheel_filename(path.name)
-    if not tags & _TAGS:
-        raise ValueError(f"wheel is incompatible with CPython 3.12/Windows x86-64: {path.name}")
+    if not tags & supported_tags:
+        raise ValueError(f"wheel is incompatible with the CPython 3.12 target: {path.name}")
     with ZipFile(path) as archive:
         entries = archive.infolist()
         metadata = [item for item in entries if item.filename.count("/") == 1
@@ -84,7 +88,7 @@ def _metadata(path: Path) -> Wheel:
     ):
         raise ValueError(f"wheel METADATA identity does not match its filename: {path.name}")
     python = document.get_all("Requires-Python", [])
-    if len(python) > 1 or (python and not SpecifierSet(python[0]).contains(TARGET["python_full_version"])):
+    if len(python) > 1 or (python and not SpecifierSet(python[0]).contains(CPYTHON_312["python_full_version"])):
         raise ValueError(f"wheel Requires-Python excludes the target: {path.name}")
     requirements = document.get_all("Requires-Dist", [])
     extras = frozenset(canonicalize_name(extra) for extra in document.get_all("Provides-Extra", []))
@@ -93,7 +97,9 @@ def _metadata(path: Path) -> Wheel:
     return Wheel(path, name, version, tuple(Requirement(row) for row in requirements), extras)
 
 
-def validate_closure(selected: list[Wheel], provided: list[Wheel]) -> None:
+def validate_closure(
+    selected: list[Wheel], provided: list[Wheel], *, environment: dict[str, str] = TARGET,
+) -> None:
     """Prove the exact selected graph for the declared target, never the host.
 
     Explicit local build wheels may satisfy edges without entering the external
@@ -112,14 +118,15 @@ def validate_closure(selected: list[Wheel], provided: list[Wheel]) -> None:
         contexts = {"", *extras[name]}
         for requirement in artifact.requirements:
             if requirement.marker and not any(
-                requirement.marker.evaluate({**TARGET, "extra": extra}) for extra in contexts
+                requirement.marker.evaluate({**environment, "extra": extra}) for extra in contexts
             ):
                 continue
             dependency = canonicalize_name(requirement.name)
             if requirement.url:
                 raise ValueError(f"{name}: active direct-URL dependency is not an audited wheel pin: {requirement}")
             if dependency not in wheels:
-                raise ValueError(f"{name}: missing target dependency {requirement} (CPython 3.12/win_amd64)")
+                raise ValueError(f"{name}: missing target dependency {requirement} "
+                                 f"(CPython 3.12/{environment['sys_platform']})")
             target = wheels[dependency]
             if not requirement.specifier.contains(target.version, prereleases=True):
                 raise ValueError(f"{name}: pinned {dependency}=={target.version} does not satisfy {requirement}")
@@ -167,8 +174,8 @@ def build_lock(constraints: Path, wheelhouse: Path, *, provided_wheels: tuple[Pa
                 f"{name}=={version}: expected exactly one selected wheel, found {len(matches)}"
             )
         pins.append((name, version))
-        selected.append(_metadata(matches[0]))
-    validate_closure(selected, [_metadata(path) for path in provided_wheels])
+        selected.append(read_wheel_metadata(matches[0]))
+    validate_closure(selected, [read_wheel_metadata(path) for path in provided_wheels])
     output = [
         "# Generated by tools/build_release_hash_lock.py.",
         "# Target: CPython 3.12, Windows x86-64. Refresh only after review.",
