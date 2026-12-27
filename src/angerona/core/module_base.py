@@ -1371,6 +1371,9 @@ class BaseModule:
             publisher = getattr(self, "_mesh_publishers", {}).get(event.module)
             if publisher is not None:
                 publisher(event)
+            elif (type(self._bus) is EventBus and event.severity >= Severity.HIGH
+                  and event.module == self.name and self._bus.integrity_enabled):
+                self._bus.publish(event, _module_source=self)
             else:
                 self._bus.publish(event)
 

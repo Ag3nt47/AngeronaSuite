@@ -193,6 +193,10 @@ STEPS: tuple[Step, ...] = (
                 note="On by default. Slow routine scans when the dashboard or CPU is busy; "
                      "urgent alerts and responses keep their normal priority.",
             ),
+            Field("check", "auto_scan_on_alert", "Auto-scan after verified local alerts",
+                  note="Off by default. Scan Center reviews local listeners and network posture "
+                       "after active High or Critical alerts, at most once every five minutes. "
+                       "It sends no probes and makes no changes."),
             Field("check", "holographic_orb_enabled", "Enable the minimized holographic globe"),
             Field("action", "reset_orb", "Reset globe position to the active-screen corner"),
         ),

@@ -38,6 +38,7 @@ import os
 import secrets
 import threading
 import time
+import weakref
 from collections import OrderedDict, deque
 from itertools import islice
 from dataclasses import dataclass, field
@@ -253,6 +254,10 @@ class EventBus:
         self._priority_ring: Deque[tuple[int, int, Event]] = deque(
             maxlen=max(1, int(priority_ring_size))
         )
+        # Optional advisory scans can distinguish a live module publication
+        # from ordinary bus input on installations without the telemetry mesh.
+        # Do not serialize producer identities or extend their lifetimes.
+        self._priority_origins: dict[int, weakref.ReferenceType] = {}
         self._lock:      threading.RLock           = threading.RLock()
         self._authority: Optional[BusAuthority]    = None   # G3-A
         self._mesh_required = False
@@ -460,8 +465,9 @@ class EventBus:
                     self._subscriber_stats.pop(id(registered), None)
                     break
 
-    def publish(self, event: Event) -> None:
+    def publish(self, event: Event, *, _module_source=None) -> None:
         if self._mesh_required:
+            _module_source = None
             details = json.loads(self._event_payload(event))["details"]
             details.pop("response_contract", None)
             details.update(response_authorized=False, response_authority="unattributed-advisory",
@@ -469,9 +475,9 @@ class EventBus:
                            unattributed_module=str(event.module)[:160])
             event = dataclasses.replace(event, module="Unattributed local producer", details=details,
                                         mesh_sig="", mesh_peer="", hmac_sig="")
-        self._deliver(event)
+        self._deliver(event, module_source=_module_source)
 
-    def _deliver(self, event: Event, *, mesh_admitted=None) -> None:
+    def _deliver(self, event: Event, *, mesh_admitted=None, module_source=None) -> None:
         # A frozen dataclass still contains mutable details. Never retain a
         # caller-owned dictionary after signing or issuing a live receipt.
         event = dataclasses.replace(event, details=copy.deepcopy(event.details))
@@ -497,6 +503,12 @@ class EventBus:
             self._revision += 1
             if event.severity >= Severity.HIGH:
                 self._priority_revision += 1
+                self._priority_origins.pop(self._priority_revision - self._priority_ring.maxlen, None)
+                if module_source is not None:
+                    try:
+                        self._priority_origins[self._priority_revision] = weakref.ref(module_source)
+                    except TypeError:
+                        pass  # Missing provenance must never interrupt event delivery.
                 self._priority_ring.append(
                     (self._revision, self._priority_revision, event)
                 )
@@ -618,6 +630,28 @@ class EventBus:
         """
         with self._lock:
             return self._priority_revision
+
+    def verified_local_alert(self, revision: int, event: Event, producer: object) -> bool:
+        """Check a retained priority publication for read-only review.
+
+        In-process provenance is advisory and grants no response authority.
+        Mesh installations still require the live, generation-bound receipt.
+        """
+        with self._lock:
+            offset = self._priority_revision - revision
+            if (producer is None or not 0 <= offset < len(self._priority_ring)
+                    or self._priority_ring[-1 - offset][2] is not event
+                    or is_remote_observe_only(event)):
+                return False
+            if self._mesh_required:
+                if not event.mesh_sig:
+                    return False
+            else:
+                origin = self._priority_origins.get(revision)
+                if (self._authority is None or not event.hmac_sig
+                        or origin is None or origin() is not producer):
+                    return False
+        return self.verify(event) is True
 
     def priority_since(self, revision: int) -> tuple[int, List[Event], bool]:
         """Atomically return HIGH/CRITICAL events after a priority revision.

@@ -245,10 +245,10 @@ def _startup_recovery_settings(raw: str) -> tuple[bool, bool]:
 def _settings_document(raw: str) -> tuple[dict, bool]:
     """Preserve legacy settings while detecting ambiguity in top-level scan consent."""
     duplicate_scan_policy = False
-    duplicate_community_policy: set[str] = set()
+    duplicate_opt_ins: set[str] = set()
 
     def object_with_duplicates(pairs):
-        nonlocal duplicate_scan_policy, duplicate_community_policy
+        nonlocal duplicate_scan_policy, duplicate_opt_ins
         values = dict(pairs)
         # The decoder calls the hook from the innermost object to the root.
         # The final hook on an object document therefore describes only its top-level keys.
@@ -256,8 +256,8 @@ def _settings_document(raw: str) -> tuple[dict, bool]:
             sum(key == name for key, _value in pairs) > 1
             for name in ("spyware_scan_auto_enabled", "spyware_scan_auto_scope")
         )
-        duplicate_community_policy = {
-            name for name in ("community_rules_enabled", "community_playbooks_enabled",
+        duplicate_opt_ins = {
+            name for name in ("community_rules_enabled", "community_playbooks_enabled", "auto_scan_on_alert",
                               "watchdog3_unsigned_enabled")
             if sum(key == name for key, _value in pairs) > 1
         }
@@ -266,7 +266,7 @@ def _settings_document(raw: str) -> tuple[dict, bool]:
     data = json.loads(raw, object_pairs_hook=object_with_duplicates)
     if type(data) is not dict:
         raise ValueError("Settings must be a JSON object.")
-    for name in duplicate_community_policy:
+    for name in duplicate_opt_ins:
         # Malformed watchdog consent is also advertised as degraded below.
         data[name] = None if name == "watchdog3_unsigned_enabled" else False
     return data, duplicate_scan_policy
@@ -433,6 +433,7 @@ class Config:
     ui_motion_enabled: bool = True                # polished panel reveals; OS reduced-motion still wins
     ui_compact_header: bool = True                # fold header destinations into hover-opening tree menus
     adaptive_scan_pacing_enabled: bool = True     # pace routine scans when dashboard/host is busy
+    auto_scan_on_alert: bool = False              # opt-in local listener and network posture review
     dashboard_display: str = "standard"           # "standard" | "orbital" (optional visual overview)
     dashboard_mode: str = "classic"              # "classic" | "flow" (Local SOC workspace)
     holographic_orb_enabled: bool = True          # minimized-window token + radial service controls
@@ -1083,6 +1084,7 @@ class Config:
                     data, "ui_compact_header", cfg.ui_compact_header)
                 cfg.adaptive_scan_pacing_enabled = _bool_setting(
                     data, "adaptive_scan_pacing_enabled", cfg.adaptive_scan_pacing_enabled)
+                cfg.auto_scan_on_alert = _bool_setting(data, "auto_scan_on_alert", False)
                 display = str(data.get("dashboard_display", "standard")).strip().lower()
                 cfg.dashboard_display = display if display in {"standard", "orbital"} else "standard"
                 requested_dashboard = str(
@@ -1335,6 +1337,8 @@ class Config:
                 raise ValueError(f"{name} must be a boolean")
         if type(self.watchdog3_unsigned_enabled) is not bool:
             raise ValueError("watchdog3_unsigned_enabled must be a boolean")
+        if type(self.auto_scan_on_alert) is not bool:
+            raise ValueError("auto_scan_on_alert must be a boolean")
         self.validate_shadow_storage_settings()
         self.validate_normal_log_settings()
         self.validate_telemetry_storage_settings()
@@ -1486,6 +1490,7 @@ class Config:
                     "ui_motion_enabled":     self.ui_motion_enabled,
                     "ui_compact_header":     self.ui_compact_header,
                     "adaptive_scan_pacing_enabled": self.adaptive_scan_pacing_enabled,
+                    "auto_scan_on_alert":     self.auto_scan_on_alert,
                     "dashboard_display":     self.dashboard_display,
                     "dashboard_mode":        self.dashboard_mode,
                     "holographic_orb_enabled": self.holographic_orb_enabled,

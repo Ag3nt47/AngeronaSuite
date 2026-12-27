@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -28,6 +29,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from angerona.core.automatic_scan import (
+    COMPONENT_SECONDS, COOLDOWN_SECONDS, MAX_CANDIDATES, eligible_alert,
+)
 from angerona.gui.animations import begin_loading, finish_loading, update_loading
 
 
@@ -50,11 +54,15 @@ class ScanCenterPanel(QFrame):
     result_ready = Signal(object)
     progress_ready = Signal(object)
     error_ready = Signal(str)
+    auto_started = Signal(object)
+    auto_finished = Signal(object, object)
 
-    def __init__(self, *, bus=None, parent=None) -> None:
+    def __init__(self, *, bus=None, config=None, manager=None, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("Panel")
         self.bus = bus
+        self._config = config
+        self._manager = manager
         self._busy = False
         self._cancellation = None
         self._result: dict[str, object] | None = None
@@ -95,6 +103,7 @@ class ScanCenterPanel(QFrame):
         self._scope.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self._scope.setStyleSheet("color:#9fb3c8;")
         root.addWidget(self._scope)
+        self._setup_auto_scan(root)
 
         target = QFrame()
         target.setObjectName("Card")
@@ -323,12 +332,224 @@ class ScanCenterPanel(QFrame):
                 self.findings.setColumnWidth(column, column_width)
 
         min_height = 540 if action_mode == "wide" else 660 if action_mode == "two" else 820
-        self._content.setMinimumHeight(min_height)
+        self._content.setMinimumHeight(min_height + 145)
         self._content.updateGeometry()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._apply_responsive_layout(event.size().width())
+
+    def _setup_auto_scan(self, root: QVBoxLayout) -> None:
+        self._auto_result: dict | None = None
+        self._auto_cancellation = None
+        self._auto_worker_thread: threading.Thread | None = None
+        self._auto_next_time = 0.0
+        self._auto_closed = False
+        self._auto_revision = 0
+        self._auto_timer = QTimer(self)
+        self._auto_timer.setInterval(3000)
+        self._auto_timer.timeout.connect(self._poll_auto_scan)
+        self.auto_started.connect(self._on_auto_started)
+        self.auto_finished.connect(self._on_auto_finished)
+
+        card = QFrame()
+        card.setObjectName("Card")
+        layout = QVBoxLayout(card)
+        self.auto_scan_checkbox = QCheckBox("Auto-scan on verified alerts")
+        layout.addWidget(self.auto_scan_checkbox)
+        scope = QLabel(
+            "After a local High or Critical active alert, review listeners and network "
+            "settings at most once every five minutes. No files, Defender, probes or "
+            "changes. Turn off to cancel. Manual scans take priority."
+        )
+        scope.setWordWrap(True)
+        layout.addWidget(scope)
+        self.auto_scan_status = QLabel()
+        self.auto_scan_status.setWordWrap(True)
+        self.auto_scan_status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.auto_scan_status)
+        self.auto_report_button = QPushButton("View latest auto-scan")
+        self.auto_report_button.setEnabled(False)
+        self.auto_report_button.clicked.connect(self._show_automatic_report)
+        layout.addWidget(self.auto_report_button)
+        root.addWidget(card)
+
+        self.auto_scan_checkbox.toggled.connect(self._toggle_auto_scan)
+        self.refresh_auto_scan_setting()
+
+    def refresh_auto_scan_setting(self) -> None:
+        """Apply consent saved by the separate full setup wizard."""
+        if self._auto_closed:
+            return
+        available = bool(
+            self._config is not None and self._manager is not None
+            and not getattr(self._config, "settings_degraded", False)
+            and getattr(self.bus, "integrity_enabled", False) is True
+        )
+        self.auto_scan_checkbox.setEnabled(available)
+        enabled = available and getattr(self._config, "auto_scan_on_alert", False) is True
+        with QSignalBlocker(self.auto_scan_checkbox):
+            self.auto_scan_checkbox.setChecked(enabled)
+        if enabled:
+            if not self._auto_timer.isActive():
+                # Ignore alerts that arrived before the operator opted in.
+                self._auto_revision = self.bus.priority_revision()
+                self._auto_timer.start()
+                self._refresh_auto_status()
+        else:
+            self._auto_timer.stop()
+            if self.auto_scan_busy:
+                self._auto_cancellation.cancel()
+            self.auto_scan_status.setText("Off" if available else "Unavailable in this session")
+
+    @property
+    def auto_scan_busy(self) -> bool:
+        return self._auto_cancellation is not None
+
+    def _toggle_auto_scan(self, enabled: bool) -> None:
+        if self._auto_closed or self._config is None:
+            return
+        self._config.auto_scan_on_alert = enabled
+        if not enabled:
+            self.refresh_auto_scan_setting()
+        try:
+            self._config.save()
+        except Exception:
+            self._config.auto_scan_on_alert = False
+            self.refresh_auto_scan_setting()
+            self.auto_scan_status.setText("Off for this session. Could not save the setting.")
+            return
+        if enabled:
+            self.refresh_auto_scan_setting()
+
+    def _refresh_auto_status(self) -> None:
+        remaining = int(self._auto_next_time - time.monotonic())
+        state = f"Cooldown · {remaining}s left" if remaining > 0 else "Waiting for a verified alert"
+        if self._auto_result is not None:
+            count = len(self._auto_result.get("findings", []))
+            state += f" · Latest review {self._auto_result['status']} · {count} findings"
+        if self.auto_scan_status.text() != state:
+            self.auto_scan_status.setText(state)
+
+    def _poll_auto_scan(self) -> None:
+        if self._auto_closed or not self._auto_timer.isActive():
+            return
+        previous, self._auto_revision = self._auto_revision, self.bus.priority_revision()
+        if (self._config.auto_scan_on_alert is not True
+                or getattr(self._config, "settings_degraded", False)):
+            self.refresh_auto_scan_setting()
+            return
+        if self._manager.ugcap_paused:
+            if self.auto_scan_busy:
+                self._auto_cancellation.cancel()
+            self.auto_scan_status.setText("Automatic review paused")
+            return
+        if self.auto_scan_busy:
+            return
+        self._refresh_auto_status()
+        if (self._busy or previous == self._auto_revision
+                or time.monotonic() < self._auto_next_time
+                or getattr(getattr(self._manager, "_curated_tools_controller", None), "_busy", False)):
+            return
+
+        from angerona.core.security_scan_center import ScanCancellationToken
+
+        token = self._auto_cancellation = ScanCancellationToken()
+        cursor = max(previous, self._auto_revision - MAX_CANDIDATES)
+        self._auto_worker_thread = threading.Thread(
+            target=self._run_auto_scan, args=(cursor, token),
+            name="AngeronaAutomaticReview", daemon=True,
+        )
+        try:
+            self._auto_worker_thread.start()
+        except RuntimeError:
+            self._auto_worker_thread = None
+            self._auto_cancellation = None
+            self.auto_scan_status.setText("Could not start the automatic review worker.")
+
+    def _run_auto_scan(self, cursor, token) -> None:
+        from angerona.core.security_scan_center import SecurityScanCenter
+
+        report = None
+        started = False
+        try:
+            _, records, _ = self.bus.priority_records_since(cursor)
+            for revision, event in records[:MAX_CANDIDATES]:
+                if token.cancelled:
+                    return
+                if eligible_alert(self.bus, self._manager, revision, event):
+                    break
+            else:
+                return
+            if token.cancelled or self._manager.ugcap_paused:
+                return
+            started = _emit_if_accepting(self, "auto_started", token)
+            if not started:
+                return
+            service = SecurityScanCenter(max_duration_seconds=COMPONENT_SECONDS)
+            listeners = service.audit_listening_exposure(cancellation=token)
+            if token.cancelled or self._manager.ugcap_paused:
+                token.cancel()
+                return
+            posture = service.summarize_network_posture(cancellation=token)
+            report = self._merge_scan_results(listeners, posture)
+            report["operation"] = "automatic_local_review"
+        except Exception:
+            if not started:
+                return
+            report = {
+                "operation": "automatic_local_review", "status": "error",
+                "errors": ["Automatic review failed."], "summary": {},
+                "findings": [], "components": [],
+            }
+        finally:
+            _emit_if_accepting(self, "auto_finished", token, report)
+
+    def _on_auto_started(self, token) -> None:
+        if token is self._auto_cancellation and not self._auto_closed:
+            self._auto_next_time = time.monotonic() + COOLDOWN_SECONDS
+            if not token.cancelled:
+                self.auto_scan_status.setText("Reviewing local listeners and network settings…")
+
+    def _on_auto_finished(self, token, report) -> None:
+        if token is not self._auto_cancellation:
+            return
+        self._auto_cancellation = self._auto_worker_thread = None
+        if self._auto_closed or not self._auto_timer.isActive():
+            return
+        if token.cancelled:
+            self.auto_scan_status.setText("Automatic review cancelled")
+            return
+        if report is not None:
+            self._auto_result = report
+            self.auto_report_button.setEnabled(True)
+        self._refresh_auto_status()
+
+    def _show_automatic_report(self) -> None:
+        if self._auto_result is None:
+            return
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Latest automatic review")
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Local listeners and network settings · {self._auto_result['status']}")
+        summaries = [f"{item['status'].title()} · {item.get('summary', '')}"
+                     for item in self._auto_result["components"]]
+        dialog.setInformativeText("\n".join(summaries + self._auto_result["errors"]))
+        lines = []
+        for item in self._auto_result["findings"]:
+            lines.append(f"{item.get('severity', '').upper()} · {item.get('title', '')}")
+            lines.extend(item.get("evidence", []))
+            lines.extend(item.get("remediation", []))
+            lines.append("")
+        if lines:
+            dialog.setDetailedText("\n".join(lines))
+        dialog.exec()
+
+    def shutdown_auto_scan(self) -> None:
+        self._auto_closed = True
+        self._auto_timer.stop()
+        if self.auto_scan_busy:
+            self._auto_cancellation.cancel()
 
     def _service(self):
         from angerona.core.security_scan_center import SecurityScanCenter
@@ -487,6 +708,8 @@ class ScanCenterPanel(QFrame):
         except Exception as exc:
             self._apply_error(str(exc))
             return
+        if self.auto_scan_busy:
+            self._auto_cancellation.cancel()
         self._busy = True
         self._cancellation = cancellation
         self.stop_button.setEnabled(True)
@@ -659,6 +882,7 @@ class ScanCenterPanel(QFrame):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt signature
         self._accept_async_results = False
+        self.shutdown_auto_scan()
         finish_loading(self._loading_token)
         self._loading_token = None
         cancellation = self._cancellation
