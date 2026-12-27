@@ -782,6 +782,9 @@ def recent_threat_candidates(bus, limit: int = 200) -> list:
     Minimal read-only bus adapters without a revision API retain their existing
     recent-event behavior. No disk or source-evidence query is added here.
     """
+    combined = getattr(bus, "recent_with_priority", None)
+    if callable(combined):
+        return combined(limit)
     reader = getattr(bus, "records_since", None)
     if not callable(reader):
         return bus.recent(limit)

@@ -152,3 +152,18 @@ def test_gui_worker_preparers_use_retained_priority_without_new_widget_or_io(pol
     assert events == [event] and label == "Critical"
     snapshot, _tooltip = MainWindow._prepare_posture_snapshot(owner)()
     assert snapshot["label"] == "Critical" and snapshot["factors"]["active_threats"] == 1
+
+
+@pytest.mark.parametrize("general,priority", [(0, 3), (1, 1), (3, 7), (8, 2), (12, 12)])
+def test_combined_tail_matches_revision_snapshot_across_evictions(general, priority):
+    bus = EventBus(ring_size=general, priority_ring_size=priority)
+    adapter = SimpleNamespace(records_since=bus.records_since)
+    for i in range(48):
+        # Identical fields are still different publications. Neither equal
+        # timestamps nor repeated content should collapse distinct records.
+        for limit in (-1, 1, 3, 8, 100):
+            expected = threat.recent_threat_candidates(adapter, limit)
+            actual = threat.recent_threat_candidates(bus, limit)
+            assert list(map(id, actual)) == list(map(id, expected))
+        severity = (Severity.HIGH, Severity.INFO, Severity.CRITICAL, Severity.HIGH)[i % 4]
+        bus.publish(Event("Synthetic", "same", severity, ts=1.0))

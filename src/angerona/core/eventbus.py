@@ -575,6 +575,29 @@ class EventBus:
             items = list(self._ring)
         return items[-limit:][::-1]  # newest first
 
+    def recent_with_priority(self, limit: int) -> list[Event]:
+        """Newest general tail plus older retained serious events, atomically.
+
+        The general ring is a contiguous suffix of global revisions. A
+        priority ring at least as large already indexes every HIGH/CRITICAL
+        event in that suffix. No full history map or revision sort is needed.
+        """
+        count = max(1, int(limit))
+        with self._lock:
+            retained = len(self._ring)
+            tail = min(count, retained)
+            events = list(islice(reversed(self._ring), tail))
+            if self._priority_ring.maxlen < retained:
+                # A custom smaller priority lane may have evicted serious
+                # events that are still present in the general ring.
+                events.extend(event for event in islice(reversed(self._ring), tail, None)
+                              if event.severity >= Severity.HIGH)
+                tail = retained
+            cutoff = self._revision - tail
+            events.extend(event for revision, _, event in reversed(self._priority_ring)
+                          if revision <= cutoff)
+            return events
+
     def revision(self) -> int:
         """Return a monotonic token that changes after every publication.
 
