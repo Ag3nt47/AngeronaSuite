@@ -6,6 +6,25 @@ when the maintainer cuts the release. Validation recorded here ran on Linux
 with an offscreen Qt platform; nothing here was exercised on Windows or
 against a live source activation.
 
+## Scan review and operator controls
+
+- Zero Breach separates Setup, Progress, Results and Toolkit. Results keep
+  investigative leads, contextual records and missing checks distinct. Changing
+  scan scope clears stale targets. iPhone evidence uses the single-path adapter.
+- Scan Center offers opt-in automatic passive checks after verified local alerts.
+  It reports partial file signature coverage and stops reading at the finding cap.
+- The dashboard and tray share a session passphrase and animated Unlock control.
+  Unlocking leaves the program running.
+- The Windows source dashboard offers a local Consilium connection with a
+  separate approval prompt for each permitted action and read request.
+- Capability Center keeps global warnings visible. Coverage views share a
+  single observation. Telemetry distinguishes new sequence progress from
+  traffic. POSIX readiness verification now checks the inert marker at the
+  expected temporary name during cleanup.
+
+See the [operator guide](../operator-review.md) for setup, limitations and
+synthetic examples.
+
 ## Automatic updates (opt-in)
 
 - Two settings, both off by default: check GitHub every 30 minutes and prepare a

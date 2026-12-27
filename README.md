@@ -22,6 +22,8 @@ explain evidence and propose next steps.
 
 **[Install](#choose-your-installation)** · **[What's new](#whats-new-in-1161)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1152)**
 
+[Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
+
 ## See Angerona in action
 
 [![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
@@ -67,13 +69,13 @@ or open the companion for detailed review and response.
 [![Synthetic Mini Scanner progress in the Angerona SpywareGuard menu](assets/screenshots/mini-scanner-spywareguard-demo.png)](docs/mini-scanner.md)
 
 <details>
-<summary>New in 1.16.1: session STOP, lock and unlock controls (DEMO)</summary>
+<summary>Session STOP, lock and Unlock controls on main (DEMO)</summary>
 
-[![Synthetic Angerona STOP controls: modeless session lock, separate unlock and stop confirmation, and owned-process shutdown scope](assets/screenshots/stop-controls-demo.png)](docs/releases/v1.16.1.md#operator-controls)
+[![Synthetic Angerona STOP controls: modeless session lock, separate unlock and stop confirmation, and owned-process shutdown scope](assets/screenshots/stop-controls-demo.png)](docs/operator-review.md#lock-the-stop-controls)
 
 Synthetic UI preview rendered from the actual dialog code. No host data or running
-security engine is shown. The session lock controls dashboard/tray actions and
-does not provide operating-system tamper protection.
+security engine is shown. On main, a session passphrase protects Unlock in the
+dashboard and tray. Operating-system termination remains available.
 
 </details>
 

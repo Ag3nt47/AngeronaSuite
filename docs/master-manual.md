@@ -14,10 +14,13 @@ Current **1.16.1 source follow-up**:
 
 The ordinary Windows desktop source app has separate source-session STOP
 coordination. Dashboard STOP and tray Quit share modeless confirmation controls.
-Each session starts unlocked; the optional Lock STOP prevents accidental use of
-these local controls. Unlocking and confirming Stop are separate actions. This
-lock does not protect against the same user, an administrator or the kernel, and
-does not grant or replace installed-service authorization.
+Each session starts unlocked. On main, Lock STOP asks for a new session
+passphrase. Enter it and confirm Unlock to restore these controls. Stopping
+requires separate confirmation. This lock grants no installed-service authority.
+The same user, an administrator or the kernel can still end the process.
+
+See the [operator guide](operator-review.md) for Zero Breach results, optional
+automatic reviews, the animated Unlock control and local Consilium approval.
 
 An accepted source STOP inhibits its captured family's automatic recovery.
 Shutdown targets exact Angerona-owned process generations and retained workers;
