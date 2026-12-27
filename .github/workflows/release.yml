@@ -607,8 +607,9 @@ jobs:
           set -euo pipefail
           listing=$(pyi-archive_viewer --recursive \
             "$([ "$PLATFORM" = macos ] && printf 'dist/Angerona.app/Contents/MacOS/Angerona' || printf 'dist/Angerona')")
-          printf '%s' "$listing" | grep -q 'angerona.modules.linux_observe\|angerona.modules.macos_observe'
-          printf '%s' "$listing" | grep -q 'angerona.core.sensor_events'
+          # A piped printf can receive SIGPIPE when grep finds an early match.
+          grep -Fq "angerona.modules.${PLATFORM}_observe" <<< "$listing"
+          grep -Fq 'angerona.core.sensor_events' <<< "$listing"
 
           package="package-$ARTIFACT"
           mkdir -p "$package"

@@ -468,6 +468,32 @@ def test_release_workflow_builds_only_wheel_locked_posix_architectures() -> None
     assert "${{ matrix.artifact }}.*" not in text
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX release jobs use Bash")
+@pytest.mark.parametrize("platform,other", [("linux", "macos"), ("macos", "linux")])
+def test_posix_archive_checks_handle_large_listings_and_require_target_modules(platform, other):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["build-posix"]["steps"]
+    script = next(step["run"] for step in steps if step.get("name") == "Verify and package native application")
+    checks, separator, _ = script.partition('package="package-$ARTIFACT"')
+    assert separator and "set -euo pipefail" in checks
+    # Use the workflow's actual preflight with an inert archive viewer.
+    # If grep -q exits after the first match, a piped producer can get SIGPIPE.
+    probe = 'pyi-archive_viewer() { cat; }\n' + checks
+    sensor = "'angerona.core.sensor_events'\n"
+    observer = f"'angerona.modules.{platform}_observe'\n"
+    for prefix, expected in (
+        (observer + sensor, True),
+        (observer, False),
+        (f"'angerona.modules.{other}_observe'\n" + sensor, False),
+    ):
+        listing = prefix + ("'unrelated.module'\n" * 65536)
+        result = subprocess.run(
+            ["bash", "-c", probe], env={**os.environ, "PLATFORM": platform},
+            input=listing, capture_output=True, text=True, timeout=10,
+        )
+        assert result.returncode == (0 if expected else 1), result.stderr
+
+
 def test_manual_release_branch_names_are_safe_deterministic_components() -> None:
     first = resolve_artifact_tag("feature/operator/ui", "workflow_dispatch")
     second = resolve_artifact_tag("feature/operator/ui", "workflow_dispatch")
