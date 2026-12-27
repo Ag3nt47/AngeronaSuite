@@ -80,6 +80,107 @@ def _dispose(window):
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+def test_attention_summary_survives_every_filter_and_counts_each_module_once(monkeypatch):
+    modules = {name: _InertModule(name) for name in (
+        "Ready", "Disabled", "Held", "Overdue", "Degraded", "Loss", "Starting", "Stopped",
+    )}
+    for module in modules.values():
+        module.status = "running"
+        module._thread = SimpleNamespace(is_alive=lambda: True)
+        module._first_cycle_complete.set()
+        module._watchdog_deadline_at = 200.0
+    modules["Disabled"].status = "error"
+    modules["Held"].status = "stopped"
+    modules["Overdue"]._watchdog_deadline_at = 99.0
+    modules["Overdue"].set_health(40, "overlapping degradation")
+    modules["Degraded"].set_health(95, "partial collection")
+    modules["Loss"]._bus_overflow_count = 3
+    modules["Starting"]._first_cycle_complete.clear()
+    modules["Stopped"].status = "unavailable"
+    manager, saves = _manager(modules.values(), module_states={"Disabled": False})
+    monkeypatch.setattr(manager, "module_runtime_hold_reason",
+                        lambda module: "policy hold" if module.name == "Held" else "")
+    monkeypatch.setattr(pages, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    window = ModulesStatusWindow(manager, manager.bus)
+    window._timer.stop()
+    try:
+        summary = window.attention_summary.text()
+        assert "Needs attention 5/8" in summary
+        for state in ("held", "not running", "overdue", "degraded", "evidence loss",
+                      "starting", "off by policy"):
+            assert f"1 {state}" in summary
+        assert window.attention_summary.accessibleName() == summary
+        assert window.status_filter.accessibleName()
+        window.status_filter.setCurrentText("Needs attention")
+        table = window.table
+        assert {table.item(i, 0).text() for i in range(table.rowCount())} == {
+            "Held", "Overdue", "Degraded", "Loss", "Stopped",
+        }
+        for row in range(table.rowCount()):
+            status = table.item(row, 1)
+            assert "Needs attention" in status.data(Qt.AccessibleDescriptionRole)
+            assert "Needs attention" in status.toolTip()
+            assert not status.icon().isNull()
+        window.search.setText("Ready")
+        assert not table.rowCount()
+        assert window.attention_summary.text() == summary
+        window.search.clear()
+        for dropdown in (window.status_filter, window.mode_filter,
+                         window.maturity_filter, window.assurance_filter):
+            dropdown.setCurrentIndex(1)
+            assert window.attention_summary.text() == summary
+            dropdown.setCurrentIndex(0)
+        assert not saves and not any(module.started for module in modules.values())
+    finally:
+        _dispose(window)
+
+
+def test_hidden_worker_deadlines_update_without_probes_or_rebuilding_visible_rows(monkeypatch):
+    visible, hidden = _InertModule("Visible"), _InertModule("Hidden")
+    manager, _ = _manager([visible, hidden])
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(pages, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    reads = []
+    for module in (visible, hidden):
+        module.status = "running"
+        module._thread = SimpleNamespace(is_alive=lambda: True)
+        module._first_cycle_complete.set()
+        original = module.health_summary
+
+        def read_health(name=module.name, read=original):
+            reads.append(name)
+            return read()
+
+        monkeypatch.setattr(module, "health_summary", read_health)
+        monkeypatch.setattr(module, "operational_snapshot", lambda: pytest.fail("full snapshot"))
+        monkeypatch.setattr(module, "self_test", lambda: pytest.fail("unexpected probe"))
+    visible._watchdog_deadline_at = 300.0
+    hidden._watchdog_deadline_at = clock.now
+    window = ModulesStatusWindow(manager, manager.bus)
+    window._timer.stop()
+    try:
+        window.search.setText("Visible")
+        assert "Needs attention 0/2" in window.attention_summary.text()
+        reads.clear()
+        monkeypatch.setattr(window.table, "setRowCount", lambda _n: pytest.fail("table rebuilt"))
+        clock.now += 0.1
+        window._refresh()
+        assert sorted(reads) == ["Hidden", "Visible"]
+        assert "Needs attention 1/2 · 1 overdue" in window.attention_summary.text()
+        hidden.watchdog_liveness_enabled = False
+        window._refresh()
+        assert "Needs attention 0/2" in window.attention_summary.text()
+        hidden._thread = None
+        window._refresh()
+        assert "1 not running" in window.attention_summary.text()
+        manager.modules.pop("Hidden")
+        window._refresh()
+        assert "Needs attention 0/1" in window.attention_summary.text()
+        assert "Showing 1/1" in window.summary.text()
+    finally:
+        _dispose(window)
+
+
 def test_turn_all_on_reviews_filtered_modules_without_overriding_policy(monkeypatch):
     monkeypatch.delenv("ANGERONA_SOAR_KILL_AND_ROLLBACK", raising=False)
     available, failed, already = _InertModule("Available"), _InertModule("Failure", fail=True), _InertModule("Already")

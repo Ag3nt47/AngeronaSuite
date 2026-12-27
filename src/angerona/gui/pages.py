@@ -26,6 +26,7 @@ import threading
 import time
 import uuid
 import weakref
+from collections import Counter
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -2347,6 +2348,31 @@ class _ModuleEnableAllJob:
                     else "Finished reviewing all modules.", done=True)
 
 
+_ATTENTION_STATES = ("held", "not running", "overdue", "degraded", "evidence loss")
+
+
+def _module_review_state(module, policy: str, operational: dict, now: float) -> str:
+    """One primary reason per module, independent of table filters and contract scores."""
+    if policy != "enabled":
+        return policy
+    status = operational["status"]
+    if status not in {"running", "restarting"} or not operational["thread_alive"]:
+        return "not running"
+    # Match BaseModule's existing cadence-aware watchdog deadline. Long sleeps
+    # and pauses can extend it. Never poll the collector to find out its age.
+    deadline = getattr(module, "_watchdog_deadline_at", 0.0)
+    if (getattr(module, "watchdog_liveness_enabled", False)
+            and type(deadline) in (float, int) and 0 < deadline < now):
+        return "overdue"
+    if operational["health_state"] != "ok" or operational["health"] < 100:
+        return "degraded"
+    if operational["event_overflow_count"]:
+        return "evidence loss"
+    if status == "restarting" or not operational["first_cycle_complete"]:
+        return "starting"
+    return "running"
+
+
 class ModulesStatusWindow(QDialog):
     """Searchable Capability Center for every discovered module contract."""
 
@@ -2369,7 +2395,17 @@ class ModulesStatusWindow(QDialog):
                 self,
             )
         )
+        self.attention_summary = QLabel()
+        self.attention_summary.setTextFormat(Qt.PlainText)
+        self.attention_summary.setWordWrap(True)
+        self.attention_summary.setAccessibleDescription(
+            "All discovered modules, including hidden rows. Each module counts once. "
+            "Choose Needs attention in the status filter to review affected modules."
+        )
+        self.attention_summary.setToolTip(self.attention_summary.accessibleDescription())
+        root.addWidget(self.attention_summary)
         self.summary = QLabel("")
+        self.summary.setWordWrap(True)
         self.summary.setStyleSheet("color:#9aa4b2;")
         root.addWidget(self.summary)
 
@@ -2392,8 +2428,10 @@ class ModulesStatusWindow(QDialog):
         self.maturity_filter.currentIndexChanged.connect(self._refresh)
         filters.addWidget(self.maturity_filter)
         self.status_filter = QComboBox()
+        self.status_filter.setAccessibleName("Module status")
         self.status_filter.addItems(
-            ["All status", "running", "stopped", "unavailable", "error", "restarting", "off", "held"]
+            ["All status", "running", "stopped", "unavailable", "error", "restarting", "off", "held",
+             "Needs attention"]
         )
         self.status_filter.currentIndexChanged.connect(self._refresh)
         filters.addWidget(self.status_filter)
@@ -2540,7 +2578,21 @@ class ModulesStatusWindow(QDialog):
         status_filter = self.status_filter.currentText()
         assurance_filter = self.assurance_filter.currentText()
         visible = []
+        review_counts = Counter()
+        now = time.monotonic()
+        running = overflowed = native = sub_full_assurance = 0
         for name, mod in mods:
+            health_summary = mod.health_summary()
+            policy, reason = _module_policy_view(self.manager, mod)
+            display_status = health_summary[0] if policy == "enabled" else policy
+            operational = _fast_assurance_operational(mod, health_summary)
+            review = _module_review_state(mod, policy, operational, now)
+            review_counts[review] += 1
+            if status_filter == "Needs attention":
+                if review not in _ATTENTION_STATES:
+                    continue
+            elif status_filter != "All status" and display_status != status_filter:
+                continue
             contract = _capability_summary(mod)
             haystack = " ".join(
                 (
@@ -2556,15 +2608,8 @@ class ModulesStatusWindow(QDialog):
                 continue
             if maturity_filter != "All maturity" and contract.get("maturity") != maturity_filter:
                 continue
-            health_summary = mod.health_summary()
-            policy, reason = _module_policy_view(self.manager, mod)
-            display_status = health_summary[0] if policy == "enabled" else policy
-            if status_filter != "All status" and display_status != status_filter:
-                continue
             assurance = _module_assurance(
-                self.manager,
-                mod,
-                _fast_assurance_operational(mod, health_summary),
+                self.manager, mod, operational, enabled=policy != "off",
             )
             if assurance_filter == "Below 100%" and assurance.score >= 100:
                 continue
@@ -2572,17 +2617,41 @@ class ModulesStatusWindow(QDialog):
                 continue
             if assurance_filter == "Below 70%" and assurance.score >= 70:
                 continue
-            visible.append((name, mod, contract, health_summary, assurance, display_status, reason))
+            running += int(display_status == "running" and operational["thread_alive"])
+            overflowed += operational["event_overflow_count"] > 0
+            native += contract.get("metadata_level") == "native"
+            sub_full_assurance += assurance.score < 100
+            if review in _ATTENTION_STATES:
+                reason = f"Needs attention — {review}. {reason}"
+            visible.append((name, mod, contract, health_summary, assurance, display_status, reason,
+                            operational["event_overflow_count"], review))
+
+        # Hidden rows can change even when the displayed table is identical.
+        total = sum(review_counts[key] for key in _ATTENTION_STATES)
+        breakdown = "".join(f" · {review_counts[key]} {key}" for key in _ATTENTION_STATES
+                            if review_counts[key])
+        attention = (f"All modules · Needs attention {total}/{len(mods)}{breakdown} · "
+                     f"{review_counts['starting']} starting · {review_counts['off']} off by policy")
+        if self.attention_summary.text() != attention:
+            self.attention_summary.setText(attention)
+            self.attention_summary.setAccessibleName(attention)
+        summary = (
+            f"Showing {len(visible)}/{len(mods)} · {running} running · "
+            f"{native} native contracts · {sub_full_assurance} below 100% assurance · "
+            f"{overflowed} with evidence-loss history · "
+            f"subscriber failures/SLO {subscriber_failures}/{subscriber_slo_violations}"
+        )
+        if self.summary.text() != summary:
+            self.summary.setText(summary)
         snapshot = tuple(
             (name, getattr(mod, "name", name), health_summary[0],
              health_summary[1], health_summary[2], display_status, reason,
              assurance.score,
              tuple((item.dimension, item.score, item.state) for item in assurance.dimensions),
              contract.get("mode"), contract.get("maturity"),
-             contract.get("response_authority"), contract.get("implementation_version"),
-             getattr(mod, "_bus_overflow_count", 0))
-            for name, mod, contract, health_summary, assurance, display_status, reason in visible
-        ) + (("__subscriber_slo__", subscriber_failures, subscriber_slo_violations),)
+             contract.get("response_authority"), contract.get("implementation_version"), overflow)
+            for name, mod, contract, health_summary, assurance, display_status, reason, overflow, _ in visible
+        )
         if snapshot == self._last_snapshot:
             return
         self._last_snapshot = snapshot
@@ -2593,23 +2662,22 @@ class ModulesStatusWindow(QDialog):
         sort_order = header.sortIndicatorOrder()
         self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
-        running = 0
-        overflowed = 0
-        native = 0
-        sub_full_assurance = 0
-        for name, mod, contract, health_summary, assurance, display_status, reason in visible:
+        warning = self.style().standardIcon(QStyle.SP_MessageBoxWarning)
+        for name, mod, contract, health_summary, assurance, display_status, reason, _, review in visible:
             r = self.table.rowCount()
             self.table.insertRow(r)
             status, health_value, health_state = health_summary
-            running += (display_status == "running")
             name_item = QTableWidgetItem(getattr(mod, "name", name))
             name_item.setData(Qt.UserRole, name)
             self.table.setItem(r, 0, name_item)
             st_item = QTableWidgetItem(display_status)
+            if review in _ATTENTION_STATES:
+                st_item.setIcon(warning)
             policy_color = (HEALTH_COLOR["off"] if display_status == "off" else
                             HEALTH_COLOR["degraded"] if display_status == "held" else None)
             st_item.setForeground(QColor(policy_color or STATUS_COLOR.get(status, "#e5e7eb")))
             st_item.setToolTip(_table_text_tooltip(f"{reason}\nWorker: {status} · health {health_value}%"))
+            st_item.setData(Qt.AccessibleDescriptionRole, reason)
             self.table.setItem(r, 1, st_item)
             h_item = _PercentTableItem(health_value if display_status == "running" else None)
             h_item.setForeground(QColor(policy_color or HEALTH_COLOR.get(health_state, "#e5e7eb")))
@@ -2631,9 +2699,6 @@ class ModulesStatusWindow(QDialog):
             self.table.setItem(
                 r, 8, QTableWidgetItem(str(contract.get("implementation_version", "?")))
             )
-            overflowed += int(getattr(mod, "_bus_overflow_count", 0) > 0)
-            native += int(contract.get("metadata_level") == "native")
-            sub_full_assurance += int(assurance.score < 100)
         self.table.setSortingEnabled(True)
         self.table.sortItems(sort_column, sort_order)
         if selected_name:
@@ -2642,12 +2707,6 @@ class ModulesStatusWindow(QDialog):
                 if item is not None and item.data(Qt.UserRole) == selected_name:
                     self.table.selectRow(row)
                     break
-        self.summary.setText(
-            f"Showing {len(visible)}/{len(mods)} · {running} running · "
-            f"{native} native contracts · {sub_full_assurance} below 100% assurance · "
-            f"{overflowed} with evidence-loss history · "
-            f"subscriber failures/SLO {subscriber_failures}/{subscriber_slo_violations}"
-        )
 
     def _selected_module(self):
         row = self.table.currentRow()
