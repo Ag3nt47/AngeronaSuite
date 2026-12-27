@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+import re
 import subprocess
 
 import pytest
+import yaml
 
 from tools import prepare_windows_service_request as request
 
@@ -74,6 +77,33 @@ def test_missing_publisher_provisioner_and_platform_acceptance_are_explicit():
     assert body["required_msix_identity"]["independently_enrolled"] is False
     assert all(pin["sha256"] is None and pin["publisher_subject"] is None
                and pin["independently_verified"] is False for pin in body["required_final_signed_pins"])
+
+
+def test_request_covers_all_windows_builder_executables_once():
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["prepare-windows"]["steps"]
+    script = "\n".join(step.get("run", "") for step in steps)
+    # PyInstaller names include the release verifier, which has no explicit
+    # dist path check. The native helpers have literal .exe paths instead.
+    produced = {f"{name}.exe" for name in re.findall(r"--name\s+([\w.-]+)", script)}
+    produced.update(re.findall(r"dist/Angerona/([\w.-]+\.exe)\b", script))
+    names = [pin["image"] for pin in request.build_request(COMMIT)["required_final_signed_pins"]]
+    assert set(names) == produced
+    assert len(names) == len(produced) == 7
+
+
+def test_review_order_binds_final_sidecars_before_core_and_helper_before_bootstrap():
+    body = request.build_request(COMMIT)
+    publisher = body["release_authority_requirements"]["windows_publisher_role"]
+    sidecars = ["AngeronaBlackBox.exe", "frz_watchdog_v2.exe", "watchdog3.exe"]
+    assert publisher["signed_sidecars_to_pin_before_core_freeze"] == sidecars
+    assert [pin["image"] for pin in body["required_final_signed_pins"]] == [
+        *sidecars, "Angerona.exe", "AngeronaReleaseVerifier.exe",
+        "AngeronaStartup.exe", "AngeronaSafeStart.exe",
+    ]
+    assert publisher["signed_startup_helper_then_rebuilt_and_signed_safestart_required"]
+    assert publisher["final_signed_payload_manifest_catalog_and_statement_recomputed"]
 
 
 def test_release_threshold_and_windows_publisher_roles_remain_separate():
@@ -147,7 +177,6 @@ def test_output_rejects_ads_devices_reserved_names_and_ambiguous_components(tmp_
 @pytest.mark.parametrize("name", ["C:relative.json", "\\rooted.json", "\\\\?\\C:\\review.json",
     "\\\\.\\NUL", "\\\\server\\share\\review.json"])
 def test_output_rejects_drive_relative_remote_and_device_names_on_every_platform(name):
-    from pathlib import Path
     with pytest.raises(ValueError):
         request._plain_output(Path(name))
 

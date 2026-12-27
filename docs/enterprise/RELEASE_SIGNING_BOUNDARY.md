@@ -73,21 +73,27 @@ view. A timeout preserves the helper and any possible core; another attempt
 requires proof that the retained helper generation exited. This interface does
 not attest protection or replace signed package bytes from a public GitHub file.
 
-The unsigned preparation workflow embeds the unsigned helper digest only to
-validate the prepared request. The external authority must use this final order:
+The unsigned preparation workflow records helper digests for consistency
+checks. Signing changes those bytes. The external authority must independently
+review the seven executable images and respect their build dependencies.
 
-1. Independently review and sign the final `AngeronaStartup.exe` bytes.
-2. Rebuild SafeStart from independently accepted bootstrap source, embedding
-   that final helper digest. Candidate-provided build scripts remain untrusted
-   inputs under the provisioning contract above.
-3. Sign the resulting SafeStart executable. Verify its embedded helper pin
-   against the final signed helper before constructing the MSIX.
-4. Recompute the final payload manifest, catalog, provenance and authorization
-   statement after all executable changes, then sign and independently accept
-   the final MSIX and release assets.
+1. Sign `AngeronaBlackBox.exe`, `frz_watchdog_v2.exe` and `watchdog3.exe`.
+   Verify the signed files and compute their final SHA-256 digests.
+2. Before freezing `Angerona.exe`, embed those three digests, the approved
+   watchdog publishers and the approved package identity. The bundled
+   watchdog digest alone grants no service activation authority. Verify the
+   embedded values and sign the frozen core.
+3. Sign `AngeronaReleaseVerifier.exe`. The protected upgrade installer checks
+   its publisher alongside the other required signatures.
+4. Sign `AngeronaStartup.exe`. Rebuild `AngeronaSafeStart.exe` from
+   independently accepted bootstrap source with that signed helper's digest.
+   Sign SafeStart and verify the embedded digest against the signed helper.
+5. Recompute the payload manifest, build and sign the catalog, then recompute
+   provenance and the canonical statement. Finalize release authorization,
+   sign the MSIX and independently verify all final release assets.
 
-Any subsequent helper signing or byte change requires rebuilding and rechecking
-its parent bootstrap. The repository's pre-packaging bootstrap check is a
+Changing a signed helper requires rebuilding and rechecking the executable
+that embeds its digest. The repository's pre-packaging bootstrap check is a
 consistency check for an untrusted prepared request; it does not replace the
 external authority's independent verification. That authority remains
 unprovisioned, so these source changes do not constitute a signed release.

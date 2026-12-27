@@ -134,12 +134,12 @@ Windows Authenticode signing and the two independent Ed25519 release signers
 are separate requirements; an Artifact Signing account supplies neither the
 release threshold nor an installer implementation automatically.
 
-The independently governed publisher must sign the final native watchdog
-first, embed its final SHA-256 and exact approved publisher in the frozen
-application, and inject the approved package identity before freezing. It
-must then sign the core and startup helper, rebuild SafeStart with the signed
-helper digest, sign SafeStart, and construct/verify the final catalog, MSIX and
-release authorization. Any later signing change invalidates earlier byte pins.
+The request lists all seven Windows executables in review order. Each entry
+leaves the digest and publisher empty for independent verification. The
+publisher must sign Black Box and both watchdogs before freezing the core
+with their final hashes. The startup helper must also be signed before
+rebuilding SafeStart. Follow the [full signing order](RELEASE_SIGNING_BOUNDARY.md#independent-packaged-startup)
+for the core, release verifier, startup components and final package.
 Candidate repository scripts and hashes remain untrusted inputs throughout.
 
 Acceptance must use an isolated Windows VM with the intended signed package:

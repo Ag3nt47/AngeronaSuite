@@ -19,6 +19,12 @@ import sys
 SCHEMA = "angerona.windows-service-review-request/v1"
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 _MAX_REQUEST = 16 * 1024
+_CORE_SIDECARS = ("AngeronaBlackBox.exe", "frz_watchdog_v2.exe", "watchdog3.exe")
+# Review order only. The core pins its three helpers and SafeStart pins Startup.
+_REVIEW_IMAGES = (
+    *_CORE_SIDECARS, "Angerona.exe", "AngeronaReleaseVerifier.exe",
+    "AngeronaStartup.exe", "AngeronaSafeStart.exe",
+)
 
 
 def build_request(source_commit: str) -> dict:
@@ -103,7 +109,7 @@ def build_request(source_commit: str) -> dict:
         "required_final_signed_pins": [
             {"image": name, "sha256": None, "publisher_subject": None,
              "independently_verified": False}
-            for name in ("Angerona.exe", "watchdog3.exe", "AngeronaStartup.exe", "AngeronaSafeStart.exe")
+            for name in _REVIEW_IMAGES
         ],
         "required_msix_identity": {
             "package_name": None, "publisher_dn": None,
@@ -132,6 +138,7 @@ def build_request(source_commit: str) -> dict:
                 "publisher_certificate_sha256": None,
                 "repository_runner_receives_private_key_material": False,
                 "approved_publisher_subject_must_match_msix_manifest": True,
+                "signed_sidecars_to_pin_before_core_freeze": list(_CORE_SIDECARS),
                 "signed_startup_helper_then_rebuilt_and_signed_safestart_required": True,
                 "final_signed_payload_manifest_catalog_and_statement_recomputed": True,
             },
