@@ -413,6 +413,7 @@ class AttackHeatmapWindow(QDialog):
     def _build_coverage_tab(self) -> QWidget:
         w = QWidget(); lay = QVBoxLayout(w)
         self._cov_hdr = QLabel("Coverage…")
+        self._cov_hdr.setTextFormat(Qt.PlainText)
         _wrap_heatmap_label(self._cov_hdr)
         self._cov_hdr.setStyleSheet("color:#e2e8f0; font:9pt 'Segoe UI' bold; padding:4px 2px;")
         lay.addWidget(self._cov_hdr)
@@ -438,33 +439,36 @@ class AttackHeatmapWindow(QDialog):
         return w
 
     def _refresh_coverage(self) -> None:
+        # Only read cached evidence and bounded scalar lifecycle fields here.
         try:
             from angerona.core import attack_coverage as cov
+            view = cov.coverage_view(getattr(self.parent(), "manager", None))
         except Exception:
+            self._coverage_view = self._coverage_presentation = None
+            self._cov_hdr.setText("Live readiness unavailable")
+            self._refresh_posture_text()
+            self._cov_tbl.setRowCount(0)
+            if getattr(self, "_selected_technique", None):
+                self._detail_txt.setPlainText("Live readiness unavailable")
             return
-        # Only cached immutable evidence and bounded scalar lifecycle fields are
-        # read here. No sensor method, host scan, source read, or receipt check.
-        manager = getattr(self.parent(), "manager", None)
-        snapshot = cov.readiness_snapshot(manager)
-        readiness = {r["tid"]: r for r in snapshot["techniques"]}
-        collecting = sum(bool(r["collecting"]) for r in readiness.values())
-        tested = sum(r["stage"] in {"detection-tested", "response-verified"} for r in readiness.values())
-        responded = sum(r["stage"] == "response-verified" for r in readiness.values())
-        heading = (f"Mapped techniques: {len(cov.COVERAGE)} · Collecting {collecting} · "
-                   f"Detection-tested {tested} · Response-verified {responded} · "
-                   "Dated proof and gaps below; hover for full scope")
-        if not snapshot.get("available"):
-            heading += " · Unavailable: " + str(snapshot.get("reason", "unknown"))
+        self._coverage_view = view
+        counts = view.summary
+        heading = f"Mapped techniques: {counts['techniques']} · "
+        if counts["available"]:
+            heading += (f"Collecting {counts['collecting']} · Detection-tested {counts['detection_tested']} · "
+                        f"Response-verified {counts['response_verified']} · Hover for dated proof and gaps")
+        else:
+            heading += "Live readiness unavailable — " + counts["reason"]
         if self._cov_hdr.text() != heading:
             self._cov_hdr.setText(heading)
-        valid = cov._valid_action_keys()
+            self._refresh_posture_text()
+        valid = view.actions
         rows = cov.COVERAGE
         presentations = []
         colors = {"declared": "#94a3b8", "collecting": "#38bdf8",
                   "detection-tested": "#fbbf24", "response-verified": "#22c55e"}
         for t in rows:
-            state = readiness.get(t.tid, {"stage": "declared", "gaps": [
-                str(snapshot.get("reason", "readiness unavailable"))]})
+            state = view.states.get(t.tid, {"stage": "unavailable"})
             evidence = state.get("evidence") or {}
             proof = (f"{evidence.get('observed_at')} → {evidence.get('expires_at')} · "
                      f"response expires {evidence.get('response_expires_at')} · "
@@ -473,6 +477,8 @@ class AttackHeatmapWindow(QDialog):
                      f"{evidence.get('reason')}") if evidence else "No verified test"
             gaps = "; ".join(state.get("gaps", ()))
             details = f"{proof}\n{gaps}" if gaps else proof
+            if not counts["available"]:
+                details = counts["reason"]
             cells = (f"{t.tid}  {t.name}", t.tactic, ", ".join(t.detect) or "·",
                      ", ".join(t.simulate) or "·",
                      ", ".join(k for k in t.remediate if k in valid) or "·",
@@ -500,6 +506,8 @@ class AttackHeatmapWindow(QDialog):
         if sort_column >= 0:
             self._cov_tbl.sortItems(sort_column, sort_order)
         self._coverage_presentation = fingerprint
+        if getattr(self, "_selected_technique", None):
+            self._present_technique(*self._selected_technique)
 
     def _on_coverage_double(self, row: int, _column: int) -> None:
         item = self._cov_tbl.item(row, 0)
@@ -654,6 +662,12 @@ class AttackHeatmapWindow(QDialog):
         row  = snap.get("matrix", {}).get(tid)
         if row is None:
             return
+        self._selected_technique = None
+        self._refresh_coverage()
+        self._selected_technique = (tid, row)
+        self._present_technique(tid, row)
+
+    def _present_technique(self, tid: str, row: dict) -> None:
         meta = _TID_TO_META.get(tid, (tid, "?", tid))
         last = row.get("last_seen") or "never"
         ids  = row.get("event_ids", [])
@@ -668,16 +682,19 @@ class AttackHeatmapWindow(QDialog):
             base = tid.split(".")[0]
             match = next((t for t in cov.COVERAGE if t.tid == tid or t.tid == base), None)
             if match:
-                valid = cov._valid_action_keys()
+                view = self._coverage_view
+                valid = view.actions if view is not None else set()
                 d = ", ".join(match.detect) or "·"
                 s = ", ".join(match.simulate) or "·"
                 r = ", ".join(k for k in match.remediate if k in valid) or "·"
                 cov_line = (f"<span style='color:#a7f3d0'>Declared detect:</span> {d} &nbsp; "
                             f"<span style='color:#93c5fd'>Declared simulate:</span> {s} &nbsp; "
                             f"<span style='color:#fca5a5'>Declared response:</span> {r}")
-                readiness = cov.readiness_snapshot(getattr(self.parent(), "manager", None))
-                state = next((v for v in readiness["techniques"] if v["tid"] == match.tid), {})
-                cov_line += ("<br><b>Live readiness:</b> " + escape(state.get("stage", "declared"))
+                state = view.states.get(match.tid) if view is not None else None
+                if state is None:
+                    reason = view.summary["reason"] if view is not None else "readiness snapshot unavailable"
+                    state = {"stage": "unavailable", "gaps": [reason]}
+                cov_line += ("<br><b>Live readiness:</b> " + escape(state["stage"])
                              + "<br>" + escape("; ".join(state.get("gaps", ()))))
                 evidence = state.get("evidence")
                 if evidence:
@@ -722,6 +739,9 @@ class AttackHeatmapWindow(QDialog):
     def _explain_posture(self) -> None:
         tracker = get_tracker()
         snap = tracker.snapshot() if tracker else {"matrix": {}, "summary": {}}
+        # The worker only analyses the tracker. Its delayed result cannot
+        # overwrite newer readiness information from this window's owner.
+        self._refresh_coverage()
         self._show_posture("⏳ Analyzing current ATT&CK posture…")
         loading_token = begin_loading("Retrieving ATT&CK posture analysis…")
         threading.Thread(
@@ -744,11 +764,6 @@ class AttackHeatmapWindow(QDialog):
         matrix = snap.get("matrix", {}); summ = snap.get("summary", {})
         active = sorted(((t, r) for t, r in matrix.items() if r.get("count", 0) > 0),
                         key=lambda kv: kv[1].get("heat", 0), reverse=True)
-        try:
-            from angerona.core import attack_coverage as cov
-            cs = cov.summary(); cov_pct = cs["coverage_pct"]
-        except Exception:
-            cov_pct = None
         lines = []
         if not active:
             lines.append("Posture: quiet — no techniques have fired in the current window.")
@@ -756,9 +771,6 @@ class AttackHeatmapWindow(QDialog):
             top = ", ".join(f"{t} ({_TID_TO_META.get(t,(t,'',''))[0]})" for t, _ in active[:5])
             lines.append(f"Posture: {summ.get('techniques_active',0)} active technique(s) across "
                          f"{summ.get('tactics_active',0)} tactic(s). Hottest: {top}.")
-        if cov_pct is not None:
-            lines.append(f"Fresh, scoped detection tests exist for {cov_pct}% of mapped techniques. "
-                         "Configured declarations do not establish working coverage; see dated proof and gaps.")
         return " ".join(lines)
 
     def _ollama_posture(self, snap: dict) -> str | None:
@@ -800,8 +812,20 @@ class AttackHeatmapWindow(QDialog):
             v.addWidget(self._posture_body)
             b = QPushButton("Close"); b.clicked.connect(self._posture_dlg.close)
             v.addWidget(b)
-        self._posture_body.setPlainText(text)
+        self._posture_text = text
+        self._refresh_posture_text()
         self._posture_dlg.show(); self._posture_dlg.raise_(); self._posture_dlg.activateWindow()
+
+    def _refresh_posture_text(self) -> None:
+        if not hasattr(self, "_posture_text"):
+            return
+        view = getattr(self, "_coverage_view", None)
+        if view is None or not view.summary["available"]:
+            coverage = "Live readiness unavailable."
+        else:
+            coverage = (f"Fresh, scoped detection tests exist for {view.summary['coverage_pct']}% "
+                        "of mapped techniques. See Coverage for dated proof and gaps.")
+        self._posture_body.setPlainText(f"{self._posture_text}\n\n{coverage}")
 
     # ── ATT&CK Navigator export ───────────────────────────────────────────────
     def _export_navigator(self) -> None:

@@ -20,6 +20,7 @@ from angerona.core.verified_readiness import VerifiedReadiness
 
 
 _readiness_ref: weakref.ReferenceType | None = None
+_DEFAULT_MANAGER = object()
 
 
 def bind_manager(manager) -> VerifiedReadiness:
@@ -113,8 +114,43 @@ def _valid_action_keys() -> set:
         return set()
 
 
-def summary() -> dict:
-    """Separate curated declarations from current verified runtime readiness."""
+@dataclass(frozen=True)
+class CoverageView:
+    """One report's declarations and live rows, with their matching totals."""
+
+    actions: set
+    states: dict
+    summary: dict
+
+
+def _live_rows(manager) -> tuple[dict, str]:
+    # Only the legacy no-argument API can select the process-wide service.
+    # A window whose owner is gone must not borrow another manager's evidence.
+    if manager is None:
+        return {}, "no owning module manager"
+    try:
+        live = readiness_snapshot() if manager is _DEFAULT_MANAGER else readiness_snapshot(manager)
+        if live.get("available") is not True:
+            return {}, str(live.get("reason") or "readiness snapshot unavailable")[:240]
+        rows = live["techniques"]
+        states = {row["tid"]: row for row in rows}
+        if len(rows) != len(COVERAGE) or set(states) != {t.tid for t in COVERAGE}:
+            return {}, "incomplete readiness snapshot"
+        for row in states.values():
+            if (row["stage"] not in {"declared", "collecting", "detection-tested", "response-verified"}
+                    or row["collecting"] is not (row["stage"] != "declared")
+                    or not isinstance(row.get("gaps", []), (list, tuple))
+                    or not all(isinstance(gap, str) for gap in row.get("gaps", []))
+                    or (row.get("evidence") is not None and not isinstance(row["evidence"], dict))):
+                return {}, "inconsistent readiness snapshot"
+        return states, ""
+    except Exception:
+        # A failed advisory read must withdraw the previous display's credit.
+        return {}, "readiness snapshot unavailable"
+
+
+def coverage_view(manager=_DEFAULT_MANAGER) -> CoverageView:
+    """Read one owner-specific snapshot and derive all counts from its rows."""
     valid = _valid_action_keys()
     d = s = r = 0
     for t in COVERAGE:
@@ -125,22 +161,31 @@ def summary() -> dict:
     # "Covered" = at least a detection OR a remediation for the technique.
     covered = sum(1 for t in COVERAGE
                   if t.detect or any(k in valid for k in t.remediate))
-    live = readiness_snapshot()
-    states = live["techniques"]
+    readiness, reason = _live_rows(manager)
+    states = readiness.values()
     collecting = sum(bool(row["collecting"]) for row in states)
     tested = sum(row["stage"] in {"detection-tested", "response-verified"} for row in states)
     responded = sum(row["stage"] == "response-verified" for row in states)
-    return {"techniques": n, "detect": d, "simulate": s, "remediate": r,
+    return CoverageView(valid, readiness, {
+            "available": not reason, "reason": reason,
+            "techniques": n, "detect": d, "simulate": s, "remediate": r,
             "declared_covered": covered,
             "declared_coverage_pct": round(100 * covered / n) if n else 0,
             "collecting": collecting, "detection_tested": tested, "response_verified": responded,
-            "covered": tested, "coverage_pct": round(100 * tested / n) if n else 0}
+            "covered": tested, "coverage_pct": round(100 * tested / n) if n else 0})
 
 
-def render() -> str:
+def summary(manager=_DEFAULT_MANAGER) -> dict:
+    """Separate declared capabilities from current verified runtime readiness."""
+    return coverage_view(manager).summary
+
+
+def render(manager=_DEFAULT_MANAGER) -> str:
     """Compact text heatmap: one row per technique, D/S/R capability flags,
     grouped by tactic. '·' = gap. Cross-checks remediation against ACTIONS."""
-    valid = _valid_action_keys()
+    view = coverage_view(manager)
+    valid = view.actions
+    s = view.summary
     by_tactic: dict = {}
     for t in COVERAGE:
         by_tactic.setdefault(t.tactic, []).append(t)
@@ -148,7 +193,6 @@ def render() -> str:
     def flag(present, ch):
         return ch if present else "·"
 
-    readiness = {r["tid"]: r for r in readiness_snapshot()["techniques"]}
     lines = ["MITRE ATT&CK declarations — D=Detect S=Simulate R=Remediate (· = gap)",
              "Readiness requires fresh sensor work; scoped test/response proof expires.",
              "=" * 72]
@@ -163,13 +207,16 @@ def render() -> str:
             caps = (flag(t.detect, "D") + flag(t.simulate, "S") + flag(r_ok, "R"))
             who = t.detect or t.remediate or t.simulate
             src = f"  ({who[0]})" if who else ""
-            state = readiness.get(t.tid, {})
-            lines.append(f"  {caps}  {t.tid:<11} {t.name}{src}  [{state.get('stage', 'declared')}]")
+            state = view.states.get(t.tid, {})
+            lines.append(f"  {caps}  {t.tid:<11} {t.name}{src}  [{state.get('stage', 'unavailable')}]")
             if state.get("gaps"):
                 lines.append("       gap: " + "; ".join(state["gaps"]))
-    s = summary()
     lines.append("\n" + "-" * 72)
-    lines.append(f"Declared {s['declared_covered']}/{s['techniques']}; collecting={s['collecting']}; "
-                 f"detection-tested={s['detection_tested']}; response-verified={s['response_verified']}.")
+    lines.append(f"Declared {s['declared_covered']}/{s['techniques']}.")
+    if s["available"]:
+        lines.append(f"collecting={s['collecting']} · detection-tested={s['detection_tested']} · "
+                     f"response-verified={s['response_verified']}.")
+    else:
+        lines.append(f"Live readiness unavailable — {s['reason']}.")
     lines.append("Practice proof covers inert marker/process controls only, not real exploit coverage.")
     return "\n".join(lines)

@@ -822,7 +822,7 @@ class CommandConsole:
 
     def _coverage(self, args: List[str]) -> str:
         from angerona.core import attack_coverage
-        return attack_coverage.render()
+        return attack_coverage.render(self.manager)
 
     def _enterprise_readiness(self, args: List[str]) -> str:
         from angerona.core.enterprise_readiness import assess, render_text

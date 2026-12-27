@@ -9,6 +9,7 @@ import textwrap
 import threading
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -128,6 +129,113 @@ def test_declarations_and_running_without_work_never_claim_coverage(world, monke
     module._first_cycle_complete.set()
     assert _row(service)["stage"] == "collecting"
     assert attack_coverage.summary()["covered"] == 0
+
+
+def test_command_coverage_uses_one_snapshot_from_the_console_owner(world, monkeypatch):
+    from angerona.core.commands import CommandConsole
+
+    manager, _, service = world
+    _practice(world)
+    original = service.snapshot
+    reads = []
+
+    def snapshot(techniques):
+        reads.append(1)
+        if len(reads) > 1:
+            return {"available": False, "reason": "next observation unavailable"}
+        return original(techniques)
+
+    monkeypatch.setattr(service, "snapshot", snapshot)
+    monkeypatch.setattr(attack_coverage, "_readiness_ref", lambda: pytest.fail("wrong owner"))
+    text = CommandConsole._coverage(SimpleNamespace(manager=manager), [])
+    assert len(reads) == 1
+    assert "[response-verified]" in text and "response-verified=1" in text
+    unavailable = attack_coverage.render(manager)
+    assert "Live readiness unavailable" in unavailable
+    assert "next observation unavailable" in unavailable
+    assert "response-verified=" not in unavailable
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "incomplete", "inconsistent", "error"])
+def test_failed_snapshot_never_keeps_live_credit(world, monkeypatch, failure):
+    manager, _, service = world
+    _practice(world)
+    data = service.snapshot(attack_coverage.COVERAGE)
+    assert attack_coverage.summary(manager)["response_verified"] == 1
+    if failure == "unavailable":
+        data.update(available=False, reason="refresh pending")
+    elif failure == "incomplete":
+        data["techniques"].pop()
+    elif failure == "inconsistent":
+        row = next(r for r in data["techniques"] if r["stage"] == "response-verified")
+        row["collecting"] = False
+
+    def read(_):
+        if failure == "error":
+            raise RuntimeError("fixture unavailable")
+        return data
+
+    monkeypatch.setattr(service, "snapshot", read)
+    view = attack_coverage.coverage_view(manager)
+    assert not view.states
+    assert not view.summary["available"] and view.summary["reason"]
+    assert view.summary["declared_covered"] > 0
+    for key in ("collecting", "detection_tested", "response_verified", "coverage_pct"):
+        assert view.summary[key] == 0
+
+
+def test_heatmap_withdraws_header_table_and_detail_when_owner_disappears(world, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+    from angerona.gui import attack_heatmap
+
+    manager, _, service = world
+    _practice(world)
+    snapshot = service.snapshot
+    reads = []
+
+    def read(techniques):
+        reads.append(1)
+        return snapshot(techniques)
+
+    monkeypatch.setattr(service, "snapshot", read)
+    monkeypatch.setattr(attack_coverage, "_readiness_ref", lambda: pytest.fail("wrong owner"))
+    tracker = SimpleNamespace(snapshot=lambda: {"matrix": {"T1003": {"count": 0, "heat": 0.0}}})
+    monkeypatch.setattr(attack_heatmap, "get_tracker", lambda: tracker)
+    owner = QWidget()
+    owner.manager = manager
+    window = attack_heatmap.AttackHeatmapWindow(owner)
+    try:
+        window._timer.stop()
+        reads.clear()
+        window._on_cell_clicked("T1003")
+        assert len(reads) == 1
+        assert "Response-verified 1" in window._cov_hdr.text()
+        assert "response-verified" in window._detail_txt.toPlainText()
+        window._show_posture("Example analysis")
+        assert "of mapped techniques" in window._posture_body.toPlainText()
+        assert len(reads) == 1
+        owner.manager = None
+        window._refresh_coverage()
+        assert "Live readiness unavailable" in window._posture_body.toPlainText()
+        window._show_posture(window._heuristic_posture(tracker.snapshot()))
+        assert "Live readiness unavailable" in window._posture_body.toPlainText()
+        assert "of mapped techniques" not in window._posture_body.toPlainText()
+        assert "unavailable" in window._cov_hdr.text()
+        assert "Response-verified" not in window._cov_hdr.text()
+        assert "unavailable" in window._detail_txt.toPlainText()
+        assert "response-verified" not in window._detail_txt.toPlainText()
+        table = window._cov_tbl
+        assert table.rowCount() == len(attack_coverage.COVERAGE)
+        assert all(table.item(i, 5).text() == "unavailable" for i in range(table.rowCount()))
+        owner.manager = manager
+        window._refresh_coverage()
+        assert len(reads) == 2
+        assert "of mapped techniques" in window._posture_body.toPlainText()
+        assert "Response-verified 1" in window._cov_hdr.text()
+        assert "response-verified" in window._detail_txt.toPlainText()
+    finally:
+        window.close()
+        owner.close()
 
 
 @pytest.mark.parametrize("condition", ["stop", "thread-exit", "generation", "replace", "ugcap", "shutdown",
