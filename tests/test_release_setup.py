@@ -450,6 +450,11 @@ def test_release_gates_check_the_installed_package_and_the_exact_source_tree():
     jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))["jobs"]
     windows = {step.get("name"): step.get("run") for step in jobs["prepare-windows"]["steps"]}
     posix = {step.get("name"): step.get("run") for step in jobs["build-posix"]["steps"]}
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    assert jobs["prepare-windows"]["timeout-minutes"] > ci["jobs"]["python"]["timeout-minutes"]
+    assert "python -m pip check" in windows["Install audited dependencies"]
+    assert "tools/protect-key-custody.ps1" in windows["Run release gates"]
+    assert '"$PWD/src/angerona/modules/*.py:angerona/modules"' in posix["Build native application"]
     for gate, source in (
         (windows["Run release gates"], "$env:PYTHONPATH = (Resolve-Path 'src').Path"),
         (posix["Run platform release gates"], 'PYTHONPATH="$PWD/src"'),
@@ -496,10 +501,12 @@ def test_posix_archive_checks_handle_large_listings_and_require_target_modules(p
     probe = 'pyi-archive_viewer() { cat; }\n' + checks
     sensor = "'angerona.core.sensor_events'\n"
     observer = f"'angerona.modules.{platform}_observe'\n"
+    source = f"'angerona/modules/{platform}_observe.py'\n"
     for prefix, expected in (
-        (observer + sensor, True),
-        (observer, False),
-        (f"'angerona.modules.{other}_observe'\n" + sensor, False),
+        (observer + sensor + source, True),
+        (observer + source, False),
+        (observer + sensor, False),
+        (f"'angerona.modules.{other}_observe'\n" + sensor + source, False),
     ):
         listing = prefix + ("'unrelated.module'\n" * 65536)
         result = subprocess.run(
