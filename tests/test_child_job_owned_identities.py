@@ -578,7 +578,7 @@ def test_actual_owned_job_observation_binds_root_and_spawned_descendant(tmp_path
         assert {row.pid for row in rows} == set(job_pids)
         assert {owner.pid, child_pid, fixture["runtime_pid"]} <= set(job_pids)
         assert all(type(row) is OwnedProcessIdentity and row.fresh(time.monotonic()) for row in rows)
-        assert all(row.expires_monotonic - row.observed_monotonic == 2 for row in rows)
+        assert all(row.expires_monotonic == row.observed_monotonic + 2.0 for row in rows)
         # Every member, including intermediaries, must also match a separately
         # acquired query-only native lease. PID/name equality is insufficient.
         for row in rows:

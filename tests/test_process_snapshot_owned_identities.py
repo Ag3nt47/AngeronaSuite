@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import FrozenInstanceError, replace
+import math
 import os
 import sys
 import threading
@@ -149,8 +150,20 @@ def inert_owner(monkeypatch):
                            member_reads=member_reads, clock=clock)
 
 
-def test_inert_complete_native_observation_has_consumer_leases_and_no_mutation(inert_owner):
+def _assert_inventory_lease(row):
+    # Crossing a power of two changes float spacing. Subtracting the sample
+    # from the rounded deadline can yield a value on either side of 2.0.
+    assert type(row) is OwnedProcessIdentity
+    deadline = row.observed_monotonic + 2.0
+    assert row.expires_monotonic == deadline
+    assert row.fresh(math.nextafter(deadline, -math.inf))
+    assert not row.fresh(deadline)
+
+
+@pytest.mark.parametrize("sampled", [100.0, 1023.765, 1023.802])
+def test_inert_complete_native_observation_has_consumer_leases_and_no_mutation(inert_owner, sampled):
     sample = inert_owner
+    sample.clock[0] = sampled
     wrapper, child = sample.provider._wrapper, sample.provider._child
     rows = sample.provider.observe_owned_process_identities()
     assert type(rows) is tuple and all(type(row) is OwnedProcessIdentity for row in rows)
@@ -159,13 +172,15 @@ def test_inert_complete_native_observation_has_consumer_leases_and_no_mutation(i
     assert {(row.pid, int(row.birth_ticks), row.image) for row in rows} == {
         (identity.pid, identity.birth_ticks, identity.image.lower())
         for identity in sample.native.identities.values()}
-    assert all(row.observed_monotonic == 100.0 and row.expires_monotonic == 102.0 for row in rows)
-    admitted = read_owned_process_snapshot(lambda: rows, not_before=100.0, clock=lambda: 100.0)
+    for row in rows:
+        assert row.observed_monotonic == sampled
+        _assert_inventory_lease(row)
+    admitted = read_owned_process_snapshot(lambda: rows, not_before=sampled, clock=lambda: sampled)
     assert admitted.rows is rows
     with pytest.raises(FrozenInstanceError):
         rows[0].pid = 999
     with pytest.raises(ValueError, match="stale"):
-        read_owned_process_snapshot(lambda: rows, not_before=102.0, clock=lambda: 102.0)
+        read_owned_process_snapshot(lambda: rows, not_before=sampled, clock=lambda: sampled + 2.0)
     assert len(sample.member_reads) >= 2
     assert len(sample.native.opened) == 3
     assert set(sample.native.closed) == {entry[3] for entry in sample.native.opened}
@@ -422,8 +437,8 @@ def test_native_owned_worker_observation_covers_exact_job_and_then_retires(monke
         assert len({row.pid for row in rows}) == len(rows)
         assert {row.pid for row in rows} == set(_off_gui(provider._job.members))
         assert {before["wrapper_pid"], before["child_pid"]} <= {row.pid for row in rows}
-        assert all(type(row) is OwnedProcessIdentity and row.expires_monotonic - row.observed_monotonic == 2.0
-                   for row in rows)
+        for row in rows:
+            _assert_inventory_lease(row)
         native = windows_process_lease._Native()
         handles = []
         try:

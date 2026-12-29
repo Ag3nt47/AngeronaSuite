@@ -86,7 +86,7 @@ def test_native_context_can_exist_before_progress_has_advanced_and_expires(conte
     rows = publish(context)
     assert {row.role for row in rows} == set(ROLES)
     assert all(row["state"] == "starting" for row in context.cache.snapshot())
-    assert all(row.expires_monotonic - row.observed_monotonic == 2 for row in rows)
+    assert all(row.expires_monotonic == row.observed_monotonic + 2.0 for row in rows)
     assert read_owned_processes(context.cache.owned_process_identities, now=context.clock[0]) == rows
     with pytest.raises(ValueError, match="stale"):
         read_owned_processes(context.cache.owned_process_identities, now=context.clock[0] + 2.01)
