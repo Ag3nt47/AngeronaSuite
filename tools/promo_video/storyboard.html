@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Angerona promotional video storyboard</title>
+<!--
+  Deterministic storyboard for the Angerona promotional video.
+  render.mjs injects window.TIMELINE (from build_voice.py) and calls
+  window.seek(seconds) once per frame; nothing here depends on wall-clock time.
+  The stage is authored at 1920x1080 and rendered at a device scale factor.
+  Application screenshots are the repository's published synthetic DEMO captures.
+  The breach sequence is an illustration: no host is scanned, attacked or changed.
+-->
+<style>
+:root{
+  --bg:#060a12; --panel:#0c1322; --panel2:#101a2e; --line:#1f2c47; --line2:#2b3c60;
+  --text:#e8eef9; --mute:#8d9dbb; --dim:#56658a;
+  --blue:#2596ff; --cyan:#2bd4e6; --green:#27e08a; --amber:#f6b40e; --red:#ff4f52; --violet:#a78bfa;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg);color:var(--text);
+  font-family:"Inter",sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:"JetBrains Mono",monospace}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden}
+#backdrop{position:absolute;inset:0;
+  background:
+    radial-gradient(900px 620px at var(--gx,30%) var(--gy,25%), var(--glow1,rgba(37,150,255,.17)), transparent 70%),
+    radial-gradient(1000px 700px at var(--hx,75%) var(--hy,80%), var(--glow2,rgba(43,212,230,.09)), transparent 70%),
+    var(--bg)}
+#grid{position:absolute;inset:0;opacity:.55;
+  background-image:linear-gradient(rgba(70,110,190,.075) 1px,transparent 1px),linear-gradient(90deg,rgba(70,110,190,.075) 1px,transparent 1px);
+  background-size:80px 80px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 45%,#000 30%,transparent 85%)}
+#vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,transparent 55%,rgba(0,0,0,.55) 100%);pointer-events:none}
+.scene{position:absolute;inset:0;display:none}
+.abs{position:absolute}
+
+/* typography */
+.kicker{font-size:21px;font-weight:700;letter-spacing:.3em;text-transform:uppercase;color:var(--blue)}
+.kicker.amber{color:var(--amber)} .kicker.red{color:var(--red)} .kicker.green{color:var(--green)}
+.h1{font-family:"Inter Display","Inter",sans-serif;font-size:70px;line-height:1.04;font-weight:700;letter-spacing:-.022em}
+.h2{font-family:"Inter Display","Inter",sans-serif;font-size:46px;line-height:1.1;font-weight:650;letter-spacing:-.015em}
+.sub{font-size:28px;line-height:1.35;color:var(--mute);font-weight:450}
+.fine{font-size:17px;line-height:1.4;color:var(--dim);letter-spacing:.01em}
+b.b{color:var(--blue);font-weight:inherit} b.r{color:var(--red);font-weight:inherit}
+b.g{color:var(--green);font-weight:inherit} b.a{color:var(--amber);font-weight:inherit} b.c{color:var(--cyan);font-weight:inherit}
+
+/* tags */
+.tag{position:relative;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+  border-radius:14px;padding:17px 22px 17px 30px;margin-bottom:16px;font-size:29px;font-weight:650;letter-spacing:-.005em;
+  box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.tag::before{content:"";position:absolute;left:12px;top:14px;bottom:14px;width:5px;border-radius:3px;background:var(--c,var(--blue))}
+.tag small{display:block;font-size:19.5px;font-weight:450;color:var(--mute);margin-top:5px;letter-spacing:0}
+.tag.abs{position:absolute;margin:0}
+.tag.blue{--c:var(--blue)} .tag.cyan{--c:var(--cyan)} .tag.red{--c:var(--red)} .tag.green{--c:var(--green)}
+.tag.amber{--c:var(--amber)} .tag.violet{--c:var(--violet)}
+.chip{display:inline-block;border:1px solid var(--line2);background:rgba(16,26,46,.9);border-radius:999px;
+  padding:9px 18px;font-size:22px;font-weight:550;margin:0 10px 12px 0;white-space:nowrap}
+.chip i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c,var(--blue));margin-right:10px;vertical-align:2px}
+
+/* screenshots */
+.shot{position:absolute}
+.shot .clip{position:absolute;inset:0;overflow:hidden;border-radius:14px;border:1px solid var(--line2);background:#0a0f1a;
+  box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(37,150,255,.08),0 0 60px rgba(37,150,255,.10)}
+.shot.redglow .clip{box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 2px rgba(255,79,82,.55),0 0 90px rgba(255,79,82,.30)}
+.shot img{display:block;width:100%}
+.hl{position:absolute;border:3px solid var(--c,var(--amber));border-radius:10px;
+  box-shadow:0 0 0 4px rgba(0,0,0,.35),0 0 26px var(--c,var(--amber));background:rgba(246,180,14,.06)}
+.hl span{position:absolute;left:-3px;top:-36px;background:var(--c,var(--amber));color:#06101c;font-size:19px;font-weight:750;
+  padding:4px 12px;border-radius:7px;white-space:nowrap;letter-spacing:.01em}
+.hl.below span{top:auto;bottom:-36px}
+.hl.blue{--c:var(--blue)} .hl.red{--c:var(--red)} .hl.green{--c:var(--green)} .hl.cyan{--c:var(--cyan)}
+.shotnote{position:absolute;right:60px;bottom:34px;font-size:17px;color:var(--dim);letter-spacing:.05em;text-transform:uppercase;font-weight:600}
+.brandmark{position:absolute;left:60px;bottom:30px;display:flex;align-items:center;gap:12px;font-size:17px;font-weight:700;
+  letter-spacing:.34em;color:#3c84d6}
+.brandmark img{width:30px;height:30px;mix-blend-mode:screen}
+
+/* logo */
+.wordmark{font-family:"Inter Display","Inter",sans-serif;font-weight:800;color:var(--blue);letter-spacing:.3em;text-indent:.3em;
+  text-shadow:0 0 50px rgba(37,150,255,.45)}
+.shield{mix-blend-mode:screen;-webkit-mask-image:radial-gradient(circle,#000 52%,transparent 70%)}
+
+/* pillars */
+.pillar{position:absolute;top:300px;width:540px;height:520px;background:linear-gradient(180deg,rgba(16,26,46,.97),rgba(10,16,30,.97));
+  border:1px solid var(--line2);border-radius:20px;padding:30px 30px;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.pillar::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;border-radius:20px 20px 0 0;background:var(--c)}
+.pillar h3{font-size:21px;letter-spacing:.3em;color:var(--c);font-weight:750;margin-bottom:6px}
+.pillar h4{font-size:36px;font-weight:700;letter-spacing:-.01em;margin-bottom:22px}
+.pillar .chip{font-size:22px;display:block;width:max-content;margin-bottom:11px}
+.wallchip{position:absolute;font-size:17px;font-weight:550;white-space:nowrap;color:#9fb2d6;border:1px solid rgba(60,90,150,.5);
+  background:rgba(12,19,34,.7);border-radius:999px;padding:6px 14px}
+.wallchip i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:8px;vertical-align:1px}
+
+/* tiles */
+.tile{position:absolute;width:560px;height:300px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line2);
+  border-radius:20px;padding:34px 36px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.tile h3{font-size:50px;font-weight:750;letter-spacing:-.02em}
+.tile p{font-size:24px;color:var(--mute);margin-top:12px;line-height:1.35}
+.tile .mode{display:inline-block;margin-top:20px;font-size:19px;font-weight:750;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--c);border:1px solid var(--c);border-radius:8px;padding:6px 12px}
+
+/* theater */
+.badge{display:inline-block;border:1.5px solid var(--amber);color:var(--amber);background:rgba(246,180,14,.08);border-radius:9px;
+  padding:9px 16px;font-size:18px;font-weight:750;letter-spacing:.13em}
+.phase{display:inline-block;border:1.5px solid var(--line2);color:var(--dim);border-radius:999px;padding:8px 20px;margin-left:10px;
+  font-size:19px;font-weight:750;letter-spacing:.16em}
+.phase.on{color:#06101c;background:var(--c,var(--blue));border-color:var(--c,var(--blue));box-shadow:0 0 26px var(--c,var(--blue))}
+.phase.done{color:var(--green);border-color:rgba(39,224,138,.55)}
+.stage-card{position:absolute;top:104px;width:347px;height:112px;border-radius:14px;border:1.5px solid var(--line);
+  background:rgba(12,19,34,.85);padding:14px 18px;opacity:.5}
+.stage-card .tid{font-family:"JetBrains Mono",monospace;font-size:16px;color:var(--dim);letter-spacing:.04em}
+.stage-card .nm{font-size:25px;font-weight:700;margin-top:3px;letter-spacing:-.005em}
+.stage-card .by{font-size:17px;color:var(--mute);margin-top:5px;white-space:nowrap}
+.stage-card .st{position:absolute;right:14px;top:13px;font-size:14px;font-weight:800;letter-spacing:.14em;color:var(--dim)}
+.stage-card.hit{opacity:1;border-color:var(--red);background:rgba(60,14,20,.72);box-shadow:0 0 30px rgba(255,79,82,.28)}
+.stage-card.hit .st{color:var(--red)} .stage-card.hit .tid{color:#ff9a9c}
+.stage-card.handled{opacity:1;border-color:rgba(39,224,138,.7);background:rgba(10,40,30,.6)}
+.stage-card.handled .st{color:var(--green)} .stage-card.handled .tid{color:#7fe9b9}
+.pane{position:absolute;top:240px;height:622px;border-radius:18px;border:1.5px solid var(--line2);background:rgba(9,14,26,.93);
+  box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.pane.lock{border-color:var(--amber);box-shadow:0 0 0 4px rgba(246,180,14,.14),0 0 60px rgba(246,180,14,.22)}
+.pane.breach{border-color:var(--red);box-shadow:0 0 0 4px rgba(255,79,82,.14),0 0 70px rgba(255,79,82,.25)}
+.pane.clear{border-color:rgba(39,224,138,.6);box-shadow:0 0 50px rgba(39,224,138,.14)}
+.pane-h{position:absolute;left:24px;top:16px;font-size:17px;font-weight:750;letter-spacing:.2em;color:var(--mute)}
+.pane-s{position:absolute;right:24px;top:15px;font-size:16px;font-weight:800;letter-spacing:.14em}
+.node{position:absolute;width:232px;height:82px;margin:-41px 0 0 -116px;border-radius:12px;border:1.5px solid #2b5c9c;
+  background:#0e1a30;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.node .t{font-family:"JetBrains Mono",monospace;font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .s{font-size:15.5px;color:var(--mute);margin-top:5px;white-space:nowrap}
+.node .lbl{position:absolute;left:10px;bottom:-13px;font-size:13.5px;font-weight:800;letter-spacing:.1em;padding:3px 8px;border-radius:5px;
+  background:var(--c,#2b5c9c);color:#06101c;white-space:nowrap;display:none}
+.node.alert{border-color:var(--red);background:#2a0f16;box-shadow:0 0 28px rgba(255,79,82,.35)}
+.node.alert .lbl{display:block;--c:var(--red)}
+.node.ended,.node.blocked,.node.removed{border-color:#3a4763;background:#0c111c;box-shadow:none}
+.node.ended .t,.node.blocked .t,.node.removed .t{color:#6c7a99;text-decoration:line-through}
+.node.ended .lbl,.node.blocked .lbl,.node.removed .lbl{display:block;--c:var(--green)}
+.node.quar,.node.flag{border-color:var(--amber);background:#241c0b}
+.node.quar .lbl,.node.flag .lbl{display:block;--c:var(--amber)}
+.node.ok{border-color:rgba(39,224,138,.6)} .node.ok .lbl{display:block;--c:var(--green)}
+svg.edges{position:absolute;left:0;top:0}
+svg.edges path{fill:none;stroke:#3d6fb5;stroke-width:3;stroke-linecap:round}
+svg.edges path.alert{stroke:var(--red)} svg.edges path.cut{stroke:#34405c;stroke-dasharray:4 9 !important;stroke-dashoffset:0 !important}
+.tabs{position:absolute;left:0;right:0;top:0;height:54px;border-bottom:1.5px solid var(--line);padding-left:16px}
+.tab{display:inline-block;height:54px;line-height:54px;padding:0 20px;font-size:19px;font-weight:650;color:var(--dim)}
+.tab.on{color:var(--text);box-shadow:inset 0 -3px 0 var(--blue)}
+.tabbody{position:absolute;left:0;right:0;top:54px;bottom:0}
+.arow{position:absolute;left:18px;right:18px;height:60px;border-radius:10px;background:rgba(16,26,46,.9);border:1px solid var(--line);
+  display:grid;grid-template-columns:110px 226px 108px 1fr;align-items:center;font-size:17.5px}
+.arow .tm{font-family:"JetBrains Mono",monospace;color:var(--mute);padding-left:14px;font-size:16px}
+.arow .md{font-weight:700;line-height:1.15}
+.arow .sv{font-weight:800;font-size:14.5px;letter-spacing:.1em}
+.arow .ms{color:#c6d2ea;padding-right:12px;line-height:1.2}
+.sv.HIGH{color:#ff8a3d} .sv.CRITICAL{color:var(--red)} .sv.MEDIUM{color:var(--amber)}
+.casecard{position:absolute;left:18px;right:18px;border-radius:12px;border:1.5px solid var(--red);background:rgba(60,14,20,.75);
+  padding:16px 20px;box-shadow:0 0 40px rgba(255,79,82,.25)}
+.casecard .c1{font-size:16px;font-weight:800;letter-spacing:.18em;color:#ff9a9c}
+.casecard .c2{font-size:31px;font-weight:750;margin-top:4px;letter-spacing:-.01em}
+.casecard .c3{font-size:17.5px;color:#e4b9bb;margin-top:4px}
+.act{position:absolute;left:18px;right:18px;border-radius:12px;border:1.5px solid var(--line2);background:rgba(16,26,46,.92);padding:15px 20px}
+.act .op{font-family:"JetBrains Mono",monospace;font-size:21px;font-weight:700;color:#bcd3ff}
+.act .tg{font-size:18.5px;color:var(--mute);margin-top:6px;line-height:1.3}
+.act .st{position:absolute;right:18px;top:14px;font-size:14.5px;font-weight:800;letter-spacing:.12em;padding:5px 11px;border-radius:6px;
+  border:1.5px solid var(--dim);color:var(--mute)}
+.act .rc{position:absolute;right:18px;bottom:13px;font-family:"JetBrains Mono",monospace;font-size:14.5px;color:var(--green)}
+.act .st:empty{display:none}
+.act.pending .st{border-color:var(--amber);color:var(--amber)}
+.act.approved .st{border-color:var(--blue);color:var(--blue)}
+.act.done{border-color:rgba(39,224,138,.6)} .act.done .st{border-color:var(--green);background:var(--green);color:#06101c}
+.act.warn{border-color:var(--amber)} .act.warn .st{border-color:var(--amber);background:var(--amber);color:#06101c}
+.bar{position:absolute;left:20px;right:20px;bottom:16px;height:10px;border-radius:5px;background:#17223a;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan))}
+.headline{position:absolute;left:60px;right:60px;top:888px;height:120px}
+.headline div{position:absolute;left:0;top:0;font-family:"Inter Display","Inter",sans-serif;font-size:47px;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
+.headline div small{display:block;font-family:"Inter",sans-serif;font-size:23px;font-weight:450;color:var(--mute);letter-spacing:0;margin-top:8px}
+.tl-row{font-size:19px;color:#c6d2ea;margin-top:7px} .tl-row span{font-family:"JetBrains Mono",monospace;color:var(--green);margin-right:12px}
+
+/* step cards */
+.stepnum{position:absolute;left:210px;top:270px;font-family:"Inter Display","Inter",sans-serif;font-size:520px;line-height:1;font-weight:800;
+  color:transparent;-webkit-text-stroke:3px var(--c);opacity:.9;letter-spacing:-.04em}
+.stepword{position:absolute;left:640px;top:400px;font-family:"Inter Display","Inter",sans-serif;font-size:170px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.endword{display:inline-block;font-family:"Inter Display","Inter",sans-serif;font-size:118px;font-weight:800;letter-spacing:-.03em;margin:0 22px}
+.urlbox{display:inline-block;border:2px solid var(--blue);border-radius:16px;padding:20px 38px;font-family:"JetBrains Mono",monospace;font-size:42px;
+  font-weight:700;background:rgba(37,150,255,.10);box-shadow:0 0 60px rgba(37,150,255,.28)}
+canvas{position:absolute}
+</style>
+</head>
+<body>
+<div id="stage">
+<div id="backdrop"></div><div id="grid"></div>
+
+<!-- ───────── 1 · cold open ───────── -->
+<section class="scene" data-ranges="0..a3-0.25">
+  <div class="abs h1" style="left:170px;top:300px;font-size:84px" data-in="a1-0.15" data-fx="up" data-d="0.8">Most attacks don’t<br>announce themselves.</div>
+  <div class="abs sub" style="left:174px;top:540px;font-size:36px;color:#b9c7e2" data-in="a2-0.1" data-fx="up">They leave traces.</div>
+  <div class="abs mono" style="left:174px;top:640px;font-size:30px;line-height:62px;color:#7fb2ff">
+    <div data-in="a2+1.0" data-fx="type" data-d="0.7"><span style="color:var(--dim)">PROC&nbsp;&nbsp;</span>WINWORD.EXE → powershell.exe</div>
+    <div data-in="a2+1.8" data-fx="type" data-d="0.6"><span style="color:var(--dim)">FILE&nbsp;&nbsp;</span>%TEMP%\upd-svc.exe&nbsp;&nbsp;created</div>
+    <div data-in="a2+2.35" data-fx="type" data-d="0.6"><span style="color:var(--dim)">NET&nbsp;&nbsp;&nbsp;</span>203.0.113.44:443&nbsp;&nbsp;every 60 s</div>
+  </div>
+</section>
+
+<!-- ───────── 2 · logo ───────── -->
+<section class="scene" data-ranges="a3-0.25..b1-0.35">
+  <img class="abs shield" src="../../assets/icons/angerona_icon_512.png" style="left:810px;top:96px;width:300px;height:300px" data-in="a3-0.2" data-fx="scale" data-d="0.9">
+  <div class="abs wordmark" style="left:0;width:1920px;top:400px;text-align:center;font-size:136px" data-in="a3+0.1" data-fx="track" data-d="1.1">ANGERONA</div>
+  <div class="abs" style="left:0;width:1920px;top:574px;text-align:center;font-size:30px;letter-spacing:.56em;text-indent:.56em;color:var(--mute);font-weight:600" data-in="a3+0.7" data-fx="fade">SECURITY SUITE</div>
+  <div class="abs" style="left:0;width:1920px;top:690px;text-align:center">
+    <span class="chip" style="font-size:30px;padding:14px 28px;--c:var(--blue)" data-in="a4+2.0" data-fx="up"><i></i>Endpoint detection</span>
+    <span class="chip" style="font-size:30px;padding:14px 28px;--c:var(--cyan)" data-in="a4+3.5" data-fx="up"><i></i>Network detection</span>
+    <span class="chip" style="font-size:30px;padding:14px 28px;--c:var(--red)" data-in="a4+4.9" data-fx="up"><i></i>Governed response</span>
+  </div>
+  <div class="abs sub" style="left:0;width:1920px;top:810px;text-align:center;font-size:32px" data-in="a4+6.0" data-fx="up">Open source · local-first · <b style="color:var(--text)">on your own machine</b></div>
+</section>
+
+<!-- ───────── 3 · dashboard ───────── -->
+<section class="scene" data-ranges="b1-0.35..c1-0.35">
+  <div class="abs kicker" style="left:70px;top:150px" data-in="b1-0.2" data-fx="up">One workbench</div>
+  <div class="abs h1" style="left:70px;top:192px;width:520px;font-size:62px" data-in="b1-0.1" data-fx="up">Everything on one dashboard.</div>
+  <div class="abs" style="left:70px;top:420px;width:470px">
+    <div class="tag amber" data-in="b1+2.1" data-fx="left">Current assessment</div>
+    <div class="tag blue" data-in="b1+3.1" data-fx="left">Every running module</div>
+    <div class="tag red" data-in="b1+4.4" data-fx="left">Live alerts</div>
+    <div class="tag green" data-in="b1+5.0" data-fx="left">System health</div>
+    <div class="tag amber" data-in="b2+0.0" data-fx="left" style="margin-top:28px;font-size:26px">Coverage gaps stay visible<small>missing or stale collection is never shown as healthy</small></div>
+  </div>
+  <div class="shot" style="left:600px;top:150px;width:1260px" data-src="../../assets/screenshots/dashboard-demo.png" data-native="1600,1060" data-crop="136" data-in="b1-0.3" data-fx="zoom" data-d="1.0">
+    <div class="hl" data-box="28,226,1544,28" data-in="b1+2.1" data-out="b1+3.1"><span>Current assessment</span></div>
+    <div class="hl blue" data-box="30,407,498,330" data-in="b1+3.1" data-out="b1+4.4"><span>Modules</span></div>
+    <div class="hl red" data-box="536,407,1036,330" data-in="b1+4.4" data-out="b1+5.0"><span>Live alerts</span></div>
+    <div class="hl green" data-box="1314,742,258,172" data-in="b1+5.0" data-out="b2-0.1"><span>System Pulse</span></div>
+    <div class="hl below" data-box="174,926,548,28" data-in="b2+0.0"><span>Coverage · degraded modules stay listed</span></div>
+  </div>
+  <div class="brandmark"><img src="../../assets/icons/angerona_icon_64.png">ANGERONA</div>
+  <div class="shotnote">Real application UI · synthetic demo data</div>
+</section>
+
+<!-- ───────── 4 · modules ───────── -->
+<section class="scene" data-ranges="c1-0.35..d1-0.35">
+  <div id="wall" class="abs" style="left:0;top:0;width:1920px;height:1080px"></div>
+  <div class="abs" style="left:0;top:0;width:1920px;height:1080px;background:radial-gradient(ellipse at 50% 52%,rgba(6,10,18,.90) 35%,rgba(6,10,18,.55) 75%,rgba(6,10,18,.35) 100%)" data-in="c2-0.5" data-fx="fade" data-d="0.8"></div>
+  <div class="abs" style="left:0;width:1920px;top:44px;text-align:center" data-in="c1-0.2" data-fx="up">
+    <span id="count86" class="h1" style="font-size:150px;color:var(--blue);text-shadow:0 0 60px rgba(37,150,255,.5)">86</span>
+    <span class="h1" style="font-size:76px;margin-left:18px">modules</span>
+  </div>
+  <div class="pillar" style="left:120px;--c:var(--blue)" data-in="c2-0.1" data-fx="up">
+    <h3>ENDPOINT</h3><h4>What runs, changes and persists</h4>
+    <span class="chip" style="--c:var(--blue)" data-in="c2+1.2" data-fx="left"><i></i>Process Monitor</span>
+    <span class="chip" style="--c:var(--blue)" data-in="c2+1.6" data-fx="left"><i></i>File Integrity Monitor</span>
+    <span class="chip" style="--c:var(--blue)" data-in="c2+2.0" data-fx="left"><i></i>Memory Injection Scanner</span>
+    <span class="chip" style="--c:var(--blue)" data-in="c2+2.8" data-fx="left"><i></i>LSASS Credential-Access Guard</span>
+    <span class="chip" style="--c:var(--blue)" data-in="c2+3.5" data-fx="left"><i></i>Persistence Sweep</span>
+    <span class="chip" style="--c:var(--blue)" data-in="c2+3.9" data-fx="left"><i></i>Ransomware Heuristics</span>
+  </div>
+  <div class="pillar" style="left:690px;--c:var(--cyan)" data-in="c3-0.1" data-fx="up">
+    <h3>NETWORK</h3><h4>Who talks to whom, and how</h4>
+    <span class="chip" style="--c:var(--cyan)" data-in="c3+0.8" data-fx="left"><i></i>Network Monitor</span>
+    <span class="chip" style="--c:var(--cyan)" data-in="c3+1.8" data-fx="left"><i></i>Network Protocol Deep Decoder</span>
+    <span class="chip" style="--c:var(--cyan)" data-in="c3+2.5" data-fx="left"><i></i>WLAN Monitor</span>
+    <span class="chip" style="--c:var(--cyan)" data-in="c3+2.9" data-fx="left"><i></i>ARP Watchdog</span>
+    <span class="chip" style="--c:var(--cyan)" data-in="c3+3.3" data-fx="left"><i></i>C2 Beacon Detector</span>
+    <span class="chip" style="--c:var(--cyan)" data-in="c3+3.9" data-fx="left"><i></i>Packet Sniffer</span>
+  </div>
+  <div class="pillar" style="left:1260px;--c:var(--red)" data-in="c4-0.1" data-fx="up">
+    <h3>RESPONSE</h3><h4>Acts only under policy</h4>
+    <span class="chip" style="--c:var(--red)" data-in="c4+0.3" data-fx="left"><i></i>SOAR Automation</span>
+    <span class="chip" style="--c:var(--red)" data-in="c4+0.6" data-fx="left"><i></i>Active Response SOAR</span>
+    <span class="chip" style="--c:var(--red)" data-in="c4+0.9" data-fx="left"><i></i>Adversary Combat</span>
+    <span class="chip" style="--c:var(--red)" data-in="c4+1.2" data-fx="left"><i></i>WFP Controller</span>
+    <div class="fine" style="font-size:19px;margin-top:16px;color:var(--mute)" data-in="c4+1.6" data-fx="fade">Exact target · saved policy · operator approval · recorded outcome and undo</div>
+  </div>
+  <div class="abs" style="left:0;width:1920px;top:850px;text-align:center" data-in="c2+0.2" data-fx="fade"><span class="fine" style="font-size:20px;color:var(--mute);background:rgba(6,10,18,.92);border:1px solid var(--line);border-radius:999px;padding:9px 22px">86 built-in modules by static discovery. Live coverage depends on platform, mode and installed authority.</span></div>
+</section>
+
+<!-- ───────── 5 · scans ───────── -->
+<section class="scene" data-ranges="d1-0.35..e1-0.35">
+  <div class="shot" style="left:60px;top:110px;width:1130px" data-src="../../assets/screenshots/spyware-scan-demo.png" data-native="1600,1060" data-crop="136" data-in="d1-0.3" data-fx="zoom" data-d="1.0">
+    <div class="hl blue" data-box="30,318,1530,138" data-in="d1+2.9" data-out="d2+0.2"><span>Measured progress · hits · coverage</span></div>
+  </div>
+  <div class="shot" style="left:300px;top:610px;width:540px" data-src="../../assets/screenshots/zero-breach-results-demo.png" data-native="730,520" data-crop="0" data-in="d2+0.2" data-fx="up"></div>
+  <div class="shot" style="left:1250px;top:640px;width:610px" data-src="../../assets/screenshots/mini-scanner-spywareguard-demo.png" data-native="920,510" data-crop="0" data-in="d2+2.0" data-fx="up"></div>
+  <div class="abs kicker" style="left:1250px;top:112px" data-in="d1-0.2" data-fx="up">Scan &amp; detect</div>
+  <div class="abs" style="left:1250px;top:160px;width:610px">
+    <div class="tag blue" data-in="d1+0.0" data-fx="right">Scan Center</div>
+    <div class="tag violet" data-in="d1+1.0" data-fx="right">YARA Scanner</div>
+    <div class="tag red" data-in="d1+2.0" data-fx="right">SpywareGuard<small>surveillanceware evidence review</small></div>
+    <div class="tag amber" data-in="d2+0.2" data-fx="right">Zero Breach Toolkit<small>pinned by commit, size and SHA-256</small></div>
+  </div>
+  <div class="brandmark"><img src="../../assets/icons/angerona_icon_64.png">ANGERONA</div>
+</section>
+
+<!-- ───────── 6 · investigation ───────── -->
+<section class="scene" data-ranges="e1-0.35..f1-0.35">
+  <div class="shot" style="left:60px;top:150px;width:1200px" data-src="../../docs/screenshots/angerona-v1.12-sentinel-lens.png" data-native="1600,980" data-crop="0" data-in="e1-0.3" data-out="e2-0.25" data-fx="zoom" data-d="1.0">
+    <div class="hl cyan" data-box="10,170,770,420" data-in="e1+3.2" data-out="e1+4.6"><span>Evidence graph</span></div>
+    <div class="hl" data-box="6,655,1588,185" data-in="e1+4.6"><span>Ranked anomalies with exact reasons</span></div>
+  </div>
+  <div class="shot" style="left:60px;top:126px;width:1200px" data-src="../../docs/screenshots/suite-map-3d-demo.png" data-native="1440,920" data-crop="0" data-in="e2-0.2" data-fx="zoom" data-d="0.9"></div>
+  <div class="abs kicker" style="left:1320px;top:170px" data-in="e1-0.2" data-fx="up">Investigate</div>
+  <div class="abs h1" style="left:1320px;top:212px;width:560px;font-size:60px" data-in="e1-0.1" data-fx="up">Connect the evidence.</div>
+  <div class="abs" style="left:1320px;top:400px;width:540px">
+    <div class="tag cyan" data-in="e1+1.5" data-fx="right">SentinelLens<small>process, file and network graph</small></div>
+    <div class="tag violet" data-in="e1+4.9" data-fx="right">MITRE ATT&amp;CK mapping<small>techniques linked to evidence</small></div>
+    <div class="tag blue" data-in="e2+0.1" data-fx="right">Suite Map · 3D<small>modules, drives and endpoints</small></div>
+  </div>
+  <div class="brandmark"><img src="../../assets/icons/angerona_icon_64.png">ANGERONA</div>
+  <div class="shotnote">Real application UI · synthetic demo data</div>
+</section>
+
+<!-- ───────── 7 · validate and tune ───────── -->
+<section class="scene" data-ranges="f1-0.35..g1-0.35">
+  <div class="abs kicker" style="left:70px;top:150px" data-in="f1-0.2" data-fx="up">Validate &amp; tune</div>
+  <div class="abs h1" style="left:70px;top:192px;width:540px;font-size:62px" data-in="f1-0.1" data-fx="up">Test yourself.</div>
+  <div class="abs" style="left:70px;top:330px;width:500px">
+    <div class="tag red" data-in="f1+1.7" data-fx="left">Independent Red Team<small>fixed, inert probes</small></div>
+    <div class="tag green" data-in="f1+4.7" data-fx="left">Caught vs. missed<small>step-by-step diagnostics</small></div>
+    <div class="tag violet" data-in="f2+0.0" data-fx="left">Rules &amp; Playbooks<small>YARA rules and SOAR tactics</small></div>
+    <div class="tag amber" data-in="f3+0.0" data-fx="left">Auto Adapt<small>preview · history · rollback</small></div>
+  </div>
+  <div class="shot" style="left:640px;top:150px;width:1220px" data-src="../../assets/screenshots/red-team-progress-demo.png" data-native="1600,1060" data-crop="136" data-in="f1-0.3" data-out="f1+4.6" data-fx="zoom" data-d="1.0">
+    <div class="hl red" data-box="30,190,1545,112" data-in="f1+2.8" data-out="f1+4.6"><span>Run in progress · caught 71% · gaps 29%</span></div>
+  </div>
+  <div class="shot" style="left:640px;top:150px;width:1220px" data-src="../../assets/screenshots/red-team-passing-demo.png" data-native="1600,1060" data-crop="136" data-in="f1+4.6" data-out="f2-0.2" data-fx="fade" data-d="0.5">
+    <div class="hl green" data-box="30,190,1545,112" data-in="f1+5.2"><span>Final outcome · caught vs. missed</span></div>
+  </div>
+  <div class="shot" style="left:640px;top:140px;width:1220px" data-src="../../docs/screenshots/rules-playbooks-demo.png" data-native="1440,920" data-crop="0" data-in="f2-0.2" data-out="f3-0.2" data-fx="zoom" data-d="0.8"></div>
+  <div class="shot" style="left:640px;top:150px;width:1220px" data-src="../../assets/screenshots/auto-adapt-demo.png" data-native="1600,1060" data-crop="136" data-in="f3-0.2" data-fx="zoom" data-d="0.8">
+    <div class="hl below" data-box="36,806,1396,118" data-in="f3+2.4"><span>Before → after, with rollback</span></div>
+  </div>
+  <div class="brandmark"><img src="../../assets/icons/angerona_icon_64.png">ANGERONA</div>
+  <div class="shotnote">Real application UI · synthetic demo data</div>
+</section>
+
+<!-- ───────── 8 · resilience and AI ───────── -->
+<section class="scene" data-ranges="g1-0.35..h1-0.35">
+  <div class="abs kicker" style="left:70px;top:130px" data-in="g1-0.2" data-fx="up">Resilience</div>
+  <div class="abs h1" style="left:70px;top:172px;width:900px;font-size:62px" data-in="g1-0.1" data-fx="up">It watches itself, too.</div>
+  <div class="abs" style="left:70px;top:290px;width:830px;height:380px;border-radius:18px;border:1.5px solid var(--line2);background:rgba(9,14,26,.93);box-shadow:0 24px 60px rgba(0,0,0,.5)" data-in="g1+0.2" data-fx="up">
+    <div class="pane-h">COMPONENT HEARTBEATS</div>
+    <canvas id="ekg" width="1660" height="620" style="left:0;top:50px;width:830px;height:310px"></canvas>
+  </div>
+  <div class="abs" style="left:70px;top:700px;width:830px">
+    <div class="tag green" style="display:inline-block;width:400px;margin-right:22px;vertical-align:top" data-in="g1+0.0" data-fx="up">Watchdogs<small>supervised, bounded recovery</small></div>
+    <div class="tag amber" style="display:inline-block;width:400px;vertical-align:top" data-in="g2+0.0" data-fx="up">Black Box recorder<small>preserved, signed history</small></div>
+  </div>
+  <div class="shot" style="left:960px;top:290px;width:900px" data-src="../../assets/screenshots/component-heartbeats-demo.png" data-native="1600,1060" data-crop="136" data-in="g1+0.3" data-out="g3-0.25" data-fx="right" data-d="0.8">
+    <div class="hl green" data-box="1362,1002,226,48" data-in="g1+1.1"><span>Core · Watch · Scan · BlackBox</span></div>
+  </div>
+  <div class="shot" style="left:960px;top:230px;width:900px" data-src="../../docs/screenshots/angerona-v1.11-aria-local-first.png" data-native="1100,760" data-crop="0" data-in="g3-0.2" data-fx="right" data-d="0.8"></div>
+  <div class="abs tag violet" style="left:1010px;top:880px;width:800px" data-in="g3+0.6" data-fx="up">ARIA · optional local AI<small>explains evidence in plain English — <b style="color:var(--text)">no authority to act</b></small></div>
+  <div class="brandmark"><img src="../../assets/icons/angerona_icon_64.png">ANGERONA</div>
+</section>
+
+<!-- ───────── 9 · platforms ───────── -->
+<section class="scene" data-ranges="h1-0.35..i1-0.4">
+  <div class="abs kicker" style="left:0;width:1920px;top:180px;text-align:center" data-in="h1-0.2" data-fx="up">Platforms &amp; privacy</div>
+  <div class="abs h1" style="left:0;width:1920px;top:226px;text-align:center" data-in="h1-0.1" data-fx="up">Runs where you work.</div>
+  <div class="tile" style="left:90px;top:390px;--c:var(--green)" data-in="h1+0.4" data-fx="up"><h3>Windows</h3><p>Source development today; signed installed Protect path</p><span class="mode">Observe · Protect</span></div>
+  <div class="tile" style="left:680px;top:390px;--c:var(--blue)" data-in="h1+2.2" data-fx="up"><h3>macOS</h3><p>macOS 14+ · Intel and Apple Silicon</p><span class="mode">Observe preview</span></div>
+  <div class="tile" style="left:1270px;top:390px;--c:var(--blue)" data-in="h1+3.1" data-fx="up"><h3>Linux</h3><p>Optional, explicitly configured eBPF sensor</p><span class="mode">Observe</span></div>
+  <div class="abs" style="left:0;width:1920px;top:760px;text-align:center">
+    <span class="chip" style="font-size:31px;padding:16px 30px;--c:var(--green)" data-in="h2+0.0" data-fx="up"><i></i>Local-first</span>
+    <span class="chip" style="font-size:31px;padding:16px 30px;--c:var(--amber)" data-in="h2+1.3" data-fx="up"><i></i>Cloud integrations off by default</span>
+    <span class="chip" style="font-size:31px;padding:16px 30px;--c:var(--blue)" data-in="h2+3.4" data-fx="up"><i></i>Free · MIT license</span>
+  </div>
+  <div class="abs fine" style="left:0;width:1920px;top:890px;text-align:center;font-size:21px;color:var(--mute)" data-in="h2+4.2" data-fx="fade">No LLM is required for deterministic defense. User-mode software; no production kernel driver.</div>
+</section>
+
+<!-- ───────── 10 · simulation title ───────── -->
+<section class="scene" data-ranges="i1-0.4..j1-0.35">
+  <div class="abs kicker amber" style="left:0;width:1920px;top:300px;text-align:center;font-size:24px" data-in="i1-0.2" data-fx="up">Now watch it work</div>
+  <div class="abs h1" style="left:0;width:1920px;top:360px;text-align:center;font-size:150px;color:var(--red);text-shadow:0 0 80px rgba(255,79,82,.45)" data-in="i2+0.2" data-fx="scale" data-d="0.8">Simulated breach</div>
+  <div class="abs" style="left:0;width:1920px;top:590px;text-align:center" data-in="i2+1.6" data-fx="up"><span class="badge" style="font-size:24px;padding:13px 24px">SYNTHETIC DATA · ILLUSTRATIVE SCENARIO</span></div>
+  <div class="abs sub" style="left:0;width:1920px;top:690px;text-align:center;font-size:34px" data-in="i2+3.5" data-fx="up">No real system is attacked.</div>
+  <div class="abs fine mono" style="left:0;width:1920px;top:800px;text-align:center;font-size:20px" data-in="i2+3.9" data-fx="fade">host DEMO-WS-01 · remote 203.0.113.44 (documentation address range)</div>
+</section>
+
+<!-- ───────── 11 · incident theater ───────── -->
+<section class="scene" id="theater" data-ranges="j1-0.35..k2-0.3; l2-0.3..m0-0.3; m1-0.3..n0-0.3; n1-0.3..o1-0.35">
+  <div class="abs" style="left:60px;top:40px"><span class="badge">SIMULATION · ILLUSTRATIVE SCENARIO · SYNTHETIC DATA · NO HOST ACTIONS</span></div>
+  <div class="abs" style="right:60px;top:40px">
+    <span class="phase" style="--c:var(--red)" data-states="0:on; l2-0.3:done">DETECT</span>
+    <span class="phase" style="--c:var(--amber)" data-states="l2-0.3:on; m1-0.3:done">STOP</span>
+    <span class="phase" style="--c:var(--violet)" data-states="m1-0.3:on; n1-0.3:done">REMOVE</span>
+    <span class="phase" style="--c:var(--green)" data-states="n1-0.3:on">RECOVER</span>
+  </div>
+  <div id="chain"></div>
+
+  <div class="pane" id="hostpane" style="left:60px;width:940px" data-states="k1+2.9:breach; l2+4.2:lock; n1+0.5:clear">
+    <div class="pane-h">HOST · DEMO-WS-01</div>
+    <div class="pane-s" id="hoststate"></div>
+    <svg class="edges" width="940" height="622" id="edges"></svg>
+    <div id="nodes"></div>
+    <svg class="edges" width="940" height="622" id="pulses"></svg>
+  </div>
+
+  <div class="pane" style="left:1030px;width:830px">
+    <div class="tabs">
+      <span class="tab" data-states="0:on; l2-0.3:">Live Alerts</span>
+      <span class="tab" data-states="l2-0.3:on; m1-0.3:">SOAR Queue</span>
+      <span class="tab" data-states="m1-0.3:on; n1-0.3:">Scan Center</span>
+      <span class="tab" data-states="n1-0.3:on">After-Action</span>
+    </div>
+    <div class="tabbody" id="tab-alerts" data-in="0" data-out="k2" data-fx="fade"></div>
+    <div class="tabbody" data-in="l2-0.3" data-out="m0" data-fx="fade">
+      <div class="act" style="top:22px;height:112px" data-states="l2-0.3:pending:PENDING REVIEW; l2+0.5:approved:APPROVED; l2+2.3:done:EXECUTED · VERIFIED">
+        <div class="op">kill_process</div><div class="tg">upd-svc.exe · PID 5120 · created 06:14:08<br>powershell.exe · PID 4242 · created 06:14:03</div>
+        <div class="st"></div><div class="rc" data-in="l3+0.3" data-fx="fade">receipt #A-0001 · journaled</div>
+      </div>
+      <div class="act" style="top:152px;height:112px" data-states="l2-0.3:pending:PENDING REVIEW; l2+0.7:approved:APPROVED; l2+4.2:done:EXECUTED · VERIFIED">
+        <div class="op">isolate_host</div><div class="tg">Ethernet · Wi-Fi · other interfaces<br>IPv4 / IPv6 · inbound and outbound</div>
+        <div class="st"></div><div class="rc" data-in="l3+0.6" data-fx="fade">receipt #A-0002 · journaled</div>
+      </div>
+      <div class="abs" style="left:18px;right:18px;top:288px;border-radius:12px;border:1.5px dashed var(--line2);padding:16px 20px" data-in="l2+0.2" data-fx="fade">
+        <div style="font-size:16px;font-weight:800;letter-spacing:.16em;color:var(--mute)">AUTHORITY CHECKS BEFORE ANY ACTION</div>
+        <div style="font-size:20px;color:#c6d2ea;margin-top:10px;line-height:1.55">
+          <span data-in="l2+0.3" data-fx="fade"><b class="g">✓</b> typed evidence and exact target identity<br></span>
+          <span data-in="l2+0.6" data-fx="fade"><b class="g">✓</b> saved policy and response capability<br></span>
+          <span data-in="l2+0.9" data-fx="fade"><b class="g">✓</b> operator approval<br></span>
+          <span data-in="l2+1.2" data-fx="fade"><b class="g">✓</b> installed Protect authority</span>
+        </div>
+      </div>
+      <div class="abs fine" style="left:20px;right:20px;bottom:16px">Source Observe sessions show these actions as HELD. Rule configuration and a receipt do not prove resistance to a hostile administrator.</div>
+    </div>
+    <div class="tabbody" data-in="m1-0.3" data-out="n0" data-fx="fade">
+      <div class="act" style="top:22px;height:112px" data-states="m1-0.3:pending:QUEUED; m1+0.7:done:QUARANTINED">
+        <div class="op">quarantine_file</div><div class="tg">%TEMP%\upd-svc.exe<br><span class="mono" style="font-size:16.5px">sha256 9f2c41d07ab3…e1a7 · observed hash match</span></div>
+        <div class="st"></div><div class="rc" style="color:var(--amber)" data-in="m1+2.8" data-fx="fade">↶ undo available</div>
+      </div>
+      <div class="act" style="top:152px;height:112px" data-states="m1-0.3::; m2+1.0:warn:PINPOINTED; m2+2.5:done:REMOVED BY OPERATOR" data-in="m2-0.1" data-fx="up">
+        <div class="op">Persistence Sweep</div><div class="tg">HKCU\Software\Microsoft\Windows\CurrentVersion\Run<br>value “UpdSvc” → %TEMP%\upd-svc.exe</div>
+        <div class="st"></div>
+      </div>
+      <div class="act" style="top:282px;height:132px" data-states="m1-0.3::; m2+2.9:approved:SCANNING; m2+5.0:done:COMPLETE" data-in="m2+2.7" data-fx="up">
+        <div class="op">Spyware Scan · Entire PC</div><div class="tg" id="scantext">Native checks and pinned toolkit</div>
+        <div class="st"></div><div class="bar"><i id="scanbar"></i></div>
+      </div>
+      <div class="abs fine" style="left:20px;right:20px;bottom:16px">A scan result is not a clean-PC verdict: unavailable or incomplete collection stays listed as a coverage gap.</div>
+    </div>
+    <div class="tabbody" data-in="n1-0.3" data-out="o1" data-fx="fade">
+      <div class="act" style="top:22px;height:112px" data-states="n1-0.3:pending:LOCKED DOWN; n1+0.5:done:LIFTED · VERIFIED">
+        <div class="op">Lift Lockdown</div><div class="tg">Only Angerona-managed rules are removed.<br>Unrelated firewall policy stays untouched.</div>
+        <div class="st"></div><div class="rc" data-in="n1+2.6" data-fx="fade">receipt #A-0002 matched</div>
+      </div>
+      <div class="act" style="top:152px;height:92px" data-states="n1-0.3:pending:OPEN; n2+0.5:done:REVIEWED / RESOLVED" data-in="n1+0.2" data-fx="up">
+        <div class="op">Case DEMO-0001</div><div class="tg">A separate operator decision from lifting</div>
+        <div class="st"></div>
+      </div>
+      <div class="act" style="top:262px;height:236px" data-in="n2+1.5" data-fx="up">
+        <div class="op">After-Action Report</div>
+        <div class="tl-row" data-in="n2+2.0" data-fx="left"><span>06:14:02</span>first lead · Process Monitor</div>
+        <div class="tl-row" data-in="n2+2.4" data-fx="left"><span>06:14:52</span>5 leads correlated · case opened</div>
+        <div class="tl-row" data-in="n2+2.8" data-fx="left"><span>06:16:10</span>process ended · host isolated</div>
+        <div class="tl-row" data-in="n2+3.2" data-fx="left"><span>06:21:44</span>payload quarantined · entry removed</div>
+        <div class="tl-row" data-in="n2+3.6" data-fx="left"><span>06:30:05</span>lockdown lifted · case reviewed</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="headline" id="headline"></div>
+</section>
+
+<!-- ───────── 12 · breached (real screenshot) ───────── -->
+<section class="scene" data-ranges="k2-0.3..l0-0.3">
+  <div class="abs kicker red" style="left:70px;top:160px" data-in="k2-0.2" data-fx="up">Detect</div>
+  <div class="abs h1" style="left:70px;top:202px;width:480px;font-size:76px;color:var(--red)" data-in="k2+1.3" data-fx="scale" data-d="0.5">Breached.</div>
+  <div class="abs sub" style="left:70px;top:320px;width:440px" data-in="k2+2.2" data-fx="up">The case stays red until a person reviews it.</div>
+  <div class="abs" style="left:70px;top:520px;width:440px">
+    <div class="tag red" style="font-size:25px" data-in="k2+2.6" data-fx="left">Displaying a breach grants no response authority</div>
+  </div>
+  <div class="shot redglow" style="left:580px;top:140px;width:1280px" data-src="../../assets/screenshots/breach-lockdown-demo.png" data-native="1600,1060" data-crop="136" data-in="k2-0.3" data-fx="zoom" data-d="0.9">
+    <div class="hl red" data-box="1195,316,378,84" data-in="k2+1.3"><span>Compromised</span></div>
+    <div class="hl red" data-box="28,226,1544,28" data-in="k2+2.3"><span style="left:auto;right:-3px">Confirmed case · review now</span></div>
+  </div>
+  <div class="shotnote">Real application UI · synthetic demo data</div>
+</section>
+
+<!-- ───────── step cards ───────── -->
+<section class="scene" data-ranges="l0-0.3..l1-0.25" style="--c:var(--amber)">
+  <div class="stepnum" data-in="l0-0.25" data-fx="left" data-d="0.5">1</div>
+  <div class="abs kicker amber" style="left:650px;top:340px;font-size:26px" data-in="l0-0.2" data-fx="up">Step one</div>
+  <div class="stepword" style="color:var(--amber)" data-in="l0+0.55" data-fx="scale" data-d="0.4">Stop it.</div>
+  <div class="abs sub" style="left:650px;top:610px;font-size:36px" data-in="l0+0.9" data-fx="up">Investigate · Trace · Isolate · Kill</div>
+</section>
+<section class="scene" data-ranges="m0-0.3..m1-0.3" style="--c:var(--violet)">
+  <div class="stepnum" data-in="m0-0.25" data-fx="left" data-d="0.5">2</div>
+  <div class="abs kicker" style="left:650px;top:340px;font-size:26px;color:var(--violet)" data-in="m0-0.2" data-fx="up">Step two</div>
+  <div class="stepword" style="color:var(--violet)" data-in="m0+0.55" data-fx="scale" data-d="0.4">Remove it.</div>
+  <div class="abs sub" style="left:650px;top:610px;font-size:36px" data-in="m0+0.9" data-fx="up">Quarantine · Pinpoint persistence · Re-scan</div>
+</section>
+<section class="scene" data-ranges="n0-0.3..n1-0.3" style="--c:var(--green)">
+  <div class="stepnum" data-in="n0-0.25" data-fx="left" data-d="0.5">3</div>
+  <div class="abs kicker green" style="left:650px;top:340px;font-size:26px" data-in="n0-0.2" data-fx="up">Step three</div>
+  <div class="stepword" style="color:var(--green)" data-in="n0+0.6" data-fx="scale" data-d="0.4">Recover.</div>
+  <div class="abs sub" style="left:650px;top:610px;font-size:36px" data-in="n0+0.9" data-fx="up">Lift lockdown · Review · Report</div>
+</section>
+
+<!-- ───────── operator choices (real screenshot) ───────── -->
+<section class="scene" data-ranges="l1-0.25..l2-0.3">
+  <div class="abs kicker amber" style="left:70px;top:160px" data-in="l1-0.2" data-fx="up">Stop</div>
+  <div class="abs h1" style="left:70px;top:202px;width:500px;font-size:58px" data-in="l1-0.1" data-fx="up">Explicit operator choices.</div>
+  <div class="abs" style="left:70px;top:430px;width:440px">
+    <div class="tag blue" data-in="l1+2.3" data-fx="left">Investigate<small>open the case, read-only</small></div>
+    <div class="tag cyan" data-in="l1+3.0" data-fx="left">Trace<small>follow process and network context</small></div>
+    <div class="tag amber" data-in="l1+3.6" data-fx="left">Isolate<small>request host network lockdown</small></div>
+    <div class="tag red" data-in="l1+4.2" data-fx="left">Kill<small>exact current process target</small></div>
+  </div>
+  <div class="shot redglow" style="left:580px;top:150px;width:1280px" data-src="../../assets/screenshots/after-action-demo.png" data-native="1600,1060" data-crop="136" data-in="l1-0.25" data-fx="zoom" data-d="0.9">
+    <div class="hl blue" data-box="23,801,514,37" data-in="l1+2.3" data-out="l1+3.0"></div>
+    <div class="hl cyan" data-box="543,801,514,37" data-in="l1+3.0" data-out="l1+3.6"></div>
+    <div class="hl" data-box="1063,801,514,37" data-in="l1+3.6" data-out="l1+4.2"></div>
+    <div class="hl red" data-box="543,845,514,37" data-in="l1+4.2"></div>
+  </div>
+  <div class="shotnote">Real application UI · synthetic demo data</div>
+</section>
+
+<!-- ───────── harden ───────── -->
+<section class="scene" data-ranges="o1-0.35..p1-0.4">
+  <div class="abs kicker green" style="left:0;width:1920px;top:70px;text-align:center" data-in="o1-0.2" data-fx="up">Learn</div>
+  <div class="abs h1" style="left:0;width:1920px;top:112px;text-align:center;font-size:66px" data-in="o1-0.1" data-fx="up">Make the next attack harder.</div>
+  <div class="shot" style="left:60px;top:260px;width:880px" data-src="../../assets/screenshots/auto-adapt-demo.png" data-native="1600,1060" data-crop="136" data-in="o1+2.4" data-fx="up" data-d="0.8"></div>
+  <div class="shot" style="left:980px;top:260px;width:880px" data-src="../../assets/screenshots/red-team-passing-demo.png" data-native="1600,1060" data-crop="136" data-in="o1+4.8" data-fx="up" data-d="0.8"></div>
+  <div class="abs tag amber" style="left:60px;top:820px;width:880px" data-in="o1+2.7" data-fx="up">Auto Adapt<small>proposes a hardening change — previewed and reversible</small></div>
+  <div class="abs tag red" style="left:980px;top:820px;width:880px" data-in="o1+5.1" data-fx="up">Red Team<small>re-tests your detections with inert probes</small></div>
+  <div class="shotnote">Real application UI · synthetic demo data</div>
+</section>
+
+<!-- ───────── end card ───────── -->
+<section class="scene" data-ranges="p1-0.4..end">
+  <div class="abs" style="left:0;width:1920px;top:150px;text-align:center;white-space:nowrap" id="endwords">
+    <span class="endword" style="color:var(--red)" data-in="p1-0.05" data-fx="up" data-d="0.35">Detect.</span>
+    <span class="endword" style="color:var(--amber)" data-in="p1+0.45" data-fx="up" data-d="0.35">Stop.</span>
+    <span class="endword" style="color:var(--violet)" data-in="p1+1.0" data-fx="up" data-d="0.35">Remove.</span>
+    <span class="endword" style="color:var(--green)" data-in="p1+1.5" data-fx="up" data-d="0.35">Recover.</span>
+  </div>
+  <img class="abs shield" src="../../assets/icons/angerona_icon_512.png" style="left:560px;top:372px;width:190px;height:190px" data-in="p2-0.2" data-fx="scale" data-d="0.8">
+  <div class="abs wordmark" style="left:740px;top:398px;font-size:96px" data-in="p2+0.0" data-fx="track" data-d="1.0">ANGERONA</div>
+  <div class="abs" style="left:770px;top:520px;font-size:22px;letter-spacing:.5em;color:var(--mute);font-weight:600" data-in="p2+0.4" data-fx="fade">SECURITY SUITE</div>
+  <div class="abs sub" style="left:0;width:1920px;top:620px;text-align:center;font-size:32px" data-in="p2+0.9" data-fx="up">Open-source EDR · NDR · SOAR &nbsp;—&nbsp; free under the MIT license</div>
+  <div class="abs" style="left:0;width:1920px;top:706px;text-align:center" data-in="p2+2.2" data-fx="scale" data-d="0.6"><span class="urlbox">github.com/Ag3nt47/AngeronaSuite</span></div>
+  <div class="abs sub" style="left:0;width:1920px;top:836px;text-align:center;font-size:26px" data-in="p2+3.0" data-fx="up">Windows · macOS · Linux &nbsp;·&nbsp; Download the source or check Releases</div>
+  <div class="abs fine" style="left:260px;width:1400px;top:930px;text-align:center" data-in="p2+3.4" data-fx="fade">Source preview 1.16.1. The breach shown is a simulated scenario with synthetic data; simulation outcomes do not establish real-world detection coverage. Sensors and response actions depend on platform, policy and installed authority. User-mode software; hostile administrator, kernel and firmware threats are outside any universal protection claim.</div>
+</section>
+
+<!-- ───────── thumbnail (seek('thumb')) ───────── -->
+<section class="scene" id="thumb" data-ranges="-9..-8">
+  <div class="shot redglow" style="left:860px;top:150px;width:1240px;transform:perspective(2400px) rotateY(-14deg) rotateX(3deg)" data-src="../../assets/screenshots/breach-lockdown-demo.png" data-native="1600,1060" data-crop="136"></div>
+  <div class="abs" style="left:0;top:0;width:1180px;height:1080px;background:linear-gradient(90deg,rgba(6,10,18,1) 55%,rgba(6,10,18,0))"></div>
+  <img class="abs shield" src="../../assets/icons/angerona_icon_512.png" style="left:64px;top:56px;width:150px;height:150px">
+  <div class="abs wordmark" style="left:214px;top:86px;font-size:72px;text-indent:0">ANGERONA</div>
+  <div class="abs h1" style="left:90px;top:270px;font-size:158px;line-height:.98;color:var(--red);text-shadow:0 0 70px rgba(255,79,82,.5)">Simulated<br>breach</div>
+  <div class="abs h1" style="left:94px;top:640px;font-size:74px;line-height:1.12">Detect · Stop<br>Remove · Recover</div>
+  <div class="abs" style="left:94px;top:880px"><span class="badge" style="font-size:30px;padding:14px 26px">OPEN-SOURCE EDR · NDR · SOAR</span></div>
+</section>
+
+<div id="vignette"></div>
+</div>
+
+<script>
+"use strict";
+const TL = window.TIMELINE;
+document.querySelectorAll(".scene").forEach(s => { s.style.display = "block"; });
+const SEG = {};
+TL.segments.forEach(s => { SEG[s.id] = s; });
+
+/* Offsets were authored against these narration clip lengths (seconds). When a
+   clip is re-voiced at a different pace, an offset inside it scales with it. */
+const AUTHORED = {"a1":1.835,"a2":3.178,"a3":1.238,"a4":7.605,"b1":6.044,"b2":2.518,"c1":2.013,"c2":4.343,"c3":4.693,"c4":2.832,"d1":4.821,"d2":4.48,"e1":6.41,"e2":4.318,"f1":7.087,"f2":3.618,"f3":4.346,"g1":3.706,"g2":2.168,"g3":5.178,"h1":3.774,"h2":5.592,"i1":1.458,"i2":5.203,"j1":1.748,"j2":6.462,"j3":5.93,"j4":3.229,"j5":5.277,"j6":5.372,"k1":3.806,"k2":4.744,"l0":1.416,"l1":4.881,"l2":4.777,"l3":1.635,"m0":1.38,"m1":4.36,"m2":5.483,"n0":1.355,"n1":4.207,"n2":5.162,"o1":7.328,"p1":2.058,"p2":3.917};
+function T(expr) {
+  if (typeof expr === "number") return expr;
+  const text = String(expr).trim();
+  if (text === "end") return TL.total + 1;
+  const m = text.match(/^([a-z]\d+)(\.end)?\s*([+-]\s*[\d.]+)?$/);
+  if (m) {
+    const seg = SEG[m[1]];
+    if (!seg) throw new Error("unknown cue " + text);
+    let offset = m[3] ? parseFloat(m[3].replace(/\s/g, "")) : 0;
+    const authored = AUTHORED[m[1]];
+    if (!m[2] && authored && offset > 0 && offset <= authored) offset *= (seg.end - seg.start) / authored;
+    return (m[2] ? seg.end : seg.start) + offset;
+  }
+  const n = parseFloat(text);
+  if (Number.isNaN(n)) throw new Error("bad cue " + text);
+  return n;
+}
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const easeOut = p => 1 - Math.pow(1 - p, 3);
+const easeInOut = p => (p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const SVGNS = "http://www.w3.org/2000/svg";
+
+/* ── generated content ───────────────────────────────────────────── */
+const MODULES = `r Adversary Combat|c AI Model Integrity Guard|a AI Triage (Ollama)|m AMSI Bridge|m API Patch / Anti-Blinding Detector|m App Control Decision Evidence|m ARP Watchdog|c Audit Log Integrity Guard|c Authentication Extension Integrity Guard|m AV Telemetry Bridge|m C2 Beacon Detector|a Behavioral Tuner|a Telemetry Canary Drills|a Chaos Harness|a Cloud CTI Escalation|a Compliance Mapper|m Counter-Agentic Detection|a Scheduled AI Security Briefing|r Active Deception|m Detection Runtime|c Driver Provenance Guard|c Dynamic Resource Governor|m Linux eBPF Sensor|m ETW Core Listener|m ETW Real-Time Process Sensor|a Evidence Lattice Fusion|a Evolution Engine|a Exposure Graph Guard|r Deterministic Fast-Path Interceptor|m File Integrity Monitor|m Fleet Health Monitor|c In-Memory Flight Cache|a Forensics Capture|c Anti-Suspension Heartbeat|c Hardware-Rooted Integrity|c Monolithic Packaging|m Identity Session Guard|c Immutable Recovery Guard|a Upstream Threat Intel Sync|c Zero-Trust Local IPC Guard|m Kernel Sensor Bridge|c Kernel-Boundary Posture Ledger|m Linux Observe Sensor|m LSASS Credential-Access Guard|m macOS Observe Sensor|m Memory Injection Scanner|a Memory Time-Machine|r Mobile Response Bridge|m Network Monitor|m Network Protocol Deep Decoder|m Zero-Trust Network Path Monitor|m Packet Sniffer|m Peripheral DMA Guard|m Persistence Sweep|c Platform Attestation Guard|c Posture Hardening|m Process Egress Guard|m Process Monitor|a Data Provenance Graph|c Purple Remediation Guard|c RAG Provenance Guard|m Ransomware Heuristics|c Release Transparency Guard|m Remote Bridge|c Adaptive Resource Governor|c Self-Healer|c Self-Integrity Monitor|c Shadow Shield|c Shadow-Copy / Recovery Tamper Guard|a SIEM Forwarder|r Smart Deception|r SOAR Automation|r Active Response SOAR|a Speculative Triage Pre-Warm|m SpywareGuard|m SSH Surface / Key / Tunnel Guard|c Storage Hygiene Enforcer|m Indirect Syscall Bridge|m Sysmon Event Bridge|a Temporal Tradecraft Correlator|c UGCAP Integrity Guard|m Removable-Media / USB Monitor|c Watchdog Monitor|r WFP Controller|m WLAN Monitor|m YARA Scanner`.split("|");
+const CAT = { m: "var(--blue)", a: "var(--violet)", c: "var(--amber)", r: "var(--red)" };
+window.MODULE_COUNT = MODULES.length;
+
+(function buildWall() {
+  const wall = document.getElementById("wall");
+  const measure = el("span", "wallchip"); measure.style.visibility = "hidden"; wall.appendChild(measure);
+  let x = 30, y = 246, row = 0;
+  const c1 = T("c1");
+  MODULES.forEach((entry, i) => {
+    const name = entry.slice(2);
+    measure.innerHTML = "<i></i>" + name;
+    const w = measure.getBoundingClientRect().width;
+    if (x + w > 1890) { row += 1; x = 30 + (row % 2) * 46; y += 62; }
+    const chip = el("span", "wallchip", "<i></i>" + name);
+    chip.style.left = x + "px"; chip.style.top = y + "px"; chip.style.setProperty("--c", CAT[entry[0]]);
+    chip.dataset.in = String(c1 - 0.25 + i * 0.021); chip.dataset.fx = "fade"; chip.dataset.d = "0.35";
+    wall.appendChild(chip);
+    x += w + 14;
+  });
+  measure.remove();
+})();
+
+const STAGES = [
+  { tid: "T1059.001", nm: "Execution", by: "Process Monitor", hit: "j2+4.0", ok: "l2+2.3" },
+  { tid: "T1105", nm: "Payload drop", by: "File Integrity Monitor · YARA", hit: "j3+2.8", ok: "m1+0.7" },
+  { tid: "T1547.001", nm: "Persistence", by: "Persistence Sweep", hit: "j4+1.4", ok: "m2+2.5" },
+  { tid: "T1003.001", nm: "Credential access", by: "LSASS Credential-Access Guard", hit: "j5+3.8", ok: "l2+2.5" },
+  { tid: "T1071.001", nm: "Command & control", by: "C2 Beacon Detector", hit: "j6+1.9", ok: "l2+4.2" },
+];
+(function buildChain() {
+  const chain = document.getElementById("chain");
+  STAGES.forEach((s, i) => {
+    const card = el("div", "stage-card", `<div class="tid">ATT&amp;CK ${s.tid}</div><div class="nm">${s.nm}</div><div class="by">${s.by}</div><div class="st"></div>`);
+    card.style.left = (60 + i * 363.25) + "px";
+    card.dataset.states = `0::; ${s.hit}:hit:LEAD ${i + 1}; ${s.ok}:handled:HANDLED ✓`;
+    card.dataset.label = ".st";
+    chain.appendChild(card);
+    const ping = el("div", "abs");
+    ping.style.cssText = `left:${60 + i * 363.25}px;top:104px;width:347px;height:112px;border-radius:14px;border:3px solid var(--red)`;
+    ping.dataset.in = s.hit; ping.dataset.fx = "ping"; ping.dataset.d = "0.9";
+    chain.appendChild(ping);
+  });
+})();
+
+const NODES = [
+  { id: "A", x: 135, y: 130, t: "invoice_Q4.docm", s: "phishing attachment · T1566.001", in: "j1+0.5", st: "j1+0.5:alert:OPENED; n2+0.5:ok:CASE REVIEWED" },
+  { id: "B", x: 420, y: 130, t: "WINWORD.EXE", s: "PID 4100", in: "j2+0.3", st: "j2+4.0:alert:UNUSUAL CHILD; l2+2.3::" },
+  { id: "C", x: 710, y: 130, t: "powershell.exe", s: "PID 4242 · -NoProfile", in: "j2+2.2", st: "j2+4.0:alert:SCRIPT HOST; l2+2.3:ended:ENDED · VERIFIED" },
+  { id: "F", x: 420, y: 320, t: "%TEMP%\\upd-svc.exe", s: "new executable file", in: "j3+0.8", st: "j3+2.8:alert:NEW FILE; j3+5.0:alert:YARA MATCH; m1+0.7:quar:QUARANTINED · UNDO" },
+  { id: "D", x: 710, y: 320, t: "upd-svc.exe", s: "PID 5120 · payload", in: "j3+1.4", st: "j3+5.0:alert:PAYLOAD; l2+2.3:ended:ENDED · VERIFIED" },
+  { id: "R", x: 420, y: 510, t: "HKCU\\…\\Run", s: "value “UpdSvc”", in: "j4+1.4", st: "j4+1.4:alert:NEW STARTUP ENTRY; m2+1.0:flag:PINPOINTED; m2+2.5:removed:REMOVED" },
+  { id: "L", x: 710, y: 510, t: "lsass.exe", s: "handle requested", in: "j5+1.2", st: "j5+3.8:alert:CREDENTIAL ACCESS; l2+2.5:ok:ACCESS ENDED" },
+  { id: "N", x: 800, y: 420, t: "203.0.113.44:443", s: "every 60 s ± 2", in: "j6+0.4", st: "j6+1.9:alert:C2 BEACON; l2+4.2:blocked:BLOCKED" },
+];
+const EDGES = [
+  ["A", "B", "j2+0.0", ""], ["B", "C", "j2+1.8", "j2+4.0:alert; l2+2.3:cut"], ["C", "F", "j3+0.4", "j3+2.8:alert; l2+2.3:cut"],
+  ["C", "D", "j3+1.1", "j3+5.0:alert; l2+2.3:cut"], ["D", "R", "j4+1.1", "j4+1.4:alert; l2+2.3:cut"],
+  ["D", "L", "j5+0.8", "j5+3.8:alert; l2+2.3:cut"], ["D", "N", "j6+0.1", "j6+1.9:alert; l2+4.2:cut"],
+];
+(function buildGraph() {
+  const host = document.getElementById("nodes"), svg = document.getElementById("edges");
+  const byId = {};
+  /* the network node sits to the right of the payload; nudge the layout */
+  NODES.forEach(n => { byId[n.id] = n; });
+  byId.N.x = 808; byId.N.y = 424;
+  byId.D.x = 575; byId.D.y = 325; byId.F.x = 255; byId.F.y = 325; byId.R.x = 255; byId.R.y = 520; byId.L.x = 575; byId.L.y = 520;
+  byId.A.x = 145; byId.A.y = 130; byId.B.x = 420; byId.B.y = 130; byId.C.x = 695; byId.C.y = 130;
+  NODES.forEach(n => {
+    const node = el("div", "node", `<div class="t">${n.t}</div><div class="s">${n.s}</div><div class="lbl"></div>`);
+    node.style.left = n.x + "px"; node.style.top = (n.y + 20) + "px";
+    node.dataset.in = n.in; node.dataset.fx = "scale"; node.dataset.d = "0.45";
+    node.dataset.states = "0::; " + n.st; node.dataset.label = ".lbl";
+    host.appendChild(node);
+  });
+  EDGES.forEach(([a, b, cue, states]) => {
+    const p = byId[a], q = byId[b];
+    const path = document.createElementNS(SVGNS, "path");
+    let d;
+    const bot = n => n.y + 61, top = n => n.y - 21;
+    if (a === "C" && b === "F") d = `M ${p.x - 60} ${bot(p)} C ${p.x - 60} ${bot(p) + 80}, ${q.x + 40} ${top(q) - 60}, ${q.x + 40} ${top(q)}`;
+    else if (a === "C" && b === "D") d = `M ${p.x - 20} ${bot(p)} C ${p.x - 20} ${bot(p) + 70}, ${q.x + 20} ${top(q) - 70}, ${q.x + 20} ${top(q)}`;
+    else if (a === "D" && b === "R") d = `M ${p.x - 60} ${bot(p)} C ${p.x - 60} ${bot(p) + 80}, ${q.x + 40} ${top(q) - 60}, ${q.x + 40} ${top(q)}`;
+    else if (a === "D" && b === "L") d = `M ${p.x} ${bot(p)} L ${q.x} ${top(q)}`;
+    else if (a === "D" && b === "N") d = `M ${p.x + 116} ${p.y + 20} C ${p.x + 190} ${p.y + 20}, ${q.x - 10} ${top(q) - 70}, ${q.x - 10} ${top(q)}`;
+    else d = `M ${p.x + 116} ${p.y + 20} L ${q.x - 116} ${q.y + 20}`;
+    path.setAttribute("d", d);
+    path.dataset.in = cue; path.dataset.fx = "draw"; path.dataset.d = "0.5";
+    if (states) path.dataset.states = "0:; " + states;
+    path.id = "edge-" + a + b;
+    svg.appendChild(path);
+  });
+})();
+
+const ALERTS = [
+  ["06:14:02", "Process Monitor", "HIGH", "WINWORD.EXE spawned powershell.exe -NoProfile", "j2+4.0"],
+  ["06:14:09", "File Integrity Monitor", "MEDIUM", "New executable in %TEMP%: upd-svc.exe", "j3+2.8"],
+  ["06:14:10", "YARA Scanner", "HIGH", "Rule match on upd-svc.exe: demo_loader_stub", "j3+5.0"],
+  ["06:14:23", "Persistence Sweep", "HIGH", "New Run value “UpdSvc” → %TEMP%\\upd-svc.exe", "j4+1.4"],
+  ["06:14:36", "LSASS Credential-Access Guard", "CRITICAL", "upd-svc.exe requested a handle to lsass.exe", "j5+3.8"],
+  ["06:14:50", "C2 Beacon Detector", "HIGH", "Periodic egress to 203.0.113.44:443 · 60 s ± 2", "j6+1.9"],
+];
+(function buildAlerts() {
+  const body = document.getElementById("tab-alerts");
+  const head = el("div", "arow", `<div class="tm" style="font-size:13.5px;letter-spacing:.14em">TIME</div><div style="font-size:13.5px;letter-spacing:.14em;color:var(--mute);font-weight:700">MODULE</div><div style="font-size:13.5px;letter-spacing:.14em;color:var(--mute);font-weight:700">SEVERITY</div><div style="font-size:13.5px;letter-spacing:.14em;color:var(--mute);font-weight:700">MESSAGE</div>`);
+  head.style.cssText = "top:10px;height:34px;background:none;border:none";
+  body.appendChild(head);
+  ALERTS.forEach((a, i) => {
+    const row = el("div", "arow", `<div class="tm">${a[0]}</div><div class="md">${a[1]}</div><div class="sv ${a[2]}">${a[2]}</div><div class="ms">${a[3]}</div>`);
+    row.style.top = (48 + i * 66) + "px";
+    row.dataset.in = a[4]; row.dataset.fx = "right"; row.dataset.d = "0.45";
+    body.appendChild(row);
+  });
+  const card = el("div", "casecard", `<div class="c1">EVIDENCE LATTICE FUSION · TEMPORAL TRADECRAFT CORRELATOR</div><div class="c2">Case DEMO-0001 · 5 leads, one attack chain</div><div class="c3">Native evidence · active-attack qualification · exact response contract</div>`);
+  card.style.top = "450px";
+  card.dataset.in = "k1+1.9"; card.dataset.fx = "up"; card.dataset.d = "0.5";
+  body.appendChild(card);
+})();
+
+const HEADLINES = [
+  ["j1+0.0", "j2+3.5", "A phishing attachment is opened", "Initial access · MITRE ATT&CK T1566.001"],
+  ["j2+3.6", "j3+1.9", "<b class='r'>Process Monitor</b> flags an unusual parent and child", "An Office application spawned a script host"],
+  ["j3+2.0", "j4+0.7", "<b class='r'>File Integrity Monitor</b> + <b class='r'>YARA</b> flag the payload", "A new executable appears, and a rule matches it"],
+  ["j4+0.8", "j5+2.5", "<b class='r'>Persistence Sweep</b> catches a new startup entry", "A Run value points at the dropped file"],
+  ["j5+2.6", "j6+1.2", "The <b class='r'>credential-access guard</b> raises the alarm", "The payload requested a handle to LSASS"],
+  ["j6+1.3", "k1-0.2", "The <b class='r'>C2 Beacon Detector</b> spots a steady rhythm", "Periodic egress to one address, every 60 seconds"],
+  ["k1+0.0", "k2", "Five leads → <b class='r'>one correlated case</b>", "Correlated evidence, not a single noisy alert"],
+  ["l2+0.0", "l3-0.1", "Approved → <b class='a'>process ended</b>, <b class='a'>network locked down</b>", "Exact process identity · all interfaces and protocols"],
+  ["l3+0.0", "m0", "Every action leaves a <b class='g'>receipt</b>", "Journaled outcome, with undo where custody allows"],
+  ["m1+0.0", "m2-0.1", "Payload <b class='a'>quarantined</b> by its exact hash", "With an undo if you need one"],
+  ["m2+0.0", "m2+2.7", "Startup entry <b class='a'>pinpointed</b> for removal", "Persistence Sweep names the exact value"],
+  ["m2+2.8", "n0", "A <b class='b'>fresh scan</b> looks for anything left behind", "Coverage gaps stay listed"],
+  ["n1+0.0", "n2-0.1", "<b class='g'>Lockdown lifted</b> — only Angerona’s rules are removed", "Unrelated firewall policy is left alone"],
+  ["n2+0.0", "o1", "Case <b class='g'>reviewed</b> · after-action report preserved", "The full timeline stays on record"],
+];
+(function buildHeadlines() {
+  const box = document.getElementById("headline");
+  HEADLINES.forEach(h => {
+    const d = el("div", "", `${h[2]}<small>${h[3]}</small>`);
+    d.dataset.in = h[0]; d.dataset.out = String(T(h[1]) - 0.3); d.dataset.fx = "up"; d.dataset.d = "0.4";
+    box.appendChild(d);
+  });
+})();
+
+/* ── screenshots ─────────────────────────────────────────────────── */
+document.querySelectorAll(".shot").forEach(shot => {
+  const [nw, nh] = shot.dataset.native.split(",").map(Number);
+  const crop = Number(shot.dataset.crop || 0);
+  const width = parseFloat(shot.style.width);
+  const scale = width / nw;
+  shot.style.height = ((nh - crop) * scale) + "px";
+  const clip = el("div", "clip");
+  const img = el("img"); img.src = shot.dataset.src; img.style.marginTop = (-crop * scale) + "px";
+  clip.appendChild(img); shot.insertBefore(clip, shot.firstChild);
+  shot.querySelectorAll(".hl").forEach(h => {
+    const [x, y, w, hh] = h.dataset.box.split(",").map(Number);
+    h.style.left = (x * scale - 3) + "px"; h.style.top = ((y - crop) * scale - 3) + "px";
+    h.style.width = (w * scale + 6) + "px"; h.style.height = (hh * scale + 6) + "px";
+    if (!h.dataset.fx) { h.dataset.fx = "scale"; h.dataset.d = "0.3"; }
+  });
+});
+
+/* ── engine ──────────────────────────────────────────────────────── */
+const scenes = [...document.querySelectorAll(".scene")].map(s => ({
+  el: s,
+  ranges: s.dataset.ranges.split(";").map(r => r.split("..").map(T)),
+}));
+const anims = [...document.querySelectorAll("[data-in]")].map(e => {
+  const a = {
+    el: e, tin: T(e.dataset.in), tout: e.dataset.out ? T(e.dataset.out) : Infinity,
+    fx: e.dataset.fx || "fade", d: parseFloat(e.dataset.d || "0.6"), scene: e.closest(".scene"),
+    base: e.style.transform || "",
+  };
+  if (a.fx === "draw") { a.len = e.getTotalLength(); e.style.strokeDasharray = a.len; }
+  if (a.fx === "type") {
+    const lead = e.querySelector("span");
+    a.html = e.innerHTML; a.lead = lead ? lead.outerHTML : "";
+    a.rest = e.textContent.slice(lead ? lead.textContent.length : 0);
+  }
+  return a;
+});
+const stateEls = [...document.querySelectorAll("[data-states]")].map(e => ({
+  el: e, base: e.className.baseVal !== undefined ? null : e.className,
+  label: e.dataset.label ? e.querySelector(e.dataset.label) : e.querySelector(".st"),
+  steps: e.dataset.states.split(";").map(s => {
+    const parts = s.trim().split(":");
+    return { t: T(parts[0]), cls: (parts[1] || "").trim(), label: parts.slice(2).join(":").trim() };
+  }),
+}));
+const hooks = [];
+
+function applyAnim(a, t) {
+  const pin = clamp((t - a.tin) / a.d), e = easeOut(pin);
+  const pout = clamp((t - a.tout) / 0.3);
+  let opacity = e * (1 - pout), tr = "";
+  switch (a.fx) {
+    case "up": tr = `translateY(${(1 - e) * 38}px)`; break;
+    case "left": tr = `translateX(${(e - 1) * 60}px)`; break;
+    case "right": tr = `translateX(${(1 - e) * 60}px)`; break;
+    case "scale": tr = `scale(${0.86 + 0.14 * e})`; break;
+    case "zoom": tr = `scale(${1.045 - 0.045 * e + 0.012 * clamp((t - a.tin) / 12)})`; break;
+    case "track": a.el.style.letterSpacing = (0.62 - 0.32 * e) + "em"; a.el.style.textIndent = (0.62 - 0.32 * e) + "em"; break;
+    case "ping": opacity = pin > 0 && pin < 1 ? (1 - pin) : 0; tr = `scale(${1 + 0.16 * pin})`; break;
+    case "draw": a.el.style.strokeDashoffset = a.len * (1 - easeInOut(pin)); opacity = pin > 0 ? 1 - pout : 0; break;
+    case "type": {
+      const n = Math.round(a.rest.length * pin);
+      if (a.shown !== n) {
+        a.shown = n;
+        if (pin >= 1) a.el.innerHTML = a.html;
+        else a.el.innerHTML = a.lead + a.rest.slice(0, n).replace(/[ \u00a0]/g, "&nbsp;") + "<span style='color:var(--blue)'>▍</span>";
+      }
+      opacity = pin > 0 ? 1 : 0; break;
+    }
+    default: break;
+  }
+  a.el.style.opacity = opacity;
+  if (a.fx !== "track" && a.fx !== "draw" && a.fx !== "type") a.el.style.transform = (a.base + " " + tr).trim();
+}
+
+function seek(t) {
+  if (t === "thumb") {
+    scenes.forEach(s => { s.el.style.display = s.el.id === "thumb" ? "block" : "none"; s.el.style.opacity = 1; });
+    document.documentElement.style.setProperty("--glow1", "rgba(255,79,82,.16)");
+    return;
+  }
+  const visible = new Set();
+  scenes.forEach(s => {
+    let op = 0;
+    for (const [a, b] of s.ranges) {
+      if (t >= a && t < b) op = Math.max(op, Math.min(clamp((t - a) / 0.35), clamp((b - t) / 0.3)));
+    }
+    if (op > 0) { s.el.style.display = "block"; s.el.style.opacity = easeInOut(op); visible.add(s.el); }
+    else s.el.style.display = "none";
+  });
+  anims.forEach(a => { if (visible.has(a.scene)) applyAnim(a, t); });
+  stateEls.forEach(s => {
+    if (!visible.has(s.el.closest(".scene"))) return;
+    let cur = null;
+    for (const step of s.steps) if (t >= step.t) cur = step;
+    const cls = cur ? cur.cls : "";
+    if (s.base === null) s.el.setAttribute("class", cls);
+    else s.el.className = (s.base + " " + cls).trim();
+    if (s.label && cur) s.label.textContent = cur.label;
+  });
+  hooks.forEach(h => h(t, visible));
+  return true;
+}
+window.seek = seek;
+
+/* ── hooks ───────────────────────────────────────────────────────── */
+const root = document.documentElement;
+const tSim = T("i1-0.4"), tBreach = T("k1+2.9"), tLock = T("l2+4.2"), tClear = T("n1+0.5"), tEnd = T("p1-0.4");
+function mix(a, b, p) { return a.map((v, i) => v + (b[i] - v) * p); }
+hooks.push(t => {
+  root.style.setProperty("--gx", (30 + 14 * Math.sin(t * 0.11)) + "%");
+  root.style.setProperty("--gy", (26 + 10 * Math.cos(t * 0.09)) + "%");
+  root.style.setProperty("--hx", (74 + 12 * Math.cos(t * 0.07)) + "%");
+  root.style.setProperty("--hy", (78 + 9 * Math.sin(t * 0.1)) + "%");
+  const blue = [37, 150, 255, .17], red = [255, 60, 70, .20], amber = [246, 180, 14, .13], green = [39, 224, 138, .14];
+  let c = blue;
+  if (t >= tSim) c = mix(blue, red, clamp((t - tSim) / 2) * 0.55);
+  if (t >= tBreach) c = mix(mix(blue, red, .55), red, clamp((t - tBreach) / 0.8));
+  if (t >= tLock) c = mix(red, amber, clamp((t - tLock) / 1.5));
+  if (t >= tClear) c = mix(amber, green, clamp((t - tClear) / 1.5));
+  if (t >= tEnd) c = mix(green, blue, clamp((t - tEnd) / 1.5));
+  root.style.setProperty("--glow1", `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${c[3].toFixed(3)})`);
+});
+
+const count = document.getElementById("count86"), tCount = T("c1+0.35");
+hooks.push(t => { count.textContent = String(Math.round(MODULES.length * easeOut(clamp((t - tCount) / 1.1)))); });
+
+const hostState = document.getElementById("hoststate");
+hooks.push(t => {
+  let text = "", color = "var(--mute)";
+  if (t >= tBreach) { text = "⚠ BREACHED · CASE DEMO-0001"; color = "var(--red)"; }
+  if (t >= tLock) { text = "NETWORK LOCKDOWN · ALL INTERFACES"; color = "var(--amber)"; }
+  if (t >= tClear) { text = "LOCKDOWN LIFTED"; color = "var(--green)"; }
+  if (t >= T("n2+0.5")) { text = "✓ CASE REVIEWED"; color = "var(--green)"; }
+  hostState.textContent = text; hostState.style.color = color;
+});
+
+/* C2 beacon pulses travelling along the D→N edge */
+const pulseSvg = document.getElementById("pulses"), beaconPath = document.getElementById("edge-DN");
+const pulses = [0, 1, 2].map(() => { const c = document.createElementNS(SVGNS, "circle"); c.setAttribute("r", 7); c.setAttribute("fill", "#ff4f52"); pulseSvg.appendChild(c); return c; });
+const tBeacon = T("j6+0.6"), beaconLen = beaconPath.getTotalLength();
+hooks.push((t, visible) => {
+  if (!visible.has(document.getElementById("theater"))) return;
+  pulses.forEach((c, i) => {
+    const active = t >= tBeacon && t < tLock;
+    const phase = (((t - tBeacon) / 1.2) + i / 3) % 1;
+    if (!active || t - tBeacon < i * 0.4) { c.setAttribute("opacity", 0); return; }
+    const pt = beaconPath.getPointAtLength(beaconLen * phase);
+    c.setAttribute("cx", pt.x); c.setAttribute("cy", pt.y); c.setAttribute("opacity", Math.sin(Math.PI * phase).toFixed(3));
+  });
+});
+
+const scanbar = document.getElementById("scanbar"), scantext = document.getElementById("scantext");
+const tScan0 = T("m2+2.9"), tScan1 = T("m2+5.0");
+hooks.push(t => {
+  const p = clamp((t - tScan0) / (tScan1 - tScan0));
+  scanbar.style.width = (p * 100) + "%";
+  scantext.innerHTML = p >= 1 ? "0 new findings · 2 coverage gaps listed for review" : "Native checks and pinned toolkit · " + Math.round(p * 100) + "%";
+});
+
+/* component heartbeat EKGs */
+const ekg = document.getElementById("ekg"), ectx = ekg.getContext("2d");
+const TRACES = [["Core", "#27e08a", 1.00, 0.0], ["Watch", "#27e08a", 0.86, 0.3], ["Scan", "#2bd4e6", 1.12, 0.55], ["BlackBox", "#f6b40e", 0.94, 0.8]];
+function beat(x) { // one period, x in [0,1)
+  const g = (c, w, a) => a * Math.exp(-Math.pow((x - c) / w, 2));
+  return g(0.18, 0.035, 0.12) - g(0.29, 0.012, 0.18) + g(0.32, 0.013, 1) - g(0.35, 0.014, 0.28) + g(0.52, 0.05, 0.2);
+}
+const tEkg = T("g1+0.2");
+hooks.push((t, visible) => {
+  if (!visible.has(ekg.closest(".scene"))) return;
+  const W = ekg.width, H = ekg.height, rowH = H / TRACES.length;
+  ectx.clearRect(0, 0, W, H);
+  TRACES.forEach((tr, i) => {
+    const y0 = rowH * (i + 0.62), reveal = clamp((t - tEkg - i * 0.25) / 1.4);
+    ectx.font = "600 34px Inter"; ectx.fillStyle = "#8d9dbb"; ectx.fillText(tr[0], 44, y0 - 34);
+    ectx.fillStyle = tr[1]; ectx.beginPath(); ectx.arc(W - 70, y0 - 44, 10 + 4 * Math.max(0, Math.sin((t * tr[2] + tr[3]) * Math.PI * 2 / 1.1)), 0, 7); ectx.fill();
+    ectx.strokeStyle = tr[1]; ectx.lineWidth = 5; ectx.lineJoin = "round"; ectx.shadowColor = tr[1]; ectx.shadowBlur = 18;
+    ectx.beginPath();
+    const x1 = 250 + (W - 370) * reveal;
+    for (let x = 250; x <= x1; x += 3) {
+      const phase = ((x / 330) - t * tr[2] * 0.9 - tr[3]) % 1;
+      const y = y0 - 70 * beat((phase + 1) % 1);
+      if (x === 250) ectx.moveTo(x, y); else ectx.lineTo(x, y);
+    }
+    ectx.stroke(); ectx.shadowBlur = 0;
+  });
+});
+
+window.READY = Promise.all([
+  document.fonts.ready,
+  ...[...document.images].map(i => (i.complete ? Promise.resolve() : new Promise((res, rej) => { i.onload = res; i.onerror = () => rej(new Error("image " + i.src)); }))),
+]).then(() => { seek(0); return true; });
+</script>
+</body>
+</html>

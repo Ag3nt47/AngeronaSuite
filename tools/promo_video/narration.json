@@ -1,0 +1,69 @@
+{
+  "voice": {"af_heart": 0.5, "af_sarah": 0.5},
+  "speed": 1.1,
+  "lead_in": 1.2,
+  "tail": 7.0,
+  "default_gap": 0.38,
+  "segments": [
+    {"id": "a1", "chapter": "Intro", "say": "Most attacks don't announce themselves.", "gap": 0.55},
+    {"id": "a2", "say": "They leave traces. A process. A file. A connection.", "gap": 1.1},
+    {"id": "a3", "say": "Meet Anjerona!", "caption": "Meet Angerona!", "gap": 0.45},
+    {"id": "a4", "say": "The open-source security suite that brings endpoint detection, network detection, and governed response together, right on your own machine.", "gap": 1.0},
+
+    {"id": "b1", "chapter": "One dashboard, 86 modules", "say": "One dashboard shows you everything: the current assessment, every running module, live alerts, and system health."},
+    {"id": "b2", "say": "And coverage gaps stay visible, never hidden.", "gap": 1.0},
+
+    {"id": "c1", "say": "Under the hood? Eighty-six modules!", "caption": "Under the hood? 86 modules!", "gap": 0.5},
+    {"id": "c2", "say": "On the endpoint: processes, files, memory, credentials, and persistence."},
+    {"id": "c3", "say": "On the network: connections, protocols, wireless, and command-and-control beacons."},
+    {"id": "c4", "say": "Plus a response layer that acts only under policy.", "gap": 1.0},
+
+    {"id": "d1", "chapter": "Scans and detection", "say": "Scan Center, Yara rules, and Spyware Guard hunt for malware and surveillance-ware.", "caption": "Scan Center, YARA rules, and SpywareGuard hunt for malware and surveillance-ware."},
+    {"id": "d2", "say": "The pinned Zero Breach Toolkit and the Mini Scanner companion extend the search.", "gap": 1.0},
+
+    {"id": "e1", "chapter": "Investigation: SentinelLens, MITRE ATT&CK, 3D Suite Map", "say": "Something looks wrong? Sentinel Lens connects the evidence into a graph, and maps it to Miter Attack techniques.", "caption": "Something looks wrong? SentinelLens connects the evidence into a graph, and maps it to MITRE ATT&CK techniques."},
+    {"id": "e2", "say": "The three D Suite Map shows how every module, drive, and endpoint relates.", "caption": "The 3D Suite Map shows how every module, drive, and endpoint relates.", "gap": 1.0},
+
+    {"id": "f1", "chapter": "Red Team, Rules & Playbooks, Auto Adapt", "say": "Want to test yourself? An independent Red Team tool runs inert probes, and scores what was caught, and what was missed."},
+    {"id": "f2", "say": "Rules and Playbooks let you author detections and responses.", "caption": "Rules & Playbooks let you author detections and responses."},
+    {"id": "f3", "say": "And Auto Adapt proposes hardening changes you can preview, and roll back.", "gap": 1.0},
+
+    {"id": "g1", "chapter": "Resilience and optional local AI", "say": "Watchdogs and component heartbeats keep watch over the suite itself."},
+    {"id": "g2", "say": "A Black Box recorder preserves history."},
+    {"id": "g3", "say": "And optional local AI explains evidence in plain English, with no authority to act.", "caption": "And optional local AI explains evidence in plain English, with no authority to act.", "gap": 1.0},
+
+    {"id": "h1", "chapter": "Platforms and privacy", "say": "It runs on Windows, with observe modes for macOS and Linux.", "caption": "It runs on Windows, with Observe modes for macOS and Linux."},
+    {"id": "h2", "say": "Local first. Cloud integrations off by default. And it's free, under the MIT license!", "caption": "Local first. Cloud integrations off by default. And it's free, under the MIT license!", "gap": 1.3},
+
+    {"id": "i1", "chapter": "Simulated breach begins", "say": "Now, let's see it in action!", "gap": 0.5},
+    {"id": "i2", "say": "This is a simulated breach, built from synthetic data. No real system is attacked.", "gap": 1.0},
+
+    {"id": "j1", "say": "It starts with a phishing attachment.", "gap": 0.45},
+    {"id": "j2", "say": "A document opens, and quietly launches a script. Process Monitor flags the unusual parent and child.", "gap": 0.6},
+    {"id": "j3", "say": "The script drops a payload. File Integrity Monitor sees the new file, and a Yara rule matches it.", "caption": "The script drops a payload. File Integrity Monitor sees the new file, and a YARA rule matches it.", "gap": 0.6},
+    {"id": "j4", "say": "Seconds later, Persistence Sweep catches a new startup entry.", "gap": 0.6},
+    {"id": "j5", "say": "The payload reaches for stored credentials, and the credential-access guard raises the alarm.", "gap": 0.6},
+    {"id": "j6", "say": "Then it calls home. The beacon detector spots the steady rhythm of a command-and-control channel.", "gap": 0.9},
+
+    {"id": "k1", "chapter": "Detect: five leads, one correlated case", "say": "Five separate leads. Anjerona correlates them into one case.", "caption": "Five separate leads. Angerona correlates them into one case.", "gap": 0.7},
+    {"id": "k2", "say": "The dashboard turns red: Breached. And it stays that way until a person reviews it.", "gap": 1.1},
+
+    {"id": "l0", "chapter": "Step 1 - Stop: kill and isolate", "say": "Step one: stop it!", "gap": 0.6},
+    {"id": "l1", "say": "The operator's choices are explicit. Investigate. Trace. Isolate. Kill.", "gap": 0.6},
+    {"id": "l2", "say": "With approval, the response queue ends the exact process, and locks down the network."},
+    {"id": "l3", "say": "Every action leaves a receipt.", "gap": 1.1},
+
+    {"id": "m0", "chapter": "Step 2 - Remove: quarantine and re-scan", "say": "Step two: remove it!", "gap": 0.6},
+    {"id": "m1", "say": "The payload is quarantined by its exact hash, with an undo if you need one."},
+    {"id": "m2", "say": "The startup entry is pinpointed for removal. And a fresh scan looks for anything left behind.", "gap": 1.1},
+
+    {"id": "n0", "chapter": "Step 3 - Recover: lift lockdown and review", "say": "Step three: recover!", "gap": 0.6},
+    {"id": "n1", "say": "Lift the lockdown, and only the rules Anjerona created are removed.", "caption": "Lift the lockdown, and only the rules Angerona created are removed."},
+    {"id": "n2", "say": "Mark the case reviewed, and keep the after-action report, with the full timeline preserved.", "gap": 1.1},
+
+    {"id": "o1", "chapter": "Harden, re-test and download", "say": "Then, make the next attack harder. Auto Adapt proposes a hardening change, and a Red Team run re-tests your detections.", "gap": 1.2},
+
+    {"id": "p1", "say": "Detect. Stop. Remove. Recover.", "gap": 0.7},
+    {"id": "p2", "say": "Anjerona. Open source, and free to download today, on GitHub!", "caption": "Angerona. Open source, and free to download today, on GitHub!"}
+  ]
+}
