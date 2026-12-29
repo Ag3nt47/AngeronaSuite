@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Angerona intro title</title>
+<style>
+  html, body { margin: 0; background: #060a12; }
+  #stage { position: relative; width: 1080px; height: 300px; overflow: hidden;
+           background: radial-gradient(120% 160% at 28% 40%, #0d1a2e 0%, #070c16 55%, #05080f 100%);
+           font-family: "Inter Display", "Inter", system-ui, sans-serif; }
+  .grid { position: absolute; inset: 0;
+          background-image: linear-gradient(rgba(60,130,220,.06) 1px, transparent 1px),
+                            linear-gradient(90deg, rgba(60,130,220,.06) 1px, transparent 1px);
+          background-size: 30px 30px; }
+  .rule { position: absolute; left: 24px; right: 24px; height: 1px; background: rgba(110,160,230,.20); }
+  .tick { position: absolute; width: 10px; height: 1px; background: #2596ff; opacity: .8; }
+  .streak { position: absolute; height: 1px; background: linear-gradient(90deg, transparent, rgba(37,150,255,.55), transparent); }
+  #ring1, #ring2, #ring3 { position: absolute; border: 1.5px solid #2596ff; border-radius: 50%; }
+  #sweep { position: absolute; width: 150px; height: 150px; border-radius: 50%;
+           background: conic-gradient(from 0deg, rgba(37,150,255,.0) 0deg, rgba(37,150,255,.0) 300deg, rgba(37,150,255,.45) 360deg); }
+  #shield { position: absolute; width: 190px; height: 190px; mix-blend-mode: screen;
+            -webkit-mask-image: radial-gradient(circle, #000 52%, transparent 70%); }
+  #word { position: absolute; left: 258px; top: 76px; white-space: nowrap; font-weight: 800; font-size: 92px;
+          letter-spacing: 15px; line-height: 1; color: #2f9bff;
+          background: linear-gradient(180deg, #6cbcff 0%, #2596ff 48%, #1668d8 100%);
+          -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  #wordclip { position: absolute; left: 0; top: 0; width: 1080px; height: 300px; overflow: hidden; }
+  #cursor { position: absolute; top: 66px; width: 3px; height: 112px; background: #9fd2ff;
+            box-shadow: 0 0 18px 4px rgba(37,150,255,.85); }
+  #tag { position: absolute; left: 262px; top: 190px; font-family: "JetBrains Mono", monospace; font-size: 19px;
+         letter-spacing: 9.5px; color: #c7d6ea; white-space: nowrap; }
+  #tagline { position: absolute; left: 556px; top: 201px; height: 1px; width: 128px; background: rgba(160,190,230,.45);
+             transform-origin: left center; }
+  #steps { position: absolute; left: 706px; top: 189px; display: flex; gap: 14px; font-family: "JetBrains Mono", monospace;
+           font-size: 13px; letter-spacing: 2.2px; font-weight: 700; }
+  #steps span { opacity: .18; }
+  #glint { position: absolute; top: -40px; width: 90px; height: 380px; transform: skewX(-24deg);
+           background: linear-gradient(90deg, transparent, rgba(190,225,255,.20), transparent); }
+  #fade { position: absolute; inset: 0; background: #05080f; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="grid"></div>
+  <div class="rule" style="top:16px"></div><div class="rule" style="bottom:16px"></div>
+  <div class="tick" style="left:24px;top:16px"></div><div class="tick" style="right:24px;top:16px"></div>
+  <div class="tick" style="left:24px;bottom:16px"></div><div class="tick" style="right:24px;bottom:16px"></div>
+  <div id="streaks"></div>
+  <div id="ring1"></div><div id="ring2"></div><div id="ring3"></div>
+  <div id="sweep"></div>
+  <img id="shield" src="../../assets/icons/angerona_icon_512.png" alt="">
+  <div id="wordclip"><div id="word">ANGERONA</div></div>
+  <div id="cursor"></div>
+  <div id="tag">SECURITY SUITE</div>
+  <div id="tagline"></div>
+  <div id="steps"><span style="color:#ff5d60">DETECT</span><span style="color:#f6b40e">STOP</span><span style="color:#a78bfa">REMOVE</span><span style="color:#27e08a">RECOVER</span></div>
+  <div id="glint"></div>
+  <div id="fade"></div>
+</div>
+<script>
+/* Deterministic title animation: window.seek(t) draws the frame at t seconds.
+   window.DURATION is the loop length. Rendered to a GIF by build_intro.cjs. */
+window.DURATION = 7.0;
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const out3 = (x) => 1 - Math.pow(1 - x, 3);
+const inout = (x) => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const lerp = (a, b, x) => a + (b - a) * x;
+
+const STREAKS = [[70, 40, 120, 0.0], [820, 70, 150, 0.9], [300, 262, 180, 1.7], [900, 236, 110, 2.6], [130, 120, 90, 3.3], [640, 44, 140, 4.4]];
+const streaks = $("streaks");
+STREAKS.forEach(() => { const d = document.createElement("div"); d.className = "streak"; streaks.appendChild(d); });
+
+let wordLeft = 0, wordWidth = 0;
+window.READY = document.fonts.ready.then(() => {
+  const r = $("word").getBoundingClientRect();
+  wordLeft = r.left; wordWidth = r.width;
+  window.seek(0);
+});
+
+window.seek = function (t) {
+  // Shield: scale in at centre, then slide left.
+  const appear = out3(seg(t, 0.10, 0.75));
+  const slide = inout(seg(t, 1.00, 1.70));
+  const cx = lerp(540, 148, slide), cy = 150;
+  const size = lerp(60, 190, appear) * lerp(1, 0.94, slide);
+  const pulse = 1 + 0.03 * Math.sin(Math.max(0, t - 2.6) * 2.2) * seg(t, 2.6, 3.2);
+  const s = $("shield");
+  s.style.width = s.style.height = (size * pulse) + "px";
+  s.style.left = (cx - size * pulse / 2) + "px"; s.style.top = (cy - size * pulse / 2) + "px";
+  s.style.opacity = appear;
+
+  // Radar rings burst from the shield, then one slow ring keeps breathing.
+  [["ring1", 0.25, 1.25, 170], ["ring2", 0.45, 1.45, 240], ["ring3", 0.65, 1.65, 320]].forEach(([id, a, b, max]) => {
+    const p = seg(t, a, b), d = lerp(40, max, out3(p)), e = $(id);
+    e.style.width = e.style.height = d + "px"; e.style.left = (cx - d / 2) + "px"; e.style.top = (cy - d / 2) + "px";
+    e.style.opacity = p <= 0 || p >= 1 ? 0 : 0.55 * (1 - p);
+  });
+  const sw = $("sweep"), swOn = seg(t, 0.35, 0.6) * (1 - seg(t, 0.95, 1.25));
+  sw.style.left = (cx - 75) + "px"; sw.style.top = (cy - 75) + "px";
+  sw.style.transform = `rotate(${(t * 150) % 360}deg)`; sw.style.opacity = 0.55 * swOn;
+
+  // Wordmark: revealed left to right behind a scanning cursor.
+  const reveal = inout(seg(t, 1.45, 2.75));
+  const edge = wordLeft + wordWidth * reveal;
+  $("wordclip").style.width = edge + "px";
+  const cur = $("cursor");
+  cur.style.left = (edge + 4) + "px";
+  cur.style.opacity = reveal <= 0 ? 0 : reveal < 1 ? 1 : 1 - seg(t, 2.75, 3.05);
+
+  // Tagline, rule and the four response verbs.
+  const tg = $("tag"), tp = out3(seg(t, 2.70, 3.25));
+  tg.style.opacity = tp; tg.style.transform = `translateY(${lerp(10, 0, tp)}px)`;
+  const tl = $("tagline"); tl.style.transform = `scaleX(${out3(seg(t, 3.05, 3.55))})`;
+  [...$("steps").children].forEach((el, i) => {
+    const on = seg(t, 3.45 + i * 0.36, 3.70 + i * 0.36);
+    el.style.opacity = lerp(0.0, 1, out3(on)) * seg(t, 3.3, 3.5) + 0.0;
+    el.style.transform = `translateY(${lerp(6, 0, out3(on))}px)`;
+  });
+
+  // Glint sweep and drifting data streaks.
+  const g = $("glint"), gp = seg(t, 4.95, 5.75);
+  g.style.left = lerp(-140, 1160, gp) + "px"; g.style.opacity = gp <= 0 || gp >= 1 ? 0 : 1;
+  [...streaks.children].forEach((el, i) => {
+    const [x, y, w, t0] = STREAKS[i], p = seg(t, t0, t0 + 1.5);
+    el.style.left = (x + 90 * p) + "px"; el.style.top = y + "px"; el.style.width = w + "px";
+    el.style.opacity = p <= 0 || p >= 1 ? 0 : Math.sin(Math.PI * p) * 0.9;
+  });
+
+  $("fade").style.opacity = Math.max(1 - seg(t, 0.0, 0.25), seg(t, 6.65, 7.0));
+};
+</script>
+</body>
+</html>

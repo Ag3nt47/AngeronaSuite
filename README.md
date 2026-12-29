@@ -1,3 +1,5 @@
+![Angerona Security Suite: open-source EDR, NDR and SOAR. Detect, stop, remove, recover.](assets/angerona-intro.png)
+
 # Angerona Security Suite
 
 Angerona is an open-source security suite combining endpoint detection and
@@ -25,6 +27,15 @@ explain evidence and propose next steps.
 [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
 
 ## See Angerona in action
+
+[![Angerona promotional video: a quick feature tour, then a simulated breach with synthetic data and no host actions](docs/media/promo/angerona-promo-poster.png)](docs/media/promo/angerona-promo.mp4)
+
+[Watch the full 3½-minute feature tour and simulated breach](docs/media/promo/angerona-promo.mp4)
+(2560×1440 MP4 with narration, 73 MiB) · [30-second silent preview](docs/media/promo/angerona-promo-preview.gif)
+(7.4 MiB GIF) · [English captions](docs/media/promo/angerona-promo.en.srt) · [title animation](assets/angerona-intro.gif).
+The breach in the video is a simulation built from synthetic data; no real system
+is attacked, scanned or changed, and simulation outcomes do not establish
+real-world detection coverage.
 
 [![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
 

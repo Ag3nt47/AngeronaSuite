@@ -57,3 +57,21 @@ parallel. `--stills 12.5,150.4` writes preview frames at those times.
 - Use only module names, actions and limits that exist in the current source
   and documentation. The module wall is checked against the count of 86.
 - Do not present simulation or Red Team outcomes as detection coverage.
+
+## README title animation
+
+`intro_title.html` is the looping Angerona title shown at the top of the
+repository README, and `build_intro.cjs` renders it to frames:
+
+```sh
+node tools/promo_video/build_intro.cjs --out "$WORK/intro"
+ffmpeg -framerate 20 -i "$WORK/intro/i%04d.png" -filter_complex \
+    "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5" \
+    -plays 0 -f apng -pred mixed assets/angerona-intro.png
+```
+
+The README embeds the animated PNG because the documentation check accepts
+only PNG images there; `assets/angerona-intro.gif` is the same animation as a
+GIF (swap `-plays 0 -f apng -pred mixed` for `-loop 0`). The README poster is
+`docs/media/promo/angerona-promo-poster.png` (the thumbnail at 1280x720) and
+`angerona-promo-preview.gif` is a short silent cut of the finished MP4.
