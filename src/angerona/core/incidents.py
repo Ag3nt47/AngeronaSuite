@@ -162,6 +162,7 @@ class IncidentCorrelator:
 CASE_WINDOW_SECONDS = 120.0          # largest gap between consecutive leads
 CASE_MIN_MODULES = 4                 # distinct detector modules
 CASE_MIN_STAGES = 3                  # distinct ATT&CK tactics / attack stages
+CASE_MIN_ACTIVE_MODULES = 3          # distinct modules whose leads are active alerts
 CASE_MIN_CRITICAL = 1                # either this many CRITICAL leads ...
 CASE_MIN_HIGH = 2                    # ... or this many HIGH-or-above leads
 CASE_LEAD_MIN_SEVERITY = Severity.HIGH
@@ -171,6 +172,14 @@ _CASE_TEXT_LIMIT = 400
 _CASE_ID = re.compile(r"[0-9a-f]{32}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _TECHNIQUE = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?\Z")
+# A supporting lead is a HIGH/CRITICAL alert-only observation from one of the
+# reviewed (module, detector policy) pairs below. It can add its module and
+# stage to a group that active alerts from CASE_MIN_ACTIVE_MODULES other
+# modules already anchor; it can never anchor a case or meet the severity
+# threshold, and it names a process target only with an exact live identity.
+_SUPPORTING_POLICIES = frozenset({
+    ("LSASS Credential-Access Guard", "lsass-handle-request-alert-only"),
+})
 # Response and review layers summarize other detectors; they are never leads.
 _NON_LEAD_MODULES = frozenset({
     "Adversary Combat", "Active Response SOAR", "SOAR Automation",
@@ -246,6 +255,7 @@ class CaseLead:
     stage: str
     signature: str
     event: Event
+    supporting: bool = False     # alert-only observation; see _SUPPORTING_POLICIES
 
 
 @dataclass(frozen=True)
@@ -254,7 +264,9 @@ class CaseTargets:
 
     ``processes`` are exact generations ``(pid, process_create_time, name)``,
     ``files`` are ``(path, observed_content_sha256)`` and ``remote_ips`` are
-    literal addresses. Nothing is inferred from message text.
+    literal addresses. Nothing is inferred from message text. A supporting
+    lead contributes only a process, and only when its detector proved the
+    exact live generation (``process_identity == "exact"``).
     """
 
     processes: tuple = ()
@@ -346,9 +358,12 @@ def harvest_targets(leads) -> CaseTargets:
         details = lead.event.details if type(lead.event.details) is dict else {}
         pid = details.get("pid")
         birth = _lead_birth(details)
-        if type(pid) is int and 0 < pid <= 0xFFFFFFFF and birth is not None:
+        if (type(pid) is int and 0 < pid <= 0xFFFFFFFF and birth is not None
+                and (not lead.supporting or details.get("process_identity") == "exact")):
             if not any(row[0] == pid and abs(row[1] - birth) <= 0.001 for row in processes):
                 processes.append((pid, birth, _lead_name(details)))
+        if lead.supporting:
+            continue     # No file or network target from an alert-only observation.
         path = details.get("path")
         digest = details.get("observed_content_sha256")
         if (type(path) is str and 0 < len(path) <= 1024 and "\x00" not in path
@@ -380,8 +395,12 @@ def case_qualifies(leads) -> tuple:
     modules = {lead.module for lead in leads}
     if len(modules) < CASE_MIN_MODULES:
         return False, f"fewer than {CASE_MIN_MODULES} distinct detector modules"
-    critical = sum(1 for lead in leads if lead.severity >= int(Severity.CRITICAL))
-    high = sum(1 for lead in leads if lead.severity >= int(Severity.HIGH))
+    # Alert-only observations may complete a group; they never anchor one.
+    active = [lead for lead in leads if not lead.supporting]
+    if len({lead.module for lead in active}) < CASE_MIN_ACTIVE_MODULES:
+        return False, f"fewer than {CASE_MIN_ACTIVE_MODULES} detector modules with active alerts"
+    critical = sum(1 for lead in active if lead.severity >= int(Severity.CRITICAL))
+    high = sum(1 for lead in active if lead.severity >= int(Severity.HIGH))
     if critical < CASE_MIN_CRITICAL and high < CASE_MIN_HIGH:
         return False, "severity threshold not met"
     if len({lead.stage for lead in leads}) < CASE_MIN_STAGES:
@@ -428,7 +447,8 @@ def _detector_receipt_ok(producer, event) -> bool:
         return False
 
 
-def _lead_content_ok(event) -> bool:
+def _lead_role(event) -> str:
+    """Return ``"active"``, ``"supporting"`` or ``""`` (not a lead)."""
     from angerona.core.eventbus import is_remote_observe_only
     from angerona.core.threat import event_disposition
 
@@ -437,25 +457,33 @@ def _lead_content_ok(event) -> bool:
             or type(event.message) is not str or type(event.details) is not dict
             or type(event.ts) not in (int, float) or not math.isfinite(event.ts)
             or not _event_signature(event)):
-        return False
+        return ""
     details = event.details
     if is_remote_observe_only(event) or details.get("observation_only") is True:
-        return False
+        return ""
     if any(details.get(key) for key in ("practice", "training", "simulated", "synthetic", "imported")):
-        return False
-    return event_disposition(event) == "active"
+        return ""
+    disposition = event_disposition(event)
+    if disposition == "active":
+        return "active"
+    if (disposition == "observation"
+            and (event.module, details.get("detector_policy")) in _SUPPORTING_POLICIES):
+        return "supporting"
+    return ""
 
 
 def make_lead(event: Event) -> CaseLead | None:
     """Project one signed event into a lead, or None when it has no stage."""
-    if not _lead_content_ok(event):
+    role = _lead_role(event)
+    if not role:
         return None
     technique = lead_technique(event.details)
     stage = lead_stage(event.module, technique)
     if not stage:
         return None
     return CaseLead(event.module, int(event.severity), " ".join(event.message.split())[:_CASE_TEXT_LIMIT],
-                    float(event.ts), technique, stage, _event_signature(event), copy.deepcopy(event))
+                    float(event.ts), technique, stage, _event_signature(event), copy.deepcopy(event),
+                    role == "supporting")
 
 
 def verified_case_lead(bus, manager, revision: int, event: Event, *, now=None) -> CaseLead | None:
@@ -505,8 +533,9 @@ def verify_case(case, bus, modules) -> VerifiedCase | None:
             current = make_lead(lead.event)
             producer = _builtin_detector(modules, lead.module)
             if (current is None or producer is None or not _detector_receipt_ok(producer, lead.event)
-                    or (current.module, current.severity, current.ts, current.signature, current.stage)
-                    != (lead.module, lead.severity, lead.ts, lead.signature, lead.stage)):
+                    or (current.module, current.severity, current.ts, current.signature, current.stage,
+                        current.supporting)
+                    != (lead.module, lead.severity, lead.ts, lead.signature, lead.stage, lead.supporting)):
                 return None
             rebuilt.append(current)
         if (len({lead.signature for lead in rebuilt}) != len(rebuilt)

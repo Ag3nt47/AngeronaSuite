@@ -47,7 +47,9 @@ _NO_AUTHORITY_NOTICE = ("Displaying a breach grants no response authority. Every
 _CASE_RULE_TEXT = (f"At least {_case_rule.CASE_MIN_MODULES} detector modules and {_case_rule.CASE_MIN_STAGES} "
                    f"attack stages, with {_case_rule.CASE_MIN_CRITICAL} Critical or {_case_rule.CASE_MIN_HIGH} High "
                    "signed leads from registered built-in detectors, no more than "
-                   f"{_case_rule.CASE_WINDOW_SECONDS:g} s apart.")
+                   f"{_case_rule.CASE_WINDOW_SECONDS:g} s apart. Active alerts from at least "
+                   f"{_case_rule.CASE_MIN_ACTIVE_MODULES} modules must anchor the group; a reviewed alert-only "
+                   "observation may add its module and stage but never anchors a case.")
 _STORE_NAME = "breach_cases.json"
 _STORE_CONTEXT = b"angerona-breach-case-store-v1"
 _STORE_MAX_BYTES = 4 * 1024 * 1024
@@ -784,6 +786,8 @@ class BreachStateController:
         view = {"module": _plain(lead.module, 120), "severity": int(lead.severity),
                 "message": _plain(lead.message, 400), "ts": float(lead.ts),
                 "technique": lead.technique, "stage": lead.stage, "signature": _plain(lead.signature, 128)}
+        if lead.supporting:
+            view["supporting"] = True
         pid, parent_pid = details.get("pid"), details.get("ppid", details.get("parent_pid"))
         if type(pid) is int and pid > 0:
             view["pid"] = pid
@@ -1002,8 +1006,9 @@ class BreachStateController:
                          else "Saved case state failed authentication; earlier cases and review decisions are unknown."),)
         for index, view in enumerate(leads[:16], 1):
             technique = f" [{view['technique']}]" if view.get("technique") else ""
+            role = " (alert-only observation; supporting evidence)" if view.get("supporting") else ""
             details += ((f"Lead {index} · {view['module']}",
-                         _plain(f"{_stamp(view['ts'], '%H:%M:%S')} {Severity(view['severity']).label}{technique}: {view['message']}", 1000)),)
+                         _plain(f"{_stamp(view['ts'], '%H:%M:%S')} {Severity(view['severity']).label}{technique}{role}: {view['message']}", 1000)),)
         for kind in ROW_KINDS:
             row = rows.get(kind)
             if row is not None:
@@ -1291,6 +1296,8 @@ class BreachStateController:
                  "message": _plain(view["message"], 400), "ts": float(view["ts"]),
                  "technique": _plain(view.get("technique", ""), 16), "stage": _plain(view.get("stage", ""), 40),
                  "signature": _plain(view.get("signature", ""), 128)}
+        if view.get("supporting") is True:
+            clean["supporting"] = True
         for key in ("pid", "parent_pid"):
             if type(view.get(key)) is int and view[key] > 0:
                 clean[key] = view[key]
