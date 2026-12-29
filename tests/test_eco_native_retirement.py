@@ -422,3 +422,55 @@ def test_unstarted_qthread_delete_intent_stays_held_without_native_proof(qt, tmp
         worker.removeEventFilter(coordinator)
         owner.deleteLater()
         QCoreApplication.sendPostedEvents(owner, QEvent.Type.DeferredDelete)
+
+
+def test_manual_full_during_alert_wake_resumes_selected_ai_after_native_exit(owned):
+    owned.blocked_returns.add(0)
+    owned.delayed.add(0)
+    owner = owned.make(("sensor", "AI Triage (Ollama)"))
+    owner._CHILL_USER_ONLY_MODULES = {"AI Triage (Ollama)"}
+    assert owner._wake_chill_modules(auto=True)
+    first = owned.workers[0]
+    until(first.body_complete.is_set)
+    assert first.isRunning() and owner.calls == ["sensor"]
+    assert owner._wake_chill_modules(auto=False)
+    first.allow_return.set()
+    until(first.isFinished)
+    assert owner.calls == ["sensor"] and len(owned.workers) == 1
+    first.allow_native_proof.set()
+    assert native.poll_native_retirement(first)
+    until(lambda: len(owned.workers) == 2 and owner._eco_worker is None)
+    assert owner.calls == ["sensor", "AI Triage (Ollama)"]
+    assert not owner._eco_paused
+
+
+def test_queued_full_retry_cannot_undo_a_newer_chill_request(owned):
+    owner = owned.make()
+    owner._pending_chill_wake = False
+    owner._resume_pending_chill_wake()
+    # A new Chill request invalidates all callbacks before the queued turn.
+    owner._eco_wake_epoch += 1
+    QApplication.instance().processEvents()
+    assert not owner.runtime and not owned.workers
+
+
+def test_broken_readiness_probe_does_not_strand_following_modules(owned):
+    owner = owned.make(("bad", "healthy"))
+    owner.manager.modules["bad"].eco_cycle_timeout = "invalid"
+    assert owner._wake_chill_modules(auto=False)
+    until(lambda: owner._eco_worker is None)
+    assert owner.calls == ["bad", "healthy"]
+    assert owner.manager.modules["bad"]._thread.is_alive()
+    assert any("1 failed" in line for line in owner.logs)
+    assert not owner._eco_paused
+
+
+def test_wake_preserves_fault_status_and_does_not_stop_a_newer_worker(qt):
+    module = SimpleNamespace(name="faulted", status="error", start=lambda: None,
+                             stop=lambda: pytest.fail("A failed probe cannot own STOP"))
+    worker = EcoWakeupWorker([module])
+    completions = []
+    worker.wakeup_complete.connect(lambda ok, failed: completions.append((ok, failed)))
+    worker.run()
+    assert completions == [(0, 1)]
+    assert module.status == "error"

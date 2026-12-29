@@ -134,12 +134,21 @@ def test_rotation_preserves_oversize_when_metadata_size_is_stale(tmp_path, monke
         stream.truncate(20 * 1024**2)
     original = retention._File.info
 
+    # Simulate stale metadata at the append decision only. POSIX rename
+    # re-checks the actual inode, size and timestamp before and after moving it.
+    injected = False
+
     def stale_size(file):
-        info = original(file)  # Execute all actual custody validation.
-        return SimpleNamespace(st_size=0) if file.name == retention.ACTIVE_NAME else info
+        nonlocal injected
+        info = original(file)
+        if file.name == retention.ACTIVE_NAME and not injected:
+            injected = True
+            return SimpleNamespace(st_size=0)
+        return info
 
     monkeypatch.setattr(retention._File, "info", stale_size)
     retention.append_runtime_alert(tmp_path, "new tail")
+    assert injected
     archives = [p for p in active.parent.iterdir() if retention._ARCHIVE.fullmatch(p.name)]
     assert len(archives) == 1 and archives[0].stat().st_size == 20 * 1024**2
     assert b"new tail" in active.read_bytes() and active.stat().st_size < 100

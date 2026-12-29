@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QCoreApplication, QEvent, QTimer, Qt
 from PySide6.QtGui import QAction
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 import pytest
 import shiboken6
@@ -78,6 +79,155 @@ def _dispose(window):
         assert not job.thread.is_alive()
     window.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def _live_module(name):
+    module = _InertModule(name)
+    module.status = "running"
+    module._thread = SimpleNamespace(is_alive=lambda: True)
+    module._first_cycle_complete.set()
+    return module
+
+
+def test_search_enter_never_starts_hidden_modules_and_review_clears_conflicting_filters(monkeypatch):
+    ready, stopped = _live_module("Ready"), _InertModule("Stopped")
+    manager, saves = _manager([ready, stopped])
+    window = ModulesStatusWindow(manager, manager.bus)
+    opened = []
+    monkeypatch.setattr(window, "_open_module_details", lambda mod, col: opened.append((mod, col)))
+    try:
+        window.show()
+        window._timer.stop()
+        window.search.setFocus()
+        QApplication.instance().processEvents()
+        window.search.setText("No matches")
+        QTest.keyClick(window.search, Qt.Key_Return)
+        assert window._bulk_job is None and window.table.rowCount() == 0
+        window.search.setText("Ready")
+        QTest.keyClick(window.search, Qt.Key_Return)
+        assert window.table.hasFocus() and window.table.currentRow() == 0
+        QTest.keyClick(window.table, Qt.Key_Return)
+        assert opened == [(ready, 0)]
+        window.status_filter.setCurrentText("running")
+        window.mode_filter.setCurrentText("detect")
+        window.assurance_filter.setCurrentText("100%")
+        window.review_btn.click()
+        assert window.status_filter.currentText() == "Needs attention"
+        assert window.table.rowCount() == 1 and window.table.item(0, 0).text() == "Stopped"
+        window.reset_btn.click()
+        assert window.table.rowCount() == 2
+        assert not saves and not stopped.started and window._bulk_job is None
+    finally:
+        _dispose(window)
+
+
+def test_one_module_refresh_replaces_only_its_live_cells_and_follows_sorted_selection(monkeypatch):
+    modules = [_live_module(f"Module {index:03}") for index in range(84)]
+    manager, _ = _manager(modules)
+    window = ModulesStatusWindow(manager, manager.bus)
+    window._timer.stop()
+    table = window.table
+    writes = []
+    original = table.setItem
+
+    def record(row, column, item):
+        writes.append((table.item(row, 0).text(), column))
+        original(row, column, item)
+
+    try:
+        table.sortItems(2, Qt.AscendingOrder)
+        table.setCurrentCell(40, 2)
+        name = table.item(40, 0).text()
+        unchanged = table.item(0, 3)
+        monkeypatch.setattr(table, "setItem", record)
+        manager.modules[name].set_health(42, "Incomplete collection")
+        window._refresh()
+        assert writes == [(name, 1), (name, 2), (name, 3)]
+        assert table.currentRow() == 0 and table.item(0, 0).text() == name
+        assert table.item(0, 2).text() == "42%" and table.item(0, 2).isSelected()
+        assert shiboken6.isValid(unchanged)
+        writes.clear()
+        window._refresh()
+        assert not writes
+    finally:
+        _dispose(window)
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_menu_does_not_reuse_deleted_cells_or_act_on_replacement(monkeypatch, replace):
+    module = _live_module("Original")
+    manager, saves = _manager([module])
+    window = ModulesStatusWindow(manager, manager.bus)
+    window._timer.stop()
+    opened = []
+    monkeypatch.setattr(window, "_open_module_details", lambda mod, col: opened.append((mod, col)))
+
+    class RefreshingMenu(pages.QMenu):
+        def exec(self, _position):
+            action = "Disable" if replace else "Explain assurance score"
+            if replace:
+                manager.modules[module.name] = _live_module(module.name)
+            module.set_health(50, "Synthetic partial report")
+            window._refresh()
+            return next(item for item in self.actions() if item.text() == action)
+
+    monkeypatch.setattr(pages, "QMenu", RefreshingMenu)
+    try:
+        cell = window.table.item(0, 1)
+        window._context_menu(window.table.visualItemRect(cell).center())
+        assert not shiboken6.isValid(cell)
+        assert not saves
+        if replace:
+            assert not opened and "registration changed" in window.bulk_status.text()
+        else:
+            assert opened == [(module, 3)]
+    finally:
+        _dispose(window)
+
+
+def test_offline_thread_and_failed_health_reader_are_visible_until_recovery(monkeypatch):
+    missing, failed, ready = (_live_module(name) for name in ("A missing", "B failed", "C live"))
+    missing._thread = None
+    manager, saves = _manager([missing, failed, ready])
+    window = ModulesStatusWindow(manager, manager.bus)
+    window._timer.stop()
+    panel = ModulesPanel(manager, manager.bus)
+    inspector = ModuleInspector(manager, manager.bus, missing)
+    inspector._timer.stop()
+    try:
+        window.table.sortItems(0, Qt.AscendingOrder)
+        assert "offline" in inspector.status_lbl.text()
+        assert window.table.item(0, 1).text() == "offline"
+        assert window.table.item(0, 2).text() == "—"
+        assert panel.table.item(0, 2).text() == "offline"
+
+        def unavailable():
+            raise RuntimeError("synthetic collector failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(failed, "health_summary", unavailable)
+            ready.set_health(70, "Incomplete sample")
+            window._refresh()
+            panel.refresh()
+            assert window.table.item(1, 1).text() == "unavailable"
+            assert "health summary unavailable" in window.table.item(1, 1).toolTip()
+            assert "1 health unknown" in window.attention_summary.text()
+            assert panel.table.item(1, 2).text() == "unavailable"
+            assert window.table.item(2, 2).text() == "70%"
+            assert window.table.item(1, 3).text() == "0%"
+            window.status_filter.setCurrentText("running")
+            assert window.table.rowCount() == 1 and window.table.item(0, 0).text() == "C live"
+        missing._thread = SimpleNamespace(is_alive=lambda: True)
+        window._refresh()
+        panel.refresh()
+        assert window.table.rowCount() == 3
+        assert panel.table.item(1, 2).text() == "running 100%"
+        assert not saves
+    finally:
+        for view in (inspector, panel):
+            view.close()
+            view.deleteLater()
+        _dispose(window)
 
 
 def test_attention_summary_survives_every_filter_and_counts_each_module_once(monkeypatch):

@@ -22,9 +22,13 @@ explain evidence and propose next steps.
 
 **Current source preview: 1.16.1** · [Maintenance release notes](docs/releases/v1.16.1.md)
 
-**[Install](#choose-your-installation)** · **[What's new](#whats-new-in-1161)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1152)**
+**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1161)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1161)**
 
 [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
+
+**Latest changes on main** · The [December 29 maintenance review](analysis/maintenance-review-2026-12-29.md)
+documents fixes for worker recovery, Chill Mode, USB and Wi-Fi monitoring, and
+the Capability Center. These changes are in source and await a packaged release.
 
 ## See Angerona in action
 
@@ -144,6 +148,31 @@ Static discovery includes **86 modules**. Declared platforms, modes, dependencie
 response authority and actual live coverage differ.
 [Capability register](ANGERONA_CAPABILITIES.md) ·
 [Complete built-in source inventory](docs/security-flow.md#built-in-capability-source-inventory).
+
+## Check module health
+
+1. Open **Capability Center** and select **Review all needing attention**.
+   This clears other filters so a previous search cannot hide a problem.
+2. Select a module or type its name and press **Enter** to focus the first match.
+   Press **Enter** on the selected cell to open its details. Choose **Health**
+   or **Assurance** to inspect the evidence. **Clear filters** restores the full list.
+3. Check the worker and its latest results separately. **Offline** means the
+   module reported running but no live worker was observed. **Unavailable**
+   can mean that a check could not report its state. A running thread alone
+   cannot confirm detection coverage.
+
+**Returning from Chill.** Alerts can temporarily wake deep scanners. Select
+**Full** to resume selected local AI modules, including AI Triage for Ollama.
+If an alert wake is in progress, Angerona waits for that worker to exit before
+starting the remaining modules. Check the Ollama status separately for service
+and model availability.
+
+**Device checks.** An incomplete USB inventory pauses automatic media review
+and preserves existing approval requirements. The USB PIN controls Angerona
+scans only. Check the reported Windows policy state for AutoRun and AutoPlay.
+Wi-Fi approval requires a current connected observation with the network name,
+access point, authentication and cipher. If collection fails, refresh the
+observation before approving.
 
 ## Choose your installation
 

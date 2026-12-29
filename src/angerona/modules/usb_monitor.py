@@ -54,6 +54,16 @@ def _windows_drive_root(mountpoint: object) -> str:
     return value
 
 
+class _MountSnapshot(dict):
+    """Keep positive observations separate from evidence of a complete poll."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.complete = True
+        self.all_volumes: tuple[tuple[str, str, str], ...] = ()
+        self.identities: dict[str, str] = {}
+
+
 class _WindowsVolumeProbe:
     """Cheap Win32 volume classification with a short-lived per-letter cache.
 
@@ -135,14 +145,15 @@ class _WindowsVolumeProbe:
 
     def local_drive_letters(self) -> dict[str, str]:
         """Return local removable/fixed drive letters using one native bitmask call."""
+        out = _MountSnapshot()
         api = self._api()
-        if api is None:
-            return {}
         try:
-            mask = int(api.GetLogicalDrives())
+            mask = int(api.GetLogicalDrives()) if api is not None else 0
         except (AttributeError, OSError, TypeError, ValueError):
-            return {}
-        out: dict[str, str] = {}
+            mask = 0
+        if not mask:
+            out.complete = False  # GetLogicalDrives returns zero on failure.
+            return out
         for index in range(26):
             if not mask & (1 << index):
                 continue
@@ -150,8 +161,10 @@ class _WindowsVolumeProbe:
             try:
                 drive_type = int(api.GetDriveTypeW(root))
             except (AttributeError, OSError, TypeError, ValueError):
-                continue
-            if drive_type == _DRIVE_REMOVABLE:
+                drive_type = 0
+            if drive_type == 0:  # DRIVE_UNKNOWN
+                out.complete = False
+            elif drive_type == _DRIVE_REMOVABLE:
                 out[root] = "removable"
             elif drive_type == _DRIVE_FIXED:
                 out[root] = "fixed"
@@ -298,6 +311,11 @@ def _windows_local_drive_letters() -> dict[str, str]:
     return _WINDOWS_VOLUME_PROBE.local_drive_letters()
 
 
+def _partition_identity(part) -> str:
+    material = f"{part.device}|{part.mountpoint}|{part.fstype}".encode("utf-8", errors="replace")
+    return hashlib.sha256(material).hexdigest()
+
+
 def _volume_identity(mountpoint: object) -> str:
     """Best-effort stable volume instance fingerprint; never reads files."""
     if sys.platform.startswith("win"):
@@ -309,24 +327,17 @@ def _volume_identity(mountpoint: object) -> str:
         for part in psutil.disk_partitions(all=True)[:256]:
             current = os.path.normcase(os.path.normpath(str(part.mountpoint)))
             if current == wanted:
-                material = (
-                    f"{part.device}|{part.mountpoint}|{part.fstype}"
-                ).encode("utf-8", errors="replace")
-                return hashlib.sha256(material).hexdigest()
+                return _partition_identity(part)
     except Exception:
         return ""
     return ""
-
-
-class _MountSnapshot(dict):
-    """Existing policy result plus inert display metadata from the same query."""
-    all_volumes: tuple[tuple[str, str, str], ...] = ()
 
 
 def _removable_mounts() -> dict[str, str]:
     """Return {mountpoint: fstype/opts} for removable volumes (best-effort)."""
     out = _MountSnapshot()
     if psutil is None:
+        out.complete = False
         return out
     try:
         present_windows_mounts: set[str] = set()
@@ -346,13 +357,17 @@ def _removable_mounts() -> dict[str, str]:
             if is_removable:
                 label = native_kind or opts or part.fstype
                 out[mp] = f"{label} ({part.fstype or 'volume'})"
+                if not sys.platform.startswith("win"):
+                    # Reuse the same POSIX row during this poll only. Approval
+                    # and scan authorization still query a fresh identity.
+                    out.identities[mp] = _partition_identity(part)
             if len(all_volumes) < 256 and type(mp) is str:
                 all_volumes.append((mp[:1024], "removable" if is_removable else "mounted-volume", str(part.fstype or "")[:80]))
         out.all_volumes = tuple(all_volumes)
         if sys.platform.startswith("win"):
             _WINDOWS_VOLUME_PROBE.retain(present_windows_mounts)
     except Exception:
-        pass
+        out.complete = False
     return out
 
 
@@ -427,6 +442,7 @@ class USBMonitorModule(BaseModule):
         self._known_identities: dict[str, str] = {}
         self._identity_blind_mounts: set[str] = set()
         self._seeded = False
+        self._drives_seeded = False
         self._events = 0
         self._mount_provider = _removable_mounts
         self._drive_provider = _windows_local_drive_letters
@@ -467,54 +483,76 @@ class USBMonitorModule(BaseModule):
             while not self.stopping:
                 self.sleep(self._POLL)
             return
-        policy_note = (
-            "Windows AutoRun/AutoPlay deny-all policy enforced"
-            if self._policy_result.enforced
-            else "observation-only on this host; raw device access is not blocked"
-        )
         self.emit(
-            f"USBW online — watching removable media; {policy_note}.",
+            f"USBW online — watching removable media. {self._policy_note()}",
             Severity.INFO,
             **self._policy_result.event_details(),
         )
         while not self.stopping:
             try:
-                self._check()
+                complete = self._check()
                 self._verify_autorun_policy_if_due()
-                self._run_pending_media_scan()
+                if complete:
+                    self._run_pending_media_scan()
                 pending = len(self._approval_policy.pending())
+                health = 100
+                notes = []
+                if not self._policy_result.enforced and (
+                    self._policy_result.supported or sys.platform.startswith("win")
+                ):
+                    health = 65
+                    notes.append(self._policy_note())
+                if not complete:
+                    health = 35
+                    notes.append("Volume inventory incomplete. Automatic review paused.")
                 if self._identity_blind_mounts:
                     health = 35
-                    identity_note = (
-                        f"; identity unavailable for {len(self._identity_blind_mounts)} "
-                        "mounted volume(s), trust revoked"
-                    )
-                else:
-                    health = 100 if (
-                        not self._policy_result.supported or self._policy_result.user_enforced
-                    ) else 65
-                    identity_note = ""
+                    notes.append(f"Identity unavailable for {len(self._identity_blind_mounts)} volume(s).")
                 self.set_health(
                     health,
-                    f"{len(self._known)} removable volume(s), {pending} awaiting approval, "
-                    f"{self._events} event(s){identity_note}",
+                    f"{len(self._known)} tracked volume(s), {pending} awaiting approval, "
+                    f"{self._events} event(s). " + " ".join(notes),
                 )
             except Exception as exc:
                 self.last_error = str(exc)
                 self.set_health(60, f"scan error: {exc}")
             self.sleep(self._POLL)
 
-    def _check(self) -> None:
+    def _policy_note(self) -> str:
+        if self._policy_result.enforced:
+            return "Windows AutoRun/AutoPlay deny policy verified for the requested scope."
+        if self._policy_result.supported or sys.platform.startswith("win"):
+            return "Windows AutoRun/AutoPlay policy could not be fully verified."
+        return "Observation only. Angerona does not block raw device access."
+
+    def _check(self) -> bool:
         current = self._mount_provider()
-        if type(current) is _MountSnapshot:
-            self._cached_volume_inventory = current.all_volumes
         local_drives = self._drive_provider()
+        drives_complete = getattr(local_drives, "complete", True)
+        complete = getattr(current, "complete", True) and drives_complete
+        if complete and type(current) is _MountSnapshot:
+            self._cached_volume_inventory = current.all_volumes
         local_set = set(local_drives)
+        if not drives_complete:
+            local_set.update(self._known_local_mounts)
+        for mp, kind in local_drives.items():
+            if kind == "removable":
+                current.setdefault(mp, "removable (native drive type)")
+        if not complete:
+            # Keep existing approval gates until absence is positively observed.
+            # Revalidate identities below even when retaining a prior mount.
+            for mp in self._known:
+                current.setdefault(mp, "volume (inventory incomplete)")
+        identities = getattr(current, "identities", {})
+
+        def identity(mp: str) -> str:
+            if mp in identities:
+                return identities[mp]
+            return str(self._identity_provider(mp) or "")
+
         cur_set = set(current)
         if not self._seeded:
-            current_identities = {
-                mp: str(self._identity_provider(mp) or "") for mp in cur_set
-            }
+            current_identities = {mp: identity(mp) for mp in cur_set}
             # Previously mounted media is not silently trusted after restart.
             # Enumeration does not inspect any file on the volume.
             for mp in sorted(cur_set):
@@ -534,13 +572,17 @@ class USBMonitorModule(BaseModule):
             self._known_local_mounts = local_set
             self._watched_local_mounts = cur_set & local_set
             self._seeded = True
-            return
+            self._drives_seeded = drives_complete
+            return complete
         # Fail closed on a genuinely new local drive letter even if psutil reports
         # it as fixed and the device metadata query is temporarily unavailable.
         # Baseline fixed disks never reach this path, avoiding startup prompt spam.
-        for mp in sorted(local_set - self._known_local_mounts):
-            if mp not in current:
-                current[mp] = f"{local_drives.get(mp, 'local')} (new drive; unclassified)"
+        if self._drives_seeded:
+            for mp in sorted(local_set - self._known_local_mounts):
+                if mp not in current:
+                    current[mp] = f"{local_drives.get(mp, 'local')} (new drive; unclassified)"
+        elif drives_complete:
+            self._drives_seeded = True
         # Keep a previously classified/fail-closed local volume watched for its
         # full insertion lifetime.  A transient psutil or metadata-query miss must
         # not revoke the pending PIN gate on the next four-second poll.
@@ -549,9 +591,7 @@ class USBMonitorModule(BaseModule):
         for mp in self._watched_local_mounts:
             current.setdefault(mp, "local volume (classification cached for insertion)")
         cur_set = set(current)
-        current_identities = {
-            mp: str(self._identity_provider(mp) or "") for mp in cur_set
-        }
+        current_identities = {mp: identity(mp) for mp in cur_set}
         identity_lost = {
             mp
             for mp in cur_set & self._known
@@ -630,6 +670,7 @@ class USBMonitorModule(BaseModule):
             for mp in cur_set
         }
         self._known_local_mounts = local_set
+        return complete
 
     def _handle_attached(
         self,
@@ -656,8 +697,8 @@ class USBMonitorModule(BaseModule):
         })
         qualifier = "present at startup" if present_at_start else "attached"
         self.emit(
-            f"Removable media {qualifier}: {mountpoint}. AutoRun remains disabled; "
-            "enter the removable-media PIN before Angerona scans its content.",
+            f"Removable media {qualifier}: {mountpoint}. {self._policy_note()} "
+            "Enter the removable-media PIN before Angerona scans its content.",
             Severity.MEDIUM,
             **details,
         )
@@ -778,6 +819,15 @@ class USBMonitorModule(BaseModule):
                 )
         self._publish_media_scan_result(result)
 
+    def _record_identity_gap(self, mountpoint: str, *, recovered: bool = False) -> None:
+        # The Windows policy normalizes letters to lowercase. Polls use uppercase
+        # drive roots, so gaps must use the same key for recovery and removal.
+        root = _windows_drive_root(mountpoint) if sys.platform.startswith("win") else mountpoint
+        if recovered:
+            self._identity_blind_mounts.discard(root)
+        else:
+            self._identity_blind_mounts.add(root)
+
     def approve_media(self, approval_id: object, pin: object) -> UsbApprovalDecision:
         binding = self._approval_policy.approval_binding(approval_id)
         require_identity = bool(getattr(self._approval_policy, "_require_identity", False))
@@ -793,9 +843,7 @@ class USBMonitorModule(BaseModule):
                 or not hmac.compare_digest(current_identity, expected_identity)
             ):
                 self._approval_policy.remove(mountpoint)
-                self._identity_blind_mounts.add(mountpoint)
-                if current_identity:
-                    self._identity_blind_mounts.discard(mountpoint)
+                self._record_identity_gap(mountpoint, recovered=bool(current_identity))
                 self._handle_attached(
                     mountpoint,
                     "removable media (identity revalidation)",
@@ -838,7 +886,7 @@ class USBMonitorModule(BaseModule):
                     or not hmac.compare_digest(after_identity, binding[1])
                 ):
                     self._approval_policy.remove(decision.mountpoint)
-                    self._identity_blind_mounts.add(decision.mountpoint)
+                    self._record_identity_gap(decision.mountpoint)
                     self.emit(
                         "Removable-media identity changed during approval-time inspection; "
                         "trust was revoked.",
@@ -866,14 +914,14 @@ class USBMonitorModule(BaseModule):
                 })
                 self.emit(
                     f"Approved removable media carries autorun.inf: {decision.mountpoint}. "
-                    "AutoRun remains disabled; review or scan the file before use.",
+                    f"{self._policy_note()} Review or scan the file before use.",
                     Severity.HIGH,
                     **risk_details,
                 )
             else:
                 self.emit(
                     f"Removable media approved for Angerona scanning: {decision.mountpoint}. "
-                    "Windows AutoRun remains disabled.",
+                    f"{self._policy_note()}",
                     Severity.INFO,
                     **decision.event_details(),
                     autorun=False,

@@ -1009,7 +1009,16 @@ class BaseModule:
         )
         self._thread = thread
         self.status = "running"
-        thread.start()
+        try:
+            thread.start()
+        except Exception as exc:
+            # Keep this exact generation available for guarded recovery. A
+            # refused OS thread start must never leave a phantom running worker.
+            stop_event.set()
+            self.status = "error"
+            self.last_error = f"Worker startup failed ({type(exc).__name__})"
+            self.set_health(0, self.last_error)
+            raise
 
     def _await_stopped_generation(self, old_thread: threading.Thread) -> None:
         """Complete a deferred restart after the prior generation exits."""
@@ -1123,7 +1132,9 @@ class BaseModule:
         finally:
             self._lifecycle_lock.release()
 
-        if old_thread is not threading.current_thread():
+        # A failed Thread.start() leaves a generation without a joinable
+        # thread. The checks below still bind recovery to that generation.
+        if old_thread is not threading.current_thread() and old_thread.is_alive():
             old_thread.join(timeout=max(0.0, float(self._RESTART_JOIN_TIMEOUT)))
 
         with self._lifecycle_lock:
@@ -1570,6 +1581,16 @@ class BaseModule:
         raise NotImplementedError
 
     # ── Internal ────────────────────────────────────────────────────────────
+    def _emit_lifecycle_event(self, message: str, severity: Severity, **details) -> None:
+        """Keep a failed diagnostic sink from stopping the recovery loop."""
+        try:
+            self.emit(message, severity, **details)
+        except Exception as exc:
+            self.set_health(
+                self.health,
+                f"Lifecycle event delivery failed ({type(exc).__name__}). {self.health_note}",
+            )
+
     def _wrapped_run(
         self,
         generation: int,
@@ -1606,13 +1627,16 @@ class BaseModule:
             if stop_event.is_set():
                 return
         for attempt in range(_MAX_RESTARTS):
+            if stop_event.is_set():
+                return
             try:
                 self.run()
-                if stop_event.is_set():
-                    return
-                self.status = "error"
+                with self._health_lock:
+                    if stop_event.is_set():
+                        return
+                    self.status = "error"
                 self.set_health(0, "Module worker returned before stop was requested")
-                self.emit(
+                self._emit_lifecycle_event(
                     "Module worker exited unexpectedly; capability is no longer live.",
                     Severity.HIGH,
                     finding_code="module.lifecycle.unexpected_exit",
@@ -1620,30 +1644,55 @@ class BaseModule:
                 )
                 return
             except Exception as exc:
-                tb = traceback.format_exc()
-                self.last_error = str(exc)
+                try:
+                    tb = traceback.format_exc()
+                except Exception:
+                    tb = f"{type(exc).__name__}: traceback unavailable"
+                try:
+                    self.last_error = str(exc)
+                except Exception:
+                    self.last_error = f"{type(exc).__name__}: exception text unavailable"
+                # Preserve the original for the bounded snapshot. Keep the
+                # event inside the lifecycle health envelope even for a long
+                # exception, without rendering an untrusted exception again.
+                error = self.last_error[:8192]
+                if len(self.last_error) > len(error):
+                    error += " [truncated]"
                 self._crash_count += 1
                 self._last_crash_at = time.monotonic()
 
                 if attempt < _MAX_RESTARTS - 1:
                     delay = _RESTART_DELAYS[attempt]
-                    self.status = "restarting"
-                    self.set_health(30, f"Crashed (attempt {attempt + 1}): {exc}")
-                    self.emit(
+                    # Allow exactly this backoff plus a bounded retry budget.
+                    # This is not a completed cycle. Never overwrite a STOP
+                    # that won the race while the worker was unwinding.
+                    with self._cycle_lock, self._health_lock:
+                        if stop_event.is_set():
+                            return
+                        self.status = "restarting"
+                        budget = (self._watchdog_work_budget_seconds() if self._cycle_count
+                                  else self._watchdog_startup_budget_seconds())
+                        self._watchdog_deadline_at = time.monotonic() + delay + budget
+                    self.set_health(30, f"Crashed (attempt {attempt + 1}): {error}")
+                    self._emit_lifecycle_event(
                         f"Module crashed (attempt {attempt + 1}/{_MAX_RESTARTS}), "
-                        f"restarting in {delay}s: {exc}",
+                        f"restarting in {delay}s: {error}",
                         Severity.HIGH,
                         traceback=tb[:500],
                     )
                     # Interruptible delay — respect stop() during the back-off period
                     stop_event.wait(timeout=delay)
-                    if stop_event.is_set():
-                        break
-                    self.status = "running"
+                    with self._health_lock:
+                        if stop_event.is_set():
+                            return
+                        self.status = "running"
                 else:
                     # All retries exhausted — quarantine and snapshot
-                    self.status = "error"
-                    self.set_health(0, f"Quarantined after {_MAX_RESTARTS} crashes: {exc}")
+                    with self._health_lock:
+                        if stop_event.is_set():
+                            return
+                        self.status = "error"
+                    self.set_health(0, f"Quarantined after {_MAX_RESTARTS} crashes: {error}")
                     snapshot_outcome = self._write_crash_snapshot(exc, tb)
                     snapshot_note = (
                         "Crash snapshot published in diagnostics/."
@@ -1654,8 +1703,8 @@ class BaseModule:
                         if snapshot_outcome == "held_custody_unknown"
                         else f"Crash snapshot publication held or unconfirmed ({snapshot_outcome})."
                     )
-                    self.emit(
-                        f"Module QUARANTINED after {_MAX_RESTARTS} crashes: {exc}. "
+                    self._emit_lifecycle_event(
+                        f"Module QUARANTINED after {_MAX_RESTARTS} crashes: {error}. "
                         f"Sensor blind — {snapshot_note}",
                         Severity.CRITICAL,
                         traceback=tb[:500],

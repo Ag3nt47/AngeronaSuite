@@ -28,7 +28,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Callable, List, Optional
 
 from angerona.core.config import Config
@@ -745,8 +745,13 @@ def _artifact_digests(step: dict, catches: list[Event]) -> dict[str, set[str]]:
     receipts = receipt.get("artifact_receipts") if isinstance(receipt, dict) else None
     if isinstance(receipts, list):
         for path, row in zip(paths, receipts):
+            # A signed Windows report can be reviewed on a POSIX machine.
+            # Interpret only absolute drive paths with Windows separators.
+            raw = str(path)
+            leaf = (PureWindowsPath(raw).name if re.match(r"^[A-Za-z]:\\", raw)
+                    else Path(raw).name)
             if (isinstance(row, dict) and row.get("status") == "hashed"
-                    and row.get("name") == Path(str(path)).name):
+                    and row.get("name") == leaf):
                 include(_canonical_path(path), row.get("sha256"))
     expected = {_canonical_path(path) for path in paths}
     for catch in catches:

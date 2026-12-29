@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import queue
+from types import SimpleNamespace
 
 import pytest
 
@@ -135,6 +136,7 @@ def test_capability_center_reads_one_atomic_health_summary_per_module() -> None:
     bus = EventBus()
     module = _ProbeModule()
     module.status = "running"
+    module._thread = SimpleNamespace(is_alive=lambda: True)
     module._angerona_contract = Contract()
     calls = 0
     original = module.health_summary

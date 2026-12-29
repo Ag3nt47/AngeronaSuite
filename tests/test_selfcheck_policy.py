@@ -193,3 +193,30 @@ def test_runner_reports_expected_failure_as_skip_without_masking_timeout() -> No
     assert "[FAIL] Network Monitor — test timed out after 12s" in report
     assert "Result: 1 passed, 1 failed, 0 skipped." in report
     assert len(timeout_runner.last_failures) == 1
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux", "darwin", "unknown"])
+def test_selfcheck_native_scope_never_reclassifies_runtime_errors(platform):
+    import ast
+    from pathlib import Path
+    import time
+    import traceback
+
+    path = Path(__file__).parents[1] / "tools" / "selfcheck.py"
+    source = ast.parse(path.read_text(encoding="utf-8"))
+    declarations = [node for node in source.body if isinstance(node, ast.FunctionDef)
+                    and node.name in {"rec", "phase"}]
+    scope = dict(sys=SimpleNamespace(platform=platform), time=time, traceback=traceback,
+                 PASS="PASS", FAIL="FAIL", SKIP="SKIP", rows=[], phase_evidence=[])
+    exec(compile(ast.Module(body=declarations, type_ignores=[]), str(path), "exec"), scope)
+    calls = []
+
+    def broken():
+        calls.append(1)
+        raise RuntimeError("synthetic provider failed")
+
+    scope["phase"]("classifier")(broken)
+    scope["phase"]("native", windows_only=True)(broken)
+    skip = platform in {"linux", "darwin"}
+    assert len(calls) == (1 if skip else 2)
+    assert [row["status"] for row in scope["phase_evidence"]] == ["FAIL", "SKIP" if skip else "FAIL"]

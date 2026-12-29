@@ -18,7 +18,7 @@ def test_deception_defaults_to_runtime_data_not_personal_folders(
     assert module._user_scope is False
 
 
-def test_smart_deception_uses_manifested_runtime_root_and_cleans_stale_decoys(
+def test_smart_deception_uses_manifested_runtime_root_and_requires_native_cleanup(
     tmp_path: Path, monkeypatch,
 ) -> None:
     monkeypatch.delenv("ANGERONA_USER_FOLDER_DECEPTION", raising=False)
@@ -33,11 +33,20 @@ def test_smart_deception_uses_manifested_runtime_root_and_cleans_stale_decoys(
     assert all(path.is_relative_to(tmp_path) for path in deployed)
     assert all(path.read_text(encoding="utf-8") == smart_deception.ANCHOR_TOKEN for path in deployed)
     assert first._manifest.exists()
+    deployed_identities = {path: first._identity(path.stat()) for path in deployed}
 
     second = smart_deception.SmartDeception()
     second._cleanup_deployed_decoys()
-    assert not any(path.exists() for path in deployed)
-    assert not second._manifest.exists()
+    if os.name == "nt":
+        assert not any(path.exists() for path in deployed)
+        assert not second._manifest.exists()
+    else:
+        # Native held-object deletion is Windows only. Preserve exact
+        # identities for later review instead of allowing pathname deletion.
+        assert {Path(item) for item in second._decoys} == deployed
+        assert dict(second._manifest_entries().values()) == deployed_identities
+        assert {path: second._identity(path.stat()) for path in deployed} == deployed_identities
+        assert all(path.read_bytes() == smart_deception._ANCHOR_BYTES for path in deployed)
 
 
 def test_personal_folder_deception_requires_explicit_opt_in(

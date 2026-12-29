@@ -40,6 +40,7 @@ touches a Qt widget, so it is safe to run in its own ``QThread``.
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from typing import Callable, List, Sequence
@@ -144,6 +145,8 @@ class EcoWakeupWorker(QThread):
         timeout = self._CYCLE_TIMEOUTS.get(
             getattr(mod, "name", ""), self._health_timeout)
         timeout = float(getattr(mod, "eco_cycle_timeout", timeout))
+        if not math.isfinite(timeout):
+            raise ValueError("Invalid wake timeout")
         deadline = time.monotonic() + max(1.0, timeout)
         started = time.monotonic()
         while time.monotonic() < deadline:
@@ -153,7 +156,7 @@ class EcoWakeupWorker(QThread):
             status = getattr(mod, "status", "")
             # Hard failure: the fault-isolated run wrapper marks a crashed module
             # "error" (quarantined) — fail fast, don't wait out the timeout.
-            if status == "error" or (not self._alive(mod) and status != "running"):
+            if status in {"error", "stopped", "unavailable"} or not self._alive(mod):
                 return "failed"
             # Success: the thread is alive and running, and the module has crossed
             # a real work-cycle boundary. The settle keeps adjacent scanners from
@@ -164,7 +167,7 @@ class EcoWakeupWorker(QThread):
                     status == "running" and self._health_pct(mod) > 0):
                 return "complete"
             time.sleep(self._poll)
-        if self._alive(mod) and getattr(mod, "status", "") != "error":
+        if self._alive(mod) and getattr(mod, "status", "") == "running":
             return "alive"
         return "failed"
 
@@ -176,12 +179,12 @@ class EcoWakeupWorker(QThread):
                 break
             name = getattr(mod, "name", mod.__class__.__name__)
             self.module_waking.emit(name)
-            if (getattr(mod, "status", "") == "stopped" and self._alive(mod)
-                    and not self._wait_for_prior_stop(mod)):
-                failed += 1
-                self.module_ready.emit(name, False)
-                continue
             try:
+                if (getattr(mod, "status", "") == "stopped" and self._alive(mod)
+                        and not self._wait_for_prior_stop(mod)):
+                    failed += 1
+                    self.module_ready.emit(name, False)
+                    continue
                 with self._control_lock:
                     if self._abort:
                         break
@@ -195,7 +198,15 @@ class EcoWakeupWorker(QThread):
                 self.module_ready.emit(name, False)
                 continue
 
-            gate = self._gate(mod)
+            try:
+                gate = self._gate(mod)
+            except Exception:
+                # A failed observation isn't proof of a dead worker. Leave
+                # the admitted generation under supervision and report it.
+                failed += 1
+                self.module_ready.emit(name, False)
+                continue
+
             success = gate != "failed"
             if success:
                 ok += 1
@@ -203,12 +214,8 @@ class EcoWakeupWorker(QThread):
                     self.module_cycle_timeout.emit(name)
             else:
                 failed += 1
-                # Leave a broken module stopped so it isn't half-alive and can't
-                # keep respawning under the wrapper's restart budget.
-                try:
-                    mod.stop()
-                except Exception:
-                    pass
+                # This observation grants no authority to stop a replacement
+                # or erase a fault by relabelling it as an operator stop.
             self.module_ready.emit(name, success)
 
         self.wakeup_complete.emit(ok, failed)

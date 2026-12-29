@@ -106,3 +106,37 @@ def test_wlan_native_collection_failure_stays_unavailable(monkeypatch, command_b
     result = wlan_monitor._query_wlan()
     assert result.status == "error" and result.state is None
     assert result.reason
+
+
+def test_wlan_first_connected_adapter_uses_only_its_own_fields(monkeypatch):
+    disconnected = "   State : disconnected\r\n   SSID : old-link\r\n   BSSID : 02:11:22:33:44:77\r\n"
+    connected = _CONNECTED.replace(" BSSID :", " AP BSSID :")
+    monkeypatch.setattr(wlan_monitor, "_netsh_interfaces", lambda: disconnected + connected)
+    result = wlan_monitor._query_wlan()
+    assert result.status == "connected"
+    assert result.state["ssid"] == "fixture-network"
+    assert result.state["bssid"] == "02:11:22:33:44:55"
+
+
+@pytest.mark.parametrize("output", [
+    "    State : connecting\n",
+    "    State : connected\n    SSID : example\n",
+    "    State : connected\n    SSID : \n    BSSID : 02:11:22:33:44:55\n",
+    "    State : connected\n    SSID : example\n    State : disconnected\n    BSSID : 02:11:22:33:44:55\n",
+    "    State : connected\n    SSID : example\n    BSSID : unavailable\n",
+])
+def test_wlan_partial_adapter_is_never_connected_or_confirmed_disconnected(monkeypatch, output):
+    monkeypatch.setattr(wlan_monitor, "_netsh_interfaces", lambda: output)
+    result = wlan_monitor._query_wlan()
+    assert result.status == "error" and result.state is None
+
+
+def test_no_extra_wlan_command_after_stop_during_sleep(monkeypatch):
+    module = wlan_monitor.WLANMonitorModule()
+    calls = []
+    monkeypatch.setattr(module, "_load_baseline", lambda: "new")
+    monkeypatch.setattr(module, "sleep", lambda _duration: module.stop())
+    monkeypatch.setattr(wlan_monitor, "_netsh_interfaces", lambda: calls.append(True) or _CONNECTED)
+    module.run()
+    assert calls == [True]
+    assert not module.approve_current_network()[0]

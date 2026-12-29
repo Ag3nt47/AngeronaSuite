@@ -429,14 +429,15 @@ class _PosixPinnedFileMove:
             raise OSError("secure move requires an absolute file path")
         self.path = path
         self._parent_fd = self._open_dir(path.parent, create=False)
-        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+        # Do not wait for a writer on a FIFO before we can reject non-files.
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
         flags |= getattr(os, "O_NOFOLLOW", 0)
         try:
             self._fd = os.open(path.name, flags, dir_fd=self._parent_fd)
-        except Exception:
-            os.close(self._parent_fd)
+            info = os.fstat(self._fd)
+        except BaseException:
+            self.close()
             raise
-        info = os.fstat(self._fd)
         if not stat.S_ISREG(info.st_mode):
             self.close()
             raise OSError("secure move source is not a regular file")
@@ -486,6 +487,19 @@ class _PosixPinnedFileMove:
         except OSError:
             return False
         return (int(info.st_dev), int(info.st_ino)) == self._dev_ino
+
+    def duplicate_custody_descriptor(self) -> int:
+        """Return a caller-owned, read-only duplicate of this exact inode.
+
+        The duplicate shares its seek position with the original. It retains
+        the object across close, but does not exclude other POSIX writers.
+        """
+        if self._fd is None:
+            raise OSError("secure move custody has ended")
+        self.require_single_link()
+        if self._destination_fd is None and not self._source_name_matches():
+            raise OSError("secure move source name no longer identifies pinned file")
+        return os.dup(self._fd)
 
     @classmethod
     def _rename_noreplace(

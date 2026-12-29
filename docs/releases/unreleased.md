@@ -6,6 +6,20 @@ when the maintainer cuts the release. Validation recorded here ran on Linux
 with an offscreen Qt platform; nothing here was exercised on Windows or
 against a live source activation.
 
+## December 29 maintenance
+
+- A failed worker start or status check no longer interrupts checks on sibling
+  modules. A delayed startup cannot clear a shutdown request.
+- Selecting Full during an alert wake queues the remaining selected modules.
+  The independent engine also resumes scanners borrowed for periodic maintenance.
+- Capability Center search moves focus to results. A single row change no
+  longer rebuilds the table. Use **Review all needing attention** to clear
+  filters and find interrupted coverage.
+- USB monitoring distinguishes incomplete discovery from a confirmed removal.
+  WLAN approval requires a fresh connected sample with security details.
+- The [maintenance review](../../analysis/maintenance-review-2026-12-29.md)
+  includes measurements, verification scope and outstanding issues.
+
 ## Scan review and operator controls
 
 - Zero Breach separates Setup, Progress, Results and Toolkit. Results keep

@@ -86,7 +86,7 @@ _offline_ollama_lifecycle.request_ollama_start = _offline_ollama_start
 _offline_ollama_lifecycle.ensure_ollama_service = _offline_ollama_start
 _offline_ollama_lifecycle._spawn_ollama_service = _forbid_native_ollama_spawn
 
-PASS, FAIL = "PASS", "FAIL"
+PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 rows: list[tuple[str, str, str]] = []
 phase_evidence: list[dict] = []
 selfcheck_run_id = uuid.uuid4().hex
@@ -96,19 +96,22 @@ module_runner = None
 def rec(status: str, name: str, detail: str = "") -> None:
     rows.append((status, name, detail))
     print(f"{'[+]' if status == PASS else '[!]'} {status}  {name}"
-          + (f"  — {detail}" if detail and status == PASS else ""), flush=True)
+          + (f"  — {detail}" if detail and status in {PASS, SKIP} else ""), flush=True)
     if detail and status == FAIL:
         for line in detail.splitlines():
             print("       " + line, flush=True)
 
 
-def phase(name: str):
-    """Decorator: run the wrapped zero-arg fn now, record PASS/FAIL + traceback."""
+def phase(name: str, *, windows_only: bool = False):
+    """Record platform exclusions before running a phase. Exceptions always fail."""
     def deco(fn):
         started = time.perf_counter()
         try:
-            d = fn()
-            rec(PASS, name, "" if d is None else str(d))
+            if windows_only and sys.platform in {"linux", "darwin"}:
+                rec(SKIP, name, f"Windows-only check. No coverage on {sys.platform}.")
+            else:
+                d = fn()
+                rec(PASS, name, "" if d is None else str(d))
         except Exception:
             rec(FAIL, name, traceback.format_exc())
         phase_evidence.append({"phase": name, "status": rows[-1][0],
@@ -616,7 +619,7 @@ def _offline_owned_inventory_fixture(function):
     return wrapped
 
 
-@phase("Red Team drill — offline inventory fixture + native owned controls")
+@phase("Red Team drill — offline inventory fixture + native owned controls", windows_only=True)
 @_offline_owned_inventory_fixture
 def _():
     # Actually run a drill in-process (zero jitter, temp target) to exercise the
@@ -909,7 +912,7 @@ def _():
             "registry is gated and network isolation is proposal-only; plan ok")
 
 
-@phase("Persistence Sweep (autorun classifier + discovery)")
+@phase("Persistence Sweep (offline autorun classifier)")
 def _():
     from angerona.modules.persistence_sweep import PersistenceSweepModule
     m = PersistenceSweepModule()
@@ -923,8 +926,16 @@ def _():
     assert c[0] == Severity.MEDIUM and d[0] == Severity.CRITICAL, f"c={c} d={d}"
     ok, detail = m.self_test()
     assert ok, f"module self_test failed: {detail}"
-    assert m.name in manager.modules, "Persistence Sweep not auto-discovered"
-    return "autorun classifier verified; module discovered"
+    return "autorun classifier verified"
+
+
+@phase("Persistence Sweep (native module discovery)", windows_only=True)
+def _():
+    from angerona.modules.persistence_sweep import PersistenceSweepModule
+    assert isinstance(manager.modules.get(PersistenceSweepModule.name), PersistenceSweepModule), (
+        "Persistence Sweep not auto-discovered"
+    )
+    return "module discovered"
 
 
 @phase("ATT&CK coverage heatmap (honest, cross-checked vs ACTIONS)")
@@ -1024,11 +1035,12 @@ def _():
 
 passed = sum(1 for s, _, _ in rows if s == PASS)
 failed = sum(1 for s, _, _ in rows if s == FAIL)
+skipped = sum(1 for s, _, _ in rows if s == SKIP)
 try:
     evidence_path = Path(config.data_dir) / "diagnostics" / "selfcheck_report.json"
     evidence_path.parent.mkdir(parents=True, exist_ok=True)
     evidence_document = {"schema": 1, "run_id": selfcheck_run_id,
-                         "passed": passed, "failed": failed,
+                         "passed": passed, "failed": failed, "skipped": skipped,
                          "phases": phase_evidence,
                          "modules": module_runner.last_results if module_runner is not None else [],
                          "verification": module_runner.last_verification if module_runner is not None else {},
@@ -1040,7 +1052,7 @@ except Exception:
     rec(FAIL, "self-check evidence persistence", traceback.format_exc())
     failed += 1
 print("=" * 72)
-print(f" RESULT: {passed} passed, {failed} failed")
+print(f" RESULT: {passed} passed, {failed} failed, {skipped} skipped")
 if failed:
     print(" FAILURES:")
     for s, n, _ in rows:

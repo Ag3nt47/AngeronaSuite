@@ -359,3 +359,17 @@ def test_signed_report_exports_separate_containment_metrics_and_outcome(tmp_path
     tampered = copy.deepcopy(payload)
     tampered["outcome"] = "forged"
     assert report_attest.verify(tampered) != "ok"
+
+
+@pytest.mark.parametrize("path, receipt_name", [
+    (r"D:\fixture\marker.txt", "other.txt"),
+    (r"/tmp/nested\marker.txt", "marker.txt"),
+])
+def test_positional_artifact_does_not_accept_a_different_basename(path, receipt_name):
+    if path.startswith("/") and aar.os.name == "nt":
+        pytest.skip("Literal backslash in a POSIX file name")
+    history = _history([path])
+    history["steps"][0]["evidence_receipt"] = {"artifact_receipts": [{
+        "name": receipt_name, "status": "hashed", "sha256": _DIGEST,
+    }]}
+    assert not aar._artifact_digests(history["steps"][0], [])

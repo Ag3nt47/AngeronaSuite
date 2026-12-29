@@ -1,6 +1,9 @@
 """Inert process identity, graph, and bounded response-delivery regressions."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 import threading
 import time
@@ -158,7 +161,7 @@ def test_deception_stop_during_name_generation_never_deploys_and_cleanup_is_work
     assert cleanup_threads == [worker.ident]
 
 
-def test_deception_stop_during_creation_retires_exact_inflight_artifact(tmp_path, monkeypatch):
+def test_deception_stop_during_creation_accounts_for_exact_inflight_artifact(tmp_path, monkeypatch):
     module = _inert_deception(tmp_path, monkeypatch)
     entered, release = threading.Event(), threading.Event()
     monkeypatch.setattr(module, "_generate_names", lambda: ["one.txt", "two.txt", "three.txt"])
@@ -178,6 +181,8 @@ def test_deception_stop_during_creation_retires_exact_inflight_artifact(tmp_path
     try:
         assert entered.wait(2)
         assert written[0][1] is True
+        target = Path(written[0][0])
+        identity = module._identity(target.stat())
         module.stop()
         assert worker.is_alive()  # in-flight creation remains owned until retirement
     finally:
@@ -186,9 +191,17 @@ def test_deception_stop_during_creation_retires_exact_inflight_artifact(tmp_path
         module.stop()
     assert not worker.is_alive()
     assert len(written) == 1
-    assert module._decoys == []
-    assert list(module._targets[0].iterdir()) == []
-    assert not module._manifest.exists()
+    if os.name == "nt":
+        assert module._decoys == []
+        assert list(module._targets[0].iterdir()) == []
+        assert not module._manifest.exists()
+    else:
+        # This Windows-only module must retain the exact artifact and write
+        # its previously absent manifest when native deletion is unavailable.
+        assert module._decoys == [str(target)]
+        assert list(module._targets[0].iterdir()) == [target]
+        assert module._identity(target.stat()) == identity
+        assert module._manifest_entries() == {module._path_key(target): (target, identity)}
 
 
 def test_stale_deception_generation_cannot_clean_replacement_artifacts(tmp_path, monkeypatch):

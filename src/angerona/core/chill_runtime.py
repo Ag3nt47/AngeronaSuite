@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from angerona.core.module_usage import start_module_if_enabled
 
+import math
 import os
 import threading
 import time
@@ -78,7 +79,7 @@ class ChillRuntimeController:
             float(wake_retry_max),
         )
         self._clock = clock
-        self._notify = notify or (lambda _message: None)
+        self._notify_callback = notify
         self._release_models = release_models
         # Capture before module startup so the first monitor pass consumes its
         # complete EventBus revision delta instead of guessing a ring slice.
@@ -106,6 +107,14 @@ class ChillRuntimeController:
         self._maintenance_thread: threading.Thread | None = None
         self._maintenance_cancel = threading.Event()
         self._release_thread: threading.Thread | None = None
+
+    def _notify(self, message: str) -> None:
+        # Diagnostics consumers must not interrupt the incident or cooldown path.
+        if self._notify_callback is not None:
+            try:
+                self._notify_callback(message)
+            except Exception:
+                pass
 
     @property
     def paused_names(self) -> frozenset[str]:
@@ -255,6 +264,8 @@ class ChillRuntimeController:
             "eco_cycle_timeout",
             _CYCLE_TIMEOUTS.get(name, self.cycle_timeout),
         ))
+        if not math.isfinite(timeout):
+            raise ValueError("Invalid wake timeout")
         deadline = time.monotonic() + max(1.0, timeout)
         while time.monotonic() < deadline:
             if not self._wake_is_current(epoch, cancel):
@@ -306,6 +317,8 @@ class ChillRuntimeController:
             "eco_cycle_timeout",
             _CYCLE_TIMEOUTS.get(name, self.cycle_timeout),
         ))
+        if not math.isfinite(timeout):
+            raise ValueError("Invalid wake timeout")
         deadline = time.monotonic() + max(1.0, timeout)
         while time.monotonic() < deadline:
             if not self._maintenance_is_current(epoch, cancel):
@@ -317,7 +330,7 @@ class ChillRuntimeController:
                 return True
             if self._stop.wait(0.05):
                 return False
-        return str(getattr(module, "status", "")) == "running"
+        return False
 
     def _maintenance_candidate(self) -> str | None:
         total = len(CHILL_MAINTENANCE_MODULES)
@@ -356,14 +369,19 @@ class ChillRuntimeController:
                         self._maintenance_name = None
                     return
             except Exception:
-                setattr(module, "_chill_paused", False)
+                # Keep the module eligible for a later incident wake.
+                setattr(module, "_chill_paused", True)
                 with self._state_lock:
                     self._maintenance_name = None
+                self._notify(f"Sparse Chill maintenance could not start {name}.")
                 return
             setattr(module, "_chill_paused", False)
             with self._state_lock:
                 self._paused.discard(name)
-        self._wait_maintenance_ready(module, epoch, cancel)
+        try:
+            completed = self._wait_maintenance_ready(module, epoch, cancel)
+        except Exception:
+            completed = False
         with self._transition_lock:
             if not self._maintenance_is_current(epoch, cancel):
                 return
@@ -379,7 +397,8 @@ class ChillRuntimeController:
                     self._paused.add(name)
             with self._state_lock:
                 self._maintenance_name = None
-        self._notify(f"Sparse Chill maintenance completed one cycle: {name}.")
+        outcome = "completed one cycle" if completed else "could not confirm a cycle"
+        self._notify(f"Sparse Chill maintenance {outcome}: {name}.")
 
     def _cancel_maintenance(self) -> None:
         """Cancel and re-park the leased scanner across the start/stop boundary."""
@@ -460,6 +479,8 @@ class ChillRuntimeController:
                     return
                 try:
                     if not start_module_if_enabled(self.manager, module):
+                        if self._enabled(name):
+                            self._record_wake_failure(name, module)
                         continue
                 except Exception:
                     self._record_wake_failure(name, module)
@@ -468,13 +489,21 @@ class ChillRuntimeController:
                 with self._state_lock:
                     self._paused.discard(name)
                     self._woken.add(name)
-            ready = self._wait_ready(module, epoch, cancel)
-            if not self._wake_is_current(epoch, cancel):
-                return
-            if not ready:
-                self._record_wake_failure(name, module)
-            else:
-                self._clear_wake_failure(name)
+            try:
+                ready = self._wait_ready(module, epoch, cancel)
+            except Exception:
+                ready = None
+            with self._transition_lock:
+                if not self._wake_is_current(epoch, cancel):
+                    return
+                if ready is False:
+                    self._record_wake_failure(name, module)
+                else:
+                    # A failed probe does not establish that the worker
+                    # stopped. Retain it for cooldown, never launch it twice.
+                    self._clear_wake_failure(name)
+                    if ready is None:
+                        self._notify(f"Chill readiness unconfirmed for {name}.")
         self._notify(f"Chill verification wake completed for {len(names)} module(s).")
 
     def _begin_wake(
@@ -625,8 +654,21 @@ class ChillRuntimeController:
         self._maybe_start_maintenance()
 
     def _monitor(self) -> None:
+        interrupted = False
         while not self._stop.wait(self.poll_interval):
-            self.poll_once()
+            try:
+                self.poll_once()
+            except Exception as exc:
+                # A transient provider error must not retire the only
+                # incident listener. Retry at normal cadence, without
+                # revealing raw diagnostic data or flooding notifications.
+                if not interrupted:
+                    self._notify(f"Chill monitoring interrupted ({type(exc).__name__}). Retrying.")
+                interrupted = True
+            else:
+                if interrupted:
+                    self._notify("Chill monitoring resumed. Prior coverage may be incomplete.")
+                interrupted = False
 
     def stop(self, timeout: float = 5.0) -> None:
         """Stop orchestration without permitting a late scanner start."""

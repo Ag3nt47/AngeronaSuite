@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from angerona.core.eventbus import EventBus, Severity
 from angerona.core.usb_policy import (
     UsbApprovalPolicy,
@@ -199,6 +201,8 @@ def test_usb_monitor_emits_pending_gate_before_content_access(monkeypatch) -> No
     module.bind(bus)
     module._approval_policy = UsbApprovalPolicy(pin_loader=lambda: "246810")
     module._mount_provider = lambda: {"E:\\": "removable"}
+    module._drive_provider = lambda: {}
+    module._identity_provider = lambda _mount: "fixture"
     content_reads: list[str] = []
 
     def _probe(path: str) -> bool:
@@ -286,6 +290,7 @@ def test_new_fixed_drive_letter_fails_closed_without_prompting_startup_disks(
     module.bind(bus)
     module._approval_policy = UsbApprovalPolicy(pin_loader=lambda: "246810")
     module._mount_provider = lambda: {}  # simulate psutil/native USB classification miss
+    module._identity_provider = lambda _mount: "fixture"
     local_snapshots = iter(
         [
             {"C:\\": "fixed", "D:\\": "fixed"},
@@ -309,7 +314,7 @@ def test_new_fixed_drive_letter_fails_closed_without_prompting_startup_disks(
     module._check()
     pending = module.pending_approvals()
     assert len(pending) == 1
-    assert pending[0].mountpoint == "e:\\"
+    assert pending[0].mountpoint == os.path.normcase("E:\\")
     assert content_reads == []
     event = bus.recent(1)[0]
     assert event.details["event_type"] == "usb_approval_required"

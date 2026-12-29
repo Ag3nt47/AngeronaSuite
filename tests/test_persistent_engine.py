@@ -664,3 +664,82 @@ def test_control_shutdown_serializes_ready_start_and_close(inert_control, monkey
     assert not starter.is_alive() and not closer.is_alive() and errors == []
     assert control.state == "stopping" and not control._worker.is_alive()
     assert control._operations == {}
+
+
+@pytest.mark.parametrize("fault", ["usage", "snapshot", "value"])
+def test_engine_reports_one_unavailable_module_without_losing_the_others(monkeypatch, fault):
+    control = EngineControl(threading.Event())
+    manager = Manager()
+    bad = SampleModule()
+    bad.name = "Unhealthy sensor"
+    manager.modules = {bad.name: bad, manager.module.name: manager.module}
+    control.attach(manager, EventBus(), SimpleNamespace(eco_mode=False), None)
+
+    def unavailable():
+        raise RuntimeError("private diagnostic")
+
+    if fault == "usage":
+        original = manager.module_usage
+        monkeypatch.setattr(manager, "module_usage",
+                            lambda name: unavailable() if name == bad.name else original(name))
+    elif fault == "snapshot":
+        monkeypatch.setattr(bad, "operational_snapshot", unavailable)
+    else:
+        monkeypatch.setattr(bad, "operational_snapshot", lambda: {"health": float("nan")})
+
+    status = control.status()
+    broken, healthy = status["modules"]
+    assert broken["status"] == "unavailable" and broken["health"] == 0
+    assert "private diagnostic" not in json.dumps(status)
+    assert healthy["name"] == manager.module.name and healthy["enabled"]
+    assert status["enabled_count"] == (1 if fault == "usage" else 2)
+
+
+@pytest.mark.parametrize("failure", ["refused", "raised"])
+def test_full_retries_only_unsuccessful_admissions_and_applies_saved_retention(failure):
+    control = EngineControl(threading.Event())
+    first = SimpleNamespace(name="File Integrity Monitor", _chill_paused=True)
+    later = SimpleNamespace(name="YARA Scanner", _chill_paused=True)
+    calls, policies = [], []
+
+    def start(module):
+        calls.append(module.name)
+        if len(calls) == 1:
+            if failure == "raised":
+                raise RuntimeError("failed worker")
+            return False
+        return True
+
+    # Only the first scanner was selected at entry. The second was selected
+    # during Chill, when the manager deferred it without launching its worker.
+    manager = SimpleNamespace(modules={mod.name: mod for mod in (first, later)},
+                              start_if_enabled=start, is_enabled=lambda name: True)
+    controller = SimpleNamespace(paused_names=frozenset({first.name}), stop=lambda: None,
+                                 _apply_throttles=lambda _: None, _set_runtime_quiet=lambda _: None)
+    config = SimpleNamespace(eco_mode=True, alert_retention_days=30, save=lambda: None)
+    control.attach(manager, EventBus(), config, controller)
+    control.retention = SimpleNamespace(update_policy=policies.append)
+    with pytest.raises(EngineError, match="1 selected module"):
+        control._execute({"operation": "settings_patch",
+                          "settings": {"eco_mode": False, "alert_retention_days": 7}})
+    assert calls == [first.name, later.name]
+    assert len(policies) == 1 and policies[0].days == 7
+    control._set_chill(False)
+    control._set_chill(False)
+    assert calls == [first.name, later.name, first.name]
+    assert not first._chill_paused and not later._chill_paused
+
+
+def test_engine_response_probe_failure_never_claims_ready_or_hides_sensors(monkeypatch):
+    from angerona.modules.adversary_combat import AdversaryCombat
+
+    control = EngineControl(threading.Event())
+    manager = Manager()
+    combat = AdversaryCombat()
+    manager.modules["Adversary Combat"] = combat
+    control.attach(manager, EventBus(), SimpleNamespace(eco_mode=False), None)
+    monkeypatch.setattr(combat, "response_snapshot", lambda: {"ready": True, "queue_depth": None})
+    status = control.status()
+    assert status["response"]["ready"] is False
+    assert status["response"]["state"] == "UNAVAILABLE"
+    assert status["modules"][0]["name"] == manager.module.name

@@ -115,17 +115,20 @@ def alerts_fixture(monkeypatch):
         table.count("row_writes")
         return set_row_size(size)
 
-    monkeypatch.setattr(vertical, "setDefaultSectionSize", count_row_size)
-    table.resize(1100, 430)
-    table.show()
-    _drain(application)
-    table.fit_evidence_columns()
-    _drain(application)
-    table.selectRow(3)
-    _drain(application)
-    table.counts.clear()
+    # Undo the override while the native header still belongs to a live table.
+    # The outer fixture can run after deferred Qt deletion.
     try:
-        yield SimpleNamespace(app=application, table=table, delegate=delegate)
+        with monkeypatch.context() as instrumentation:
+            instrumentation.setattr(vertical, "setDefaultSectionSize", count_row_size)
+            table.resize(1100, 430)
+            table.show()
+            _drain(application)
+            table.fit_evidence_columns()
+            _drain(application)
+            table.selectRow(3)
+            _drain(application)
+            table.counts.clear()
+            yield SimpleNamespace(app=application, table=table, delegate=delegate)
     finally:
         table.close()
         table.deleteLater()

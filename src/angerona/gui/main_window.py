@@ -502,8 +502,8 @@ class MainWindow(QMainWindow):
             "CHILL MODE",
             "eco",
             "Chill Mode",
-            "Network-first all-day protection. Deep scanners and background AI "
-            "sleep at idle, wake sequentially for a real threat, then return to Chill.",
+            "Keep live sensors active. A threat can wake deep scanners temporarily. "
+            "Local AI stays off until you switch to Full.",
         )
         # Eco is an immediate state toggle, not a destination window.
         self.eco_btn.clicked.connect(
@@ -2620,6 +2620,7 @@ class MainWindow(QMainWindow):
             return False
         self._apply_chill_throttles(False)
         self._set_chill_runtime(False)
+        was_auto = getattr(self, "_chill_auto_wake", False)
         self._chill_auto_wake = bool(auto)
         if auto:
             self.eco_btn.set_full_label("CHILL: ALERT")
@@ -2646,7 +2647,10 @@ class MainWindow(QMainWindow):
                 running = isValid(worker) and worker.isRunning()
             except (RuntimeError, AttributeError):
                 running = False
-            if bool(getattr(worker, "_abort", False)) or not running:
+            # An alert wake deliberately excludes user-only modules. A manual
+            # Full request during that wake must revisit the remaining set,
+            # but only after this exact worker has retired.
+            if (was_auto and not auto) or bool(getattr(worker, "_abort", False)) or not running:
                 self._pending_chill_wake = bool(auto)
                 self._wake_retry_worker = worker
             return True
@@ -2682,6 +2686,7 @@ class MainWindow(QMainWindow):
         )
         self._eco_worker.module_waking.connect(
             lambda name: self.console._append(f"[chill]   waking {name}…")
+            if epoch == self._eco_wake_epoch else None
         )
         self._eco_worker.module_ready.connect(
             lambda name, ok, generation=epoch: self._on_eco_module_ready(
@@ -2690,8 +2695,8 @@ class MainWindow(QMainWindow):
         )
         self._eco_worker.module_cycle_timeout.connect(
             lambda name: self.console._append(
-                f"[chill]   {name}: first cycle still running; left online."
-            )
+                f"[chill]   {name}: first cycle unconfirmed. Check module health."
+            ) if epoch == self._eco_wake_epoch else None
         )
         self._eco_worker.wakeup_complete.connect(
             lambda ok, failed, generation=epoch: self._on_eco_wakeup_complete(
@@ -2729,7 +2734,13 @@ class MainWindow(QMainWindow):
         auto = self._pending_chill_wake
         self._pending_chill_wake = None
         if auto is not None and not getattr(self, "_termination_started", False):
-            QTimer.singleShot(0, lambda: self._wake_chill_modules(auto=auto))
+            epoch = self._eco_wake_epoch
+
+            def resume():
+                if epoch == self._eco_wake_epoch and not self._termination_started:
+                    self._wake_chill_modules(auto=auto)
+
+            QTimer.singleShot(0, resume)
 
     def _on_eco_module_ready(self, generation: int, name: str, ok: bool) -> None:
         if generation != self._eco_wake_epoch:
@@ -2743,16 +2754,18 @@ class MainWindow(QMainWindow):
         self._eco_wake_done += 1
         self.run_spinner.set_progress(self._eco_wake_done, getattr(self, "_eco_wake_total", 1))
         self.console._append(
-            f"[chill]   {name}: {'back online' if ok else 'could not wake'}")
+            f"[chill]   {name}: {'started' if ok else 'wake not confirmed'}")
 
     def _on_eco_wakeup_complete(
         self, generation: int, ok: int, failed: int
     ) -> None:
         if generation != self._eco_wake_epoch:
             return
-        self.run_spinner.finish("Scanners online")
+        skipped = max(0, self._eco_wake_total - ok - failed)
+        summary = f"{ok} started, {failed} failed, {skipped} skipped"
+        self.run_spinner.finish("Wake finished" if not (failed or skipped) else summary)
         self.console._append(
-            f"[chill] Wake-up complete — {ok} online, {failed} failed."
+            f"[chill] Wake-up complete — {summary}."
         )
         pending = getattr(self, "_pending_simulation_cfg", None)
         if pending is not None:

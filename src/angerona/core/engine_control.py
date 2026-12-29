@@ -59,6 +59,7 @@ class EngineControl:
         self.runtime_metrics = None
         self._last_operation_seconds = 0.0
         self._pending_chill_entries = 0
+        self._full_retries: dict[str, object] = {}
         self.operator_boundary = {
             "state": "unavailable", "transport": "same-user-directory-HMAC",
             "os_operator_transport_available": False,
@@ -128,22 +129,38 @@ class EngineControl:
             return {}
         return {name: getattr(config, name) for name in SETTINGS if hasattr(config, name)}
 
+    def _module_status(self, name, module) -> dict:
+        """Preserve selection separately from a worker's ability to report."""
+        row = {
+            "name": _status_text(name, 160), "enabled": False, "eligible": False,
+            "usage": "unknown", "reason": "Module selection unavailable.",
+            "status": "unavailable", "health": 0,
+            "health_note": "Module status unavailable. Check diagnostics.",
+            "mode": "unknown", "paused": False,
+        }
+        try:
+            usage = self.manager.module_usage(name)
+            row.update(enabled=bool(usage.enabled), eligible=bool(usage.eligible),
+                       usage=_status_text(usage.state, 40), reason=_status_text(usage.reason))
+            operational = module.operational_snapshot()
+            row.update(
+                status=_status_text(operational.get("status", "unknown"), 40),
+                health=max(0, min(100, int(operational.get("health", 0)))),
+                health_note=_status_text(operational.get("health_note", "")),
+                mode=_status_text(getattr(module, "capability_mode", "unknown"), 40),
+                paused=bool(getattr(module, "_chill_paused", False)),
+            )
+        except Exception:
+            # Keep the fixed unavailable projection. Never forward exception
+            # text or discard the remaining modules because one probe failed.
+            pass
+        return row
+
     def status(self) -> dict:
         rows = []
         if self.manager is not None:
             for name, module in tuple(self.manager.modules.items())[:256]:
-                usage = self.manager.module_usage(name)
-                operational = module.operational_snapshot()
-                rows.append({
-                    "name": _status_text(name, 160), "enabled": bool(usage.enabled),
-                    "eligible": bool(usage.eligible), "usage": _status_text(usage.state, 40),
-                    "reason": _status_text(usage.reason),
-                    "status": _status_text(operational.get("status", "unknown"), 40),
-                    "health": max(0, min(100, int(operational.get("health", 0)))),
-                    "health_note": _status_text(operational.get("health_note", "")),
-                    "mode": _status_text(getattr(module, "capability_mode", "unknown"), 40),
-                    "paused": bool(getattr(module, "_chill_paused", False)),
-                })
+                rows.append(self._module_status(name, module))
         with self._lock:
             operations = [dict(value) for value in self._operations.values()][-16:]
         response = {"ready": False, "state": "UNAVAILABLE", "reason": "Response module unavailable",
@@ -152,13 +169,16 @@ class EngineControl:
             combat = self.manager.modules.get("Adversary Combat")
             from angerona.modules.adversary_combat import AdversaryCombat
             if isinstance(combat, AdversaryCombat):
-                snapshot = combat.response_snapshot()
-                response.update(ready=snapshot.get("ready") is True,
-                                state=_text(snapshot.get("state", "UNKNOWN"), 64),
-                                reason=_text(snapshot.get("reason", "")),
-                                queue_depth=max(0, min(100000, int(snapshot.get("queue_depth", 0)))),
-                                queue_drops=max(0, int(snapshot.get("queue_drops", 0))),
-                                last_decision=_text(snapshot.get("last_decision", ""), 160))
+                try:
+                    snapshot = combat.response_snapshot()
+                    response.update(ready=snapshot.get("ready") is True,
+                                    state=_text(snapshot.get("state", "UNKNOWN"), 64),
+                                    reason=_text(snapshot.get("reason", "")),
+                                    queue_depth=max(0, min(100000, int(snapshot.get("queue_depth", 0)))),
+                                    queue_drops=max(0, int(snapshot.get("queue_drops", 0))),
+                                    last_decision=_text(snapshot.get("last_decision", ""), 160))
+                except Exception:
+                    response["reason"] = "Response readiness could not be verified."
         return {"instance": self.instance, "state": self.state, "reason": self.reason,
                 "pid": os.getpid(), "uptime_seconds": round(time.monotonic() - self.started, 1),
                 "mode": "Chill" if self.config is None or self.config.eco_mode else "Full",
@@ -281,15 +301,18 @@ class EngineControl:
                 if not getattr(self, "_pending_chill_entries", 0):
                     set_chill_ai_blocked(self.config, False)
 
-        if enabled == (self.chill is not None):
-            if not enabled:
-                # An explicit Full selection also recovers a latch retained
-                # after an interrupted/failed Chill controller transition.
-                from .background_pacing import get_pacing_controller
-                clear_full_intent()
-                setattr(self.config, "runtime_chill_active", False)
-                os.environ.pop("ANGERONA_CHILL_ACTIVE", None)
-                get_pacing_controller().set_chill_active(False)
+        if enabled and self.chill is not None:
+            return
+        if not enabled and self.chill is None:
+            # An explicit Full selection also recovers a latch retained after
+            # an interrupted transition, and retries only failed admissions.
+            from .background_pacing import get_pacing_controller
+            clear_full_intent()
+            setattr(self.config, "runtime_chill_active", False)
+            os.environ.pop("ANGERONA_CHILL_ACTIVE", None)
+            get_pacing_controller().set_chill_active(False)
+            if getattr(self, "_full_retries", None):
+                self._resume_full_modules()
             return
         from .chill_runtime import ChillRuntimeController
         if enabled:
@@ -304,19 +327,43 @@ class EngineControl:
                     selected.append(name)
             controller.start(selected)
             self.chill = controller
+            self._full_retries.clear()
         else:
             controller = self.chill
-            paused = controller.paused_names
             controller.stop()
+            # stop() returns the scanner borrowed by sparse maintenance to
+            # the paused set. Reading it earlier strands that scanner in Full.
+            from .chill_mode import CHILL_PAUSED_MODULES
+            # A module enabled after Chill began may carry only the
+            # manager's pause marker, not the original controller entry.
+            paused = controller.paused_names.union(
+                name for name in CHILL_PAUSED_MODULES
+                if getattr(self.manager.modules.get(name), "_chill_paused", False)
+            )
             controller._apply_throttles(False)
             controller._set_runtime_quiet(False)
             clear_full_intent()
             self.chill = None
-            for name in paused:
-                module = self.manager.modules.get(name)
-                if module is not None:
+            self._full_retries = {
+                name: module for name in sorted(paused)
+                if (module := self.manager.modules.get(name)) is not None
+            }
+            self._resume_full_modules()
+
+    def _resume_full_modules(self) -> None:
+        for name, module in tuple(self._full_retries.items()):
+            if self.stop.is_set():
+                raise EngineError("Engine stopping during Full transition")
+            if self.manager.modules.get(name) is module:
+                try:
                     setattr(module, "_chill_paused", False)
-                    self.manager.start_if_enabled(module)
+                    if not self.manager.start_if_enabled(module) and self.manager.is_enabled(name):
+                        continue
+                except Exception:
+                    continue
+            self._full_retries.pop(name)
+        if self._full_retries:
+            raise EngineError(f"Full transition could not wake {len(self._full_retries)} selected module(s)")
 
     def _execute(self, request: dict) -> dict:
         operation = request["operation"]
@@ -341,11 +388,15 @@ class EngineControl:
                 for name, value in previous.items():
                     setattr(self.config, name, value)
                 raise
-            if "eco_mode" in request["settings"]:
-                self._set_chill(self.config.eco_mode)
-            if self.retention is not None:
-                from .alert_retention import RetentionPolicy
-                self.retention.update_policy(RetentionPolicy.from_config(self.config))
+            try:
+                if "eco_mode" in request["settings"]:
+                    self._set_chill(self.config.eco_mode)
+            finally:
+                # The settings save already committed. A failed scanner must
+                # not leave retention running with the previous policy.
+                if self.retention is not None:
+                    from .alert_retention import RetentionPolicy
+                    self.retention.update_policy(RetentionPolicy.from_config(self.config))
             return {"settings": self.settings()}
         module = self._module(request["name"])
         if operation == "module_enable":

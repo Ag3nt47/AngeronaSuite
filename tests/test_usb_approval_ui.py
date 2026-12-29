@@ -13,7 +13,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QMainWindow
 
 from angerona.core.eventbus import Event, EventBus, Severity
-from angerona.core.usb_policy import UsbApprovalPolicy
+from angerona.core.usb_policy import AutoRunPolicyResult, UsbApprovalPolicy
 from angerona.gui.main_window import MainWindow
 from angerona.gui.notification_inbox import NotificationInbox
 from angerona.gui.usb_approval_dialog import UsbApprovalDialog
@@ -57,13 +57,20 @@ def _module(pin: str | None = "246810") -> USBMonitorModule:
     return module
 
 
-def test_usb_dialog_masks_pin_and_grants_only_current_mount_trust() -> None:
+@pytest.mark.parametrize(("status", "note"), [
+    (AutoRunPolicyResult(False, False, False, None, 0), "Approval only controls Angerona scans"),
+    (AutoRunPolicyResult(True, True, True, False, 3), "could not verify"),
+    (AutoRunPolicyResult(True, True, True, True, 6), "disabled for the verified scope"),
+])
+def test_usb_dialog_masks_pin_and_grants_only_current_mount_trust(status, note) -> None:
     _app()
     module = _module()
+    module._policy_result = status
     approval = module._approval_policy.request("Z:\\")
     dialog = UsbApprovalDialog(module, approval)
     _ready(dialog)
 
+    assert note in dialog._explanation.text()
     assert dialog._pin.echoMode() == QLineEdit.Password
     assert module.trust_state("Z:\\") == "pending"
     dialog._pin.setText("246810")
@@ -72,7 +79,8 @@ def test_usb_dialog_masks_pin_and_grants_only_current_mount_trust() -> None:
 
     assert module.trust_state("Z:\\") == "trusted"
     assert not dialog._approve_button.isEnabled()
-    assert "AutoRun remains disabled" in dialog._status.text()
+    assert note in dialog._status.text()
+    assert ("disabled" in dialog._status.text()) is status.enforced
     module._approval_policy.remove("Z:\\")
     assert module.trust_state("Z:\\") == "untrusted"
     dialog.close()

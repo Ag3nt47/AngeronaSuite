@@ -415,3 +415,100 @@ def test_failed_incident_wake_retries_with_bounded_backoff(monkeypatch) -> None:
     assert module.status == "running"
     assert module._chill_paused is False
     controller.stop()
+
+
+def test_full_after_sparse_maintenance_resumes_the_leased_scanner():
+    from angerona.core.engine_control import EngineControl
+
+    starts = []
+    module = _Module("File Integrity Monitor", starts)
+    entered = threading.Event()
+
+    def start():
+        starts.append(module.name)
+        module.status = "running"
+        module.first_cycle_complete = False
+        entered.set()
+
+    module.start = start
+    manager = _Manager({module.name: module})
+    manager.start_if_enabled = lambda mod: mod.start() or True
+    config = SimpleNamespace(eco_mode=False)
+    clock = [0.0]
+    controller = chill_runtime.ChillRuntimeController(
+        manager, EventBus(), config, maintenance_interval=1, clock=lambda: clock[0],
+        release_models=lambda *_: None,
+    )
+    control = EngineControl(threading.Event())
+    control.attach(manager, controller.bus, config, controller)
+    controller.prepare_runtime()
+    controller.start([module.name], monitor=False)
+    try:
+        clock[0] = 1
+        controller.poll_once()
+        assert entered.wait(3)
+        with controller._transition_lock:
+            assert not controller.paused_names
+        control._set_chill(False)
+        _wait_thread(controller._maintenance_thread)
+        assert starts == [module.name, module.name]
+        assert module.status == "running" and not module._chill_paused
+    finally:
+        control.close()
+
+
+def test_broken_wake_probe_does_not_restart_a_live_scanner_or_skip_others():
+    starts = []
+    first = _Module("File Integrity Monitor", starts)
+    second = _Module("Memory Time-Machine", starts)
+    first.eco_cycle_timeout = "invalid"
+    manager = _Manager({m.name: m for m in (first, second)})
+    notes = []
+    controller = chill_runtime.ChillRuntimeController(
+        manager, EventBus(), SimpleNamespace(), release_models=lambda *_: None, notify=notes.append,
+    )
+    controller.prepare_runtime()
+    controller.start(manager.modules, monitor=False)
+    try:
+        controller._begin_wake(1)
+        _wait_thread(controller._wake_thread)
+        assert starts == [first.name, second.name]
+        assert not controller.paused_names
+        assert controller.woken_names == {first.name, second.name}
+        assert not first._chill_paused and first.status == "running"
+        assert first.name not in controller._wake_retry_at
+        assert any("readiness unconfirmed" in line and first.name in line for line in notes)
+        controller._park_after_quiet()
+        assert first.stop_calls == second.stop_calls == 1
+    finally:
+        controller.stop()
+
+
+def test_monitor_survives_transient_poll_errors_and_faulty_diagnostics():
+    attempts = []
+    notes = []
+
+    def poll():
+        attempts.append(1)
+        if len(attempts) <= 2:
+            raise RuntimeError("private detail")
+        controller._stop.set()
+
+    def notify(message):
+        notes.append(message)
+        raise OSError("private diagnostic")
+
+    controller = chill_runtime.ChillRuntimeController(
+        _Manager({}), EventBus(), SimpleNamespace(), poll_interval=.05,
+        release_models=lambda *_: None, notify=notify,
+    )
+    controller.poll_once = poll
+    controller.start([])
+    try:
+        _wait_thread(controller._monitor_thread)
+        assert len(attempts) == 3
+        assert len(notes) == 2
+        assert "interrupted" in notes[0] and "resumed" in notes[1]
+        assert all("private" not in note for note in notes)
+    finally:
+        controller.stop()

@@ -258,6 +258,10 @@ def test_supervisor_pending_exit_aborts_without_process_termination(tmp_path, mo
     monkeypatch.setattr(matrix, "exclusive_directory", lambda path: path.mkdir())
     monkeypatch.setattr(matrix, "environment", lambda *_args: {})
     monkeypatch.setattr(matrix, "STARTUP_SECONDS", -100)
+    # Only the simulated launcher runs on POSIX. Keep the actual Windows
+    # observation entry point and its native launch policy unchanged.
+    if not hasattr(matrix.subprocess, "CREATE_NO_WINDOW"):
+        monkeypatch.setattr(matrix.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     records = {}
     monkeypatch.setattr(matrix, "write_private", lambda path, value: records.__setitem__(path.name, value))
     class Child:

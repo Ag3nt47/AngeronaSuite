@@ -34,11 +34,11 @@ Individual test: [src/angerona/modules/resource_governor.py:271](../../src/anger
 
 Unattended maximum-response tier: blocks, contains, quarantines, isolates, and activates honeypots with undo receipts.
 
-Category: Response. Source: [src/angerona/modules/adversary_combat.py:1215](../../src/angerona/modules/adversary_combat.py#L1215).
+Category: Response. Source: [src/angerona/modules/adversary_combat.py:1229](../../src/angerona/modules/adversary_combat.py#L1229).
 
 Referenced settings: `breach_auto_isolate_enabled`, `breach_lifted_cases`, `data_dir`.
 
-Individual test: [src/angerona/modules/adversary_combat.py:1471](../../src/angerona/modules/adversary_combat.py#L1471). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/adversary_combat.py:1485](../../src/angerona/modules/adversary_combat.py#L1485). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## AI Model Integrity Guard
 
@@ -520,11 +520,11 @@ Individual test: [src/angerona/modules/remote_bridge.py:1125](../../src/angerona
 
 ## Removable-Media / USB Monitor
 
-Alerts on removable media, keeps it untrusted until a protected-store PIN approves Angerona scanning, and disables Windows AutoRun/AutoPlay. Reviews a bounded file sample after verified Windows volume approval.
+Reports newly observed media and requires PIN approval before Angerona scans a volume. An incomplete inventory pauses automatic review. On Windows, check the policy status to see whether Angerona verified the AutoRun and AutoPlay restrictions. The PIN governs Angerona workflows only.
 
-Category: Detection. Source: [src/angerona/modules/usb_monitor.py:405](../../src/angerona/modules/usb_monitor.py#L405).
+Category: Detection. Source: [src/angerona/modules/usb_monitor.py:420](../../src/angerona/modules/usb_monitor.py#L420).
 
-Individual test: [src/angerona/modules/usb_monitor.py:954](../../src/angerona/modules/usb_monitor.py#L954). Verify mount diffing and fail-closed approval without touching media.
+Individual test: [src/angerona/modules/usb_monitor.py:1002](../../src/angerona/modules/usb_monitor.py#L1002). Verify mount diffing and fail-closed approval without touching media.
 
 ## Scheduled AI Security Briefing
 
@@ -676,11 +676,11 @@ Individual test: [src/angerona/modules/intel_sync.py:715](../../src/angerona/mod
 
 ## Watchdog Monitor
 
-Self-healing supervisor: detects crashed/hung modules and restarts them (throttled).
+Checks worker progress and requests bounded recovery for a confirmed fault. If a worker cannot report its status, the watchdog records the gap and continues checking the others.
 
 Category: Resilience. Source: [src/angerona/modules/watchdog_monitor.py:53](../../src/angerona/modules/watchdog_monitor.py#L53).
 
-Individual test: [src/angerona/modules/watchdog_monitor.py:286](../../src/angerona/modules/watchdog_monitor.py#L286). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/watchdog_monitor.py:296](../../src/angerona/modules/watchdog_monitor.py#L296). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## WFP Controller
 
@@ -692,11 +692,11 @@ Individual test: [src/angerona/modules/wfp_controller.py:765](../../src/angerona
 
 ## WLAN Monitor
 
-Detects Evil Twin / rogue AP attacks by monitoring SSID and BSSID changes on the active wireless interface via netsh.
+Compares the first connected Windows Wi-Fi interface with the approved network name, access point, authentication and cipher. Missing information prevents approval. Review access point changes before updating the baseline.
 
-Category: Network. Source: [src/angerona/modules/wlan_monitor.py:145](../../src/angerona/modules/wlan_monitor.py#L145).
+Category: Network. Source: [src/angerona/modules/wlan_monitor.py:152](../../src/angerona/modules/wlan_monitor.py#L152).
 
-Individual test: [src/angerona/modules/wlan_monitor.py:517](../../src/angerona/modules/wlan_monitor.py#L517). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/wlan_monitor.py:570](../../src/angerona/modules/wlan_monitor.py#L570). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## YARA Scanner
 

@@ -720,7 +720,7 @@ class ModuleManager:
             for mod in tuple(self.modules.values()):
                 if _is_ugcap_control(mod):
                     continue
-                if mod.status in {"running", "starting"}:
+                if mod.status in {"running", "starting", "restarting"}:
                     self._ugcap_held.add(mod.name)
                     mod.stop()
             return {"paused": True, "held": sorted(self._ugcap_held),
@@ -902,8 +902,26 @@ class ModuleManager:
                 # retains its own policy/epoch admission rather than this gate.
                 mod._chill_paused = True
                 return False
-            mod.start()
-            return True
+            try:
+                mod.start()
+                return True
+            except Exception as exc:
+                # Isolate an initial worker failure from the rest of the
+                # startup queue. Keep explicit wake errors and required
+                # integrity-control failures visible to their callers.
+                if not initial or _is_ugcap_control(mod):
+                    raise
+                mod.status = "error"
+                mod.last_error = f"Worker startup failed ({type(exc).__name__})"
+                mod.set_health(0, mod.last_error)
+        # Subscriber callbacks must not run inside the manager control lock.
+        mod._emit_lifecycle_event(
+            "Capability worker could not start. Coverage is unavailable.",
+            Severity.MEDIUM,
+            finding_code="module.lifecycle.start_failed",
+            response_authorized=False,
+        )
+        return False
 
     def start_if_enabled(self, mod: BaseModule) -> bool:
         """Wake only the current, selected instance; never revive shutdown."""
@@ -985,10 +1003,13 @@ class ModuleManager:
         callback failures never weaken or interrupt module startup.
         """
         with self._module_control_lock:
+            # A delayed loader may enter after STOP fenced this manager.
+            # Only a new manager owns a new application lifecycle.
+            if self._shutdown:
+                return []
             self._control_generation += 1
             generation = self._control_generation
             self._runtime_active = True
-            self._shutdown = False
             self._optional_enabled = {
                 name: self.is_enabled(name) for name, mod in self.modules.items()
                 if has_optional_policy(mod)
@@ -1041,6 +1062,7 @@ class ModuleManager:
                 if getattr(mod, "_chill_paused", False):
                     skipped.append(mod.name)
                 continue
+            worker_generation = getattr(mod, "lifecycle_generation", None)
             completed += 1
             _report(mod)
             if not sequential_cycles:
@@ -1053,13 +1075,26 @@ class ModuleManager:
                 )
                 if pressure:
                     timeout = min(timeout, ModuleManager._PRESSURE_CYCLE_TIMEOUT)
-                ready = bool(waiter(timeout=timeout))
-                with self._module_control_lock:
-                    current = (generation == self._control_generation
-                               and not self._shutdown
-                               and self.modules.get(mod.name) is mod
-                               and self.is_enabled(mod.name)
-                               and not chill_module_hold(mod, self.config))
+                # A staged gate can be five minutes long. Slice the standard
+                # Event wait so STOP and worker retirement release the loader
+                # promptly, without signalling a successful work cycle. A
+                # custom adapter's wait may have side effects; call it once.
+                standard_wait = getattr(waiter, "__func__", None) is BaseModule.wait_for_first_cycle
+                deadline = time.monotonic() + timeout
+                remaining = timeout
+                while True:
+                    ready = bool(waiter(timeout=min(remaining, 0.25) if standard_wait else timeout))
+                    with self._module_control_lock:
+                        if generation != self._control_generation or self._shutdown:
+                            return skipped
+                        current = (self.modules.get(mod.name) is mod
+                                   and getattr(mod, "lifecycle_generation", None) == worker_generation
+                                   and getattr(mod, "status", None) not in {"stopped", "error"}
+                                   and self.is_enabled(mod.name)
+                                   and not chill_module_hold(mod, self.config))
+                    remaining = deadline - time.monotonic()
+                    if ready or not current or not standard_wait or remaining <= 0:
+                        break
                 if not ready and current:
                     mod.set_health(
                         min(int(getattr(mod, "health", 100)), 40),
@@ -1183,12 +1218,23 @@ class ModuleManager:
             self._control_generation += 1
             self._runtime_active = False
             self._shutdown = True
+            failure = None
             for mod in tuple(self.modules.values()):
-                mod.stop()
-            if self.bus is not None:
-                self.bus.close_mesh()
-            if self._ugcap_finder in sys.meta_path:
-                sys.meta_path.remove(self._ugcap_finder)
+                try:
+                    mod.stop()
+                except Exception as exc:
+                    # Continue signalling independent workers even if one
+                    # cleanup hook fails. Never certify a clean shutdown.
+                    if failure is None:
+                        failure = exc
+            try:
+                if self.bus is not None:
+                    self.bus.close_mesh()
+            finally:
+                if self._ugcap_finder in sys.meta_path:
+                    sys.meta_path.remove(self._ugcap_finder)
+            if failure is not None:
+                raise failure
 
     # ── Enterprise trust/readiness inventory ───────────────────────────────
     def capability_inventory(self) -> List[dict[str, Any]]:
@@ -1214,7 +1260,20 @@ class ModuleManager:
                     setattr(mod, "_angerona_contract", contract)
                 except ContractError:
                     contract = None
-            operational = mod.operational_snapshot()
+            try:
+                operational = mod.operational_snapshot()
+                if (type(operational) is not dict
+                        or type(operational.get("status")) is not str
+                        or type(operational.get("health")) is not int
+                        or not 0 <= operational["health"] <= 100):
+                    raise ValueError("Invalid operational summary")
+            except Exception:
+                # Keep this row and the other capabilities visible. No
+                # generation or live-worker claim can be inferred here.
+                operational = {
+                    "status": "unavailable", "health": 0, "health_state": "unknown",
+                    "health_note": "Module operational snapshot unavailable.",
+                }
             platform = availability_for(mod, self.platform)
             enabled = bool(self.is_enabled(name))
             assurance = assess_capability(
@@ -1228,8 +1287,8 @@ class ModuleManager:
                 {
                     "name": name,
                     "category": str(getattr(mod, "category", "General")),
-                    "status": str(getattr(mod, "status", "unknown")),
-                    "health": int(getattr(mod, "health", 0)),
+                    "status": operational["status"],
+                    "health": operational["health"],
                     "enabled": enabled,
                     "usage": self.module_usage(name).as_dict(),
                     "operational": operational,

@@ -32,7 +32,7 @@ from itertools import islice
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import QEvent, QRegularExpression, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QRegularExpression, QSignalBlocker, Qt, QTimer, Signal, Slot
 from shiboken6 import isValid
 from PySide6.QtGui import (QAction, QColor, QFont, QFontMetrics, QGuiApplication, QKeySequence,
                            QPainter, QPalette,
@@ -2380,7 +2380,33 @@ class _ModuleEnableAllJob:
                     else "Finished reviewing all modules.", done=True)
 
 
-_ATTENTION_STATES = ("held", "not running", "overdue", "degraded", "evidence loss")
+_ATTENTION_STATES = ("held", "not running", "overdue", "degraded", "evidence loss", "health unknown")
+
+
+def _live_module_health(module) -> tuple[str, int, str]:
+    """One failed summary must not leave every other module's row stale."""
+    try:
+        status, health, state = module.health_summary()
+        if (isinstance(status, str) and isinstance(state, str)
+                and type(health) is int and 0 <= health <= 100):
+            return status, health, state
+    except Exception:
+        pass
+    return "unavailable", 0, "unknown"
+
+
+def _worker_report(status, health, state) -> str:
+    if state == "unknown":
+        return "Worker health summary unavailable. Refresh to retry."
+    return f"Worker: {status} · health {health}%"
+
+
+def _module_display_status(policy: str, operational: dict) -> str:
+    if policy != "enabled":
+        return policy
+    if operational["status"] == "running" and not operational["thread_alive"]:
+        return "offline"
+    return operational["status"]
 
 
 def _module_review_state(module, policy: str, operational: dict, now: float) -> str:
@@ -2388,6 +2414,8 @@ def _module_review_state(module, policy: str, operational: dict, now: float) -> 
     if policy != "enabled":
         return policy
     status = operational["status"]
+    if operational["health_state"] == "unknown":
+        return "health unknown"
     if status not in {"running", "restarting"} or not operational["thread_alive"]:
         return "not running"
     # Match BaseModule's existing cadence-aware watchdog deadline. Long sleeps
@@ -2421,8 +2449,8 @@ class ModulesStatusWindow(QDialog):
         root.addWidget(
             FuturisticHeader(
                 "Capability Center · Live Contracts",
-                "Search operational truth, platform coverage, authority, maturity, "
-                "loss state, and implementation versions for all capabilities.",
+                "Select a module to inspect it. Choose Health or Assurance to review evidence. "
+                "Right-click a row for module actions.",
                 "#22c55e",
                 self,
             )
@@ -2444,8 +2472,10 @@ class ModulesStatusWindow(QDialog):
         filters = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search name, category, capability ID…")
+        self.search.setAccessibleName("Search modules")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._refresh)
+        self.search.returnPressed.connect(self._focus_results)
         filters.addWidget(self.search, 2)
         self.mode_filter = QComboBox()
         self.mode_filter.addItems(
@@ -2462,7 +2492,7 @@ class ModulesStatusWindow(QDialog):
         self.status_filter = QComboBox()
         self.status_filter.setAccessibleName("Module status")
         self.status_filter.addItems(
-            ["All status", "running", "stopped", "unavailable", "error", "restarting", "off", "held",
+            ["All status", "running", "offline", "stopped", "unavailable", "error", "restarting", "off", "held",
              "Needs attention"]
         )
         self.status_filter.currentIndexChanged.connect(self._refresh)
@@ -2483,12 +2513,22 @@ class ModulesStatusWindow(QDialog):
             ]
         )
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        # Reserve space for the warning icon alongside the longest status.
+        status_width = (self.table.fontMetrics().horizontalAdvance("unavailable")
+                        + self.style().pixelMetric(QStyle.PM_SmallIconSize) + 28)
+        self.table.setColumnWidth(1, max(124, status_width))
+        self.table.setColumnWidth(2, 88)
+        self.table.setColumnWidth(8, 88)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.setSortingEnabled(True)
         self.table.cellClicked.connect(self._open_module)
+        for key in (Qt.Key_Return, Qt.Key_Enter):
+            shortcut = QShortcut(QKeySequence(key), self.table)
+            shortcut.setContext(Qt.WidgetShortcut)
+            shortcut.activated.connect(self._open_current_cell)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         root.addWidget(self.table)
@@ -2506,6 +2546,9 @@ class ModulesStatusWindow(QDialog):
         root.addWidget(self.bulk_details)
         row = QHBoxLayout()
         self.turn_all_on_btn = QPushButton("Turn all on")
+        # Qt otherwise treats the first button as a dialog default. Enter in
+        # the search box must never enable modules, including hidden ones.
+        self.turn_all_on_btn.setAutoDefault(False)
         self.turn_all_on_btn.setObjectName("modulesTurnAllOn")
         self.turn_all_on_btn.setToolTip(
             "Review every module, including filtered rows, and start those allowed by current policy. "
@@ -2518,11 +2561,22 @@ class ModulesStatusWindow(QDialog):
         )
         self.turn_all_on_btn.clicked.connect(self._turn_all_on)
         row.addWidget(self.turn_all_on_btn)
+        self.review_btn = QPushButton("Review all needing attention")
+        self.review_btn.setAutoDefault(False)
+        self.review_btn.setToolTip("Clear other filters and show every module that needs attention.")
+        self.review_btn.clicked.connect(lambda: self._reset_filters("Needs attention"))
+        self.reset_btn = QPushButton("Clear filters")
+        self.reset_btn.setAutoDefault(False)
+        self.reset_btn.clicked.connect(lambda: self._reset_filters("All status"))
         refresh = QPushButton("Refresh")
+        refresh.setAutoDefault(False)
         refresh.clicked.connect(self._refresh)
         close = QPushButton("Close")
+        close.setAutoDefault(False)
         close.clicked.connect(self.close)
         row.addStretch(1)
+        row.addWidget(self.review_btn)
+        row.addWidget(self.reset_btn)
         row.addWidget(refresh)
         row.addWidget(close)
         root.addLayout(row)
@@ -2538,6 +2592,28 @@ class ModulesStatusWindow(QDialog):
         self._restart_done.connect(self._restart_finished)
         self._last_snapshot = None
         self._refresh()
+
+    def _reset_filters(self, status: str) -> None:
+        # Apply the combined filter in one pass over the live modules.
+        with QSignalBlocker(self.search):
+            self.search.clear()
+        for combo in (self.mode_filter, self.maturity_filter, self.assurance_filter, self.status_filter):
+            with QSignalBlocker(combo):
+                if combo is self.status_filter:
+                    combo.setCurrentText(status)
+                else:
+                    combo.setCurrentIndex(0)
+        self._refresh()
+        self._focus_results()
+
+    def _focus_results(self) -> None:
+        if self.table.rowCount():
+            self.table.setCurrentCell(0, 0)
+            self.table.setFocus()
+
+    def _open_current_cell(self) -> None:
+        if self.table.currentRow() >= 0:
+            self._open_module(self.table.currentRow(), self.table.currentColumn())
 
     def _turn_all_on(self) -> None:
         job = getattr(self.manager, "_modules_turn_all_on_job", None)
@@ -2609,15 +2685,15 @@ class ModulesStatusWindow(QDialog):
         maturity_filter = self.maturity_filter.currentText()
         status_filter = self.status_filter.currentText()
         assurance_filter = self.assurance_filter.currentText()
-        visible = []
+        visible = {}
         review_counts = Counter()
         now = time.monotonic()
         running = overflowed = native = sub_full_assurance = 0
         for name, mod in mods:
-            health_summary = mod.health_summary()
+            health_summary = _live_module_health(mod)
             policy, reason = _module_policy_view(self.manager, mod)
-            display_status = health_summary[0] if policy == "enabled" else policy
             operational = _fast_assurance_operational(mod, health_summary)
+            display_status = _module_display_status(policy, operational)
             review = _module_review_state(mod, policy, operational, now)
             review_counts[review] += 1
             if status_filter == "Needs attention":
@@ -2649,14 +2725,22 @@ class ModulesStatusWindow(QDialog):
                 continue
             if assurance_filter == "Below 70%" and assurance.score >= 70:
                 continue
-            running += int(display_status == "running" and operational["thread_alive"])
+            running += int(display_status == "running")
             overflowed += operational["event_overflow_count"] > 0
             native += contract.get("metadata_level") == "native"
             sub_full_assurance += assurance.score < 100
             if review in _ATTENTION_STATES:
                 reason = f"Needs attention — {review}. {reason}"
-            visible.append((name, mod, contract, health_summary, assurance, display_status, reason,
-                            operational["event_overflow_count"], review))
+            if display_status == "offline":
+                reason += " The worker reported running, but no live thread was observed."
+            fields = (
+                str(contract.get("mode", "legacy")),
+                ", ".join(contract.get("supported_platforms", ())),
+                str(contract.get("maturity", "compatibility")),
+                str(contract.get("response_authority", "none")),
+                str(contract.get("implementation_version", "?")),
+            )
+            visible[name] = (mod, health_summary, assurance, display_status, reason, review, fields)
 
         # Hidden rows can change even when the displayed table is identical.
         total = sum(review_counts[key] for key in _ATTENTION_STATES)
@@ -2675,83 +2759,90 @@ class ModulesStatusWindow(QDialog):
         )
         if self.summary.text() != summary:
             self.summary.setText(summary)
-        snapshot = tuple(
-            (name, getattr(mod, "name", name), health_summary[0],
-             health_summary[1], health_summary[2], display_status, reason,
-             assurance.score,
-             tuple((item.dimension, item.score, item.state) for item in assurance.dimensions),
-             contract.get("mode"), contract.get("maturity"),
-             contract.get("response_authority"), contract.get("implementation_version"), overflow)
-            for name, mod, contract, health_summary, assurance, display_status, reason, overflow, _ in visible
-        )
-        if snapshot == self._last_snapshot:
-            return
-        self._last_snapshot = snapshot
-        selected = self._selected_module()
-        selected_name = getattr(selected, "name", "") if selected is not None else ""
-        header = self.table.horizontalHeader()
-        sort_column = header.sortIndicatorSection()
-        sort_order = header.sortIndicatorOrder()
-        self.table.setSortingEnabled(False)
-        self.table.setRowCount(0)
-        warning = self.style().standardIcon(QStyle.SP_MessageBoxWarning)
-        for name, mod, contract, health_summary, assurance, display_status, reason, _, review in visible:
-            r = self.table.rowCount()
-            self.table.insertRow(r)
-            status, health_value, health_state = health_summary
-            name_item = QTableWidgetItem(getattr(mod, "name", name))
-            name_item.setData(Qt.UserRole, name)
-            self.table.setItem(r, 0, name_item)
-            st_item = QTableWidgetItem(display_status)
-            if review in _ATTENTION_STATES:
-                st_item.setIcon(warning)
-            policy_color = (HEALTH_COLOR["off"] if display_status == "off" else
-                            HEALTH_COLOR["degraded"] if display_status == "held" else None)
-            st_item.setForeground(QColor(policy_color or STATUS_COLOR.get(status, "#e5e7eb")))
-            st_item.setToolTip(_table_text_tooltip(f"{reason}\nWorker: {status} · health {health_value}%"))
-            st_item.setData(Qt.AccessibleDescriptionRole, reason)
-            self.table.setItem(r, 1, st_item)
-            h_item = _PercentTableItem(health_value if display_status == "running" else None)
-            h_item.setForeground(QColor(policy_color or HEALTH_COLOR.get(health_state, "#e5e7eb")))
-            h_item.setToolTip(st_item.toolTip())
-            self.table.setItem(r, 2, h_item)
-            assurance_item = _PercentTableItem(assurance.score)
-            assurance_item.setForeground(QColor(_assurance_color(assurance.score)))
-            assurance_item.setToolTip(_assurance_tooltip(assurance))
-            assurance_item.setData(Qt.UserRole, assurance.as_dict())
-            self.table.setItem(r, 3, assurance_item)
-            self.table.setItem(r, 4, QTableWidgetItem(str(contract.get("mode", "legacy"))))
-            self.table.setItem(
-                r, 5, QTableWidgetItem(", ".join(contract.get("supported_platforms", ())))
-            )
-            self.table.setItem(r, 6, QTableWidgetItem(str(contract.get("maturity", "compatibility"))))
-            self.table.setItem(
-                r, 7, QTableWidgetItem(str(contract.get("response_authority", "none")))
-            )
-            self.table.setItem(
-                r, 8, QTableWidgetItem(str(contract.get("implementation_version", "?")))
-            )
-        self.table.setSortingEnabled(True)
-        self.table.sortItems(sort_column, sort_order)
-        if selected_name:
-            for row in range(self.table.rowCount()):
-                item = self.table.item(row, 0)
-                if item is not None and item.data(Qt.UserRole) == selected_name:
-                    self.table.selectRow(row)
-                    break
+        self._render_modules(visible)
 
-    def _selected_module(self):
-        row = self.table.currentRow()
+    def _render_modules(self, visible) -> None:
+        """Reconcile by module key. Only changed rows need new evidence and Qt items."""
+        if visible == self._last_snapshot:
+            return
+        table = self.table
+        sorting, updates = table.isSortingEnabled(), table.updatesEnabled()
+        previous = self._last_snapshot or {}
+        self._last_snapshot = None  # A partial render must be retried, even after a rollback.
+        table.setUpdatesEnabled(False)
+        table.setSortingEnabled(False)
+        try:
+            for row in reversed(range(table.rowCount())):
+                item = table.item(row, 0)
+                if item is None or item.data(Qt.UserRole) not in visible:
+                    table.removeRow(row)
+            existing = {table.item(row, 0).data(Qt.UserRole): row for row in range(table.rowCount())}
+            if len(visible) != table.rowCount():
+                table.setRowCount(len(visible))
+            next_row = len(existing)
+            warning = self.style().standardIcon(QStyle.SP_MessageBoxWarning)
+            for name, values in visible.items():
+                if name in existing:
+                    if previous.get(name) == values:
+                        continue
+                    row = existing[name]
+                else:
+                    row = next_row
+                    next_row += 1
+                    name_item = QTableWidgetItem(name)
+                    name_item.setData(Qt.UserRole, name)
+                    name_item.setToolTip(_table_text_tooltip(name))
+                    table.setItem(row, 0, name_item)
+                _, (status, health, state), assurance, display_status, reason, review, fields = values
+                st_item = QTableWidgetItem(display_status)
+                if review in _ATTENTION_STATES:
+                    st_item.setIcon(warning)
+                color = STATUS_COLOR.get(display_status, "#e5e7eb")
+                if display_status in ("offline", "unavailable"):
+                    color = HEALTH_COLOR["failed"]
+                elif display_status == "off":
+                    color = HEALTH_COLOR["off"]
+                elif display_status == "held" or (display_status == "running" and review in _ATTENTION_STATES):
+                    color = HEALTH_COLOR["degraded"]
+                st_item.setForeground(QColor(color))
+                report = _worker_report(status, health, state)
+                st_item.setToolTip(_table_text_tooltip(f"{reason}\n{report}"))
+                st_item.setData(Qt.AccessibleDescriptionRole, reason)
+                table.setItem(row, 1, st_item)
+                h_item = _PercentTableItem(health if display_status == "running" else None)
+                h_item.setForeground(QColor(HEALTH_COLOR.get(state, color) if display_status == "running" else color))
+                h_item.setToolTip(st_item.toolTip())
+                table.setItem(row, 2, h_item)
+                assurance_item = _PercentTableItem(assurance.score)
+                assurance_item.setForeground(QColor(_assurance_color(assurance.score)))
+                assurance_item.setToolTip(_assurance_tooltip(assurance))
+                assurance_item.setData(Qt.UserRole, assurance.as_dict())
+                table.setItem(row, 3, assurance_item)
+                for column, value in enumerate(fields, 4):
+                    item = table.item(row, column)
+                    if item is None or item.text() != value:
+                        item = QTableWidgetItem(value)
+                        item.setToolTip(_table_text_tooltip(value))
+                        table.setItem(row, column, item)
+            self._last_snapshot = visible
+        finally:
+            table.setSortingEnabled(sorting)
+            table.setUpdatesEnabled(updates)
+
+    def _displayed_module(self, row):
         item = self.table.item(row, 0) if row >= 0 else None
         name = item.data(Qt.UserRole) if item is not None else None
-        return self.manager.modules.get(name) if name else None
+        displayed = (self._last_snapshot or {}).get(name)
+        if displayed and self.manager.modules.get(name) is displayed[0]:
+            return displayed[0]
+        return None
 
     def _context_menu(self, position) -> None:
         item = self.table.itemAt(position)
         if item is None:
             return
         self.table.selectRow(item.row())
-        module = self._selected_module()
+        module = self._displayed_module(item.row())
         if module is None:
             return
         menu = QMenu(self)
@@ -2772,13 +2863,25 @@ class ModulesStatusWindow(QDialog):
         restart_action.setToolTip(restart_hold)
         menu.addSeparator()
         copy_action = menu.addAction("Copy capability ID")
-        selected = menu.exec(self.table.viewport().mapToGlobal(position))
+        # QMenu runs a nested event loop. A refresh can filter out the row,
+        # replace any of its Qt items, or rediscover a module under this name.
+        try:
+            selected = menu.exec(self.table.viewport().mapToGlobal(position))
+        finally:
+            if isinstance(menu, QWidget) and isValid(menu):
+                menu.deleteLater()
+        if selected is None or not isValid(self):
+            return
+        if self.manager.modules.get(module.name) is not module:
+            self.bulk_status.setText("Module registration changed. Select the current module and try again.")
+            self._refresh()
+            return
         if selected in {toggle_action, restart_action} and _module_bulk_start_active(self.manager):
             self.bulk_status.setText("Bulk module startup is active. Close its window to cancel remaining starts, or wait for it to finish.")
         elif selected == inspect_action:
-            self._open_module(item.row(), 0)
+            self._open_module_details(module, 0)
         elif selected == assurance_action:
-            self._open_module(item.row(), 3)
+            self._open_module_details(module, 3)
         elif selected == test_action:
             def _test_inspector():
                 inspector = ModuleInspector(
@@ -2809,9 +2912,9 @@ class ModulesStatusWindow(QDialog):
         self._refresh()
 
     def _open_module(self, row: int, column: int) -> None:
-        item = self.table.item(row, 0)
-        name = item.data(Qt.UserRole) if item is not None else None
-        module = self.manager.modules.get(name) if name else None
+        self._open_module_details(self._displayed_module(row), column)
+
+    def _open_module_details(self, module, column: int) -> None:
         if module is None:
             return
         if column in {2, 3}:
@@ -4059,7 +4162,7 @@ class ModulesPanel(_MinimizableDashboardFrame):
 
     def _project_module_row(self, name, mod):
         usage_reader = getattr(self.manager, "module_usage", None)
-        health_summary = mod.health_summary()
+        health_summary = _live_module_health(mod)
         status, health, health_state = health_summary
         # Production is_enabled() itself calls module_usage(). Reuse one
         # policy snapshot for the checkbox, tooltip, and assurance score.
@@ -4071,19 +4174,24 @@ class ModulesPanel(_MinimizableDashboardFrame):
             else bool(self.manager.is_enabled(name))
         )
         policy, reason = _module_policy_view(self.manager, mod, usage, enabled=enabled)
-        assurance = _module_assurance(
-            self.manager, mod, _fast_assurance_operational(mod, health_summary),
-            enabled=enabled,
-        )
+        operational = _fast_assurance_operational(mod, health_summary)
+        assurance = _module_assurance(self.manager, mod, operational, enabled=enabled)
         contract = _capability_summary(mod)
-        if policy == "enabled":
-            display_status = f"{status} {health}%" if status == "running" else status
+        display_status = _module_display_status(policy, operational)
+        if health_state == "unknown":
+            display_color = HEALTH_COLOR["off" if policy == "off" else "failed"]
+            status_note = f"{reason}\n{_worker_report(status, health, health_state)}"
+        elif display_status == "offline":
+            display_color = HEALTH_COLOR["failed"]
+            status_note = f"{reason}\nThe worker reported running, but no live thread was observed."
+        elif policy == "enabled":
+            if status == "running":
+                display_status = f"{status} {health}%"
             display_color = HEALTH_COLOR.get(health_state, "#e5e7eb")
             status_note = reason
         else:
-            display_status = policy
             display_color = HEALTH_COLOR["off" if policy == "off" else "degraded"]
-            status_note = f"{reason}\nWorker: {status} · health {health}%"
+            status_note = f"{reason}\n{_worker_report(status, health, health_state)}"
         return (
             enabled,
             f"{_avatar(mod.category)}  {mod.name}",
@@ -4722,6 +4830,8 @@ class ModuleInspector(QDialog):
         controls = QHBoxLayout()
         self.toggle_btn = QPushButton(); self.toggle_btn.clicked.connect(self._toggle)
         self.restart_btn = QPushButton("Restart module"); self.restart_btn.clicked.connect(self._restart)
+        self.toggle_btn.setAutoDefault(False)
+        self.restart_btn.setAutoDefault(False)
         self.selftest_btn = QPushButton("Run self-test")
         self.selftest_btn.clicked.connect(self._selftest)
         controls.addWidget(self.toggle_btn); controls.addWidget(self.restart_btn)
@@ -5348,7 +5458,13 @@ class ModuleInspector(QDialog):
         color = (HEALTH_COLOR.get(health_state, "#e5e7eb") if policy == "enabled" else
                  HEALTH_COLOR["degraded" if status == "running" or policy == "held" else "off"])
         note = f" · {health_note}" if health_note else ""
-        self.status_lbl.setText(f"Worker — {status} · health {health_value}%{note}")
+        if policy == "enabled" and status == "running" and operational.get("thread_alive") is False:
+            color = HEALTH_COLOR["failed"]
+            self.status_lbl.setText(
+                f"Worker — offline · no live thread observed · last reported health {health_value}%{note}"
+            )
+        else:
+            self.status_lbl.setText(f"Worker — {status} · health {health_value}%{note}")
         self.status_lbl.setStyleSheet(f"color:{color};")
         self.policy_lbl.setText(f"Effective policy — {policy.title()}. {reason}")
         self.policy_lbl.setStyleSheet(
@@ -11237,8 +11353,8 @@ class SettingsDialog(QDialog):
             "locks USB approval until this confirmed reset workflow creates a new "
             "PIN. Resetting revokes trust and never approves an attached device. "
             "Approval grants only Angerona permission to inspect "
-            "that currently inserted media; it does not block or change raw operating-"
-            "system access. Windows AutoRun and AutoPlay remain disabled before and "
+            "the currently inserted media. It does not change operating-system access. "
+            "Where Windows enforces the deny policy, AutoRun and AutoPlay remain disabled "
             "after approval. The PIN is stored only in your "
             "operating-system protected credential store, never in settings.json."
         )

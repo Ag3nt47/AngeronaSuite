@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import secrets
 import socket
 import threading
 import time
@@ -250,6 +251,10 @@ def test_ipc_restart_retires_accept_and_connection_helpers(
         lambda: SimpleNamespace(data_dir=tmp_path),
     )
     monkeypatch.setattr(ipc_guard, "_PORT", 0)
+    # Exercise actual loopback and helper retirement without reading or
+    # creating credentials in the test runner's desktop key store.
+    fixture_key = secrets.token_bytes(32)
+    monkeypatch.setattr(ipc_guard, "_load_or_create_key", lambda _path: fixture_key)
 
     module = ipc_guard.IpcGuardModule()
     module.start()

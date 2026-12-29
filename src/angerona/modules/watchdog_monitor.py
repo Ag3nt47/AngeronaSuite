@@ -167,25 +167,35 @@ class WatchdogMonitor(BaseModule):
         for name, mod in list(getattr(mgr, "modules", {}).items()):
             if mod is self:
                 continue
-            if hasattr(mgr, "is_enabled") and not mgr.is_enabled(name):
-                self._restart_state.pop(name, None)
-                continue                      # respect user-disabled modules
+            # A failed adapter or malformed sample is unknown coverage for
+            # just this worker. Never use it to authorize a restart, forgive
+            # restart debt or skip supervision of the rest of the queue.
+            try:
+                if hasattr(mgr, "is_enabled") and not mgr.is_enabled(name):
+                    self._restart_state.pop(name, None)
+                    continue
+                snapshot = self._snapshot(mod)
+                if snapshot is not None:
+                    generation = snapshot.get("lifecycle_generation")
+                    if type(generation) is not int or generation < 0:
+                        raise ValueError("invalid lifecycle generation")
+                    fault = self._module_fault(snapshot)
+            except Exception as exc:
+                self.last_error = f"Lifecycle sample failed for {name}: {type(exc).__name__}"
+                snapshot = None
             monitored += 1
             active_names.add(name)
-            snapshot = self._snapshot(mod)
             if snapshot is None:
                 unavailable += 1
                 state = self._restart_state.get(name)
                 if state is not None and state.module_identity == id(mod):
                     state.stable_since = 0.0
                 continue
-            fault = self._module_fault(snapshot)
             if fault is None:
                 if self._healthy_state(name, mod, now):
                     stabilizing += 1
                 continue
             unresolved += 1
-            generation = int(snapshot.get("lifecycle_generation", 0))
             state = self._restart_state.get(name)
             if state is None or state.module_identity != id(mod):
                 state = _RestartState(module_identity=id(mod))
@@ -222,7 +232,7 @@ class WatchdogMonitor(BaseModule):
                 accepted = self._restart_exact_generation(name, mod, generation)
             except Exception as exc:
                 accepted = False
-                state.last_reason = f"restart authority failed: {exc}"
+                state.last_reason = f"restart authority failed: {type(exc).__name__}"
             if accepted:
                 recovery_scheduled += 1
                 self.emit(
@@ -298,25 +308,13 @@ class WatchdogMonitor(BaseModule):
         class _Mgr:
             def __init__(s, f): s.modules = {"Fake": f}
             def is_enabled(s, n): return True
-        # Isolate: DON'T clobber the real manager binding or emit to the live
-        # bus. (An earlier version left self._mgr pointing at the stub — silently
-        # disabling real supervision — and spammed fake 'Recovered' alerts into
-        # the live feed every time Self-Test ran.)
-        saved_mgr = self._mgr
-        saved_bus = getattr(self, "_bus", None)
-        saved_state = dict(self._restart_state)
+        # Self-Test may overlap a real sweep. Never swap live bindings, debt
+        # or health, even temporarily, to run a simulated recovery.
         f = _Fake()
-        try:
-            self._bus = None            # silence emit() during the probe
-            self._mgr = _Mgr(f)
-            self._restart_state = {}
-            self._sweep()
-            ok = f.status == "running" and f.started == 1
-        finally:
-            self._mgr = saved_mgr
-            self._bus = saved_bus
-            self._restart_state = saved_state
-        self.set_health(100 if ok else 0)
+        probe = WatchdogMonitor()
+        probe.bind_manager(_Mgr(f))
+        probe._sweep()
+        ok = f.status == "running" and f.started == 1
         return (ok, f"auto-recovered a simulated crashed module: {ok}")
 
 

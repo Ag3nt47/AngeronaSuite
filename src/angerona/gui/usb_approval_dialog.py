@@ -94,7 +94,9 @@ class UsbApprovalDialog(QDialog):
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
 
-        mount = QLabel(f"Mounted at: {approval.mountpoint}")
+        mount = QLabel()
+        mount.setTextFormat(Qt.PlainText)
+        mount.setText(f"Mounted at: {approval.mountpoint}")
         mount.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(mount)
 
@@ -171,12 +173,22 @@ class UsbApprovalDialog(QDialog):
             "Checking this media and its PIN… Keep blocked cancels this approval.",
         )
 
+    def _autorun_note(self) -> str:
+        # This is a cached policy result, never a registry query on the GUI thread.
+        status = getattr(self._module, "autorun_policy_status", None)
+        result = status() if callable(status) else None
+        if result is not None and result.enforced:
+            return "Windows AutoRun and AutoPlay are disabled for the verified scope."
+        if result is not None and result.supported:
+            return "Angerona could not verify the full Windows AutoRun policy."
+        return "Approval only controls Angerona scans."
+
     def _approval_finished(self, decision) -> None:
         if decision.approved:
             self._resolved = True
             self._lifetime["resolved"] = True
             self._status.setText(
-                "✓ Approved for Angerona scanning. AutoRun remains disabled."
+                f"✓ Approved for Angerona scanning. {self._autorun_note()}"
             )
             self._approve_button.setEnabled(False)
             self._deny_button.setEnabled(False)
@@ -441,10 +453,10 @@ class UsbApprovalDialog(QDialog):
         else:
             self._title.setText("🔐  Removable media is waiting for approval")
             self._explanation.setText(
-                "AutoRun and AutoPlay remain disabled. Enter the removable-media "
-                "PIN to let Angerona inspect this drive. One incorrect PIN locks "
-                "USB approval until you explicitly reset it in Settings. This "
-                "user-mode gate does not block raw operating-system access."
+                f"{self._autorun_note()} Enter the removable-media PIN to let "
+                "Angerona inspect this drive. One incorrect PIN locks USB approval "
+                "until you reset it in Settings. This prompt does not block access "
+                "to the drive through the operating system."
             )
             self._pin.setPlaceholderText("4–12 digit removable-media PIN")
             self._confirm_pin.hide()
