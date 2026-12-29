@@ -1,6 +1,6 @@
 # GitHub update checks and preserving custom code
 
-Current development version: **v1.17.0**. Source updates have separate checks,
+Current development version: **v1.17.1**. Source updates have separate checks,
 candidate preparation, review and activation decisions. Downloading or preparing
 a candidate does not authorize applying it or stopping the running suite.
 

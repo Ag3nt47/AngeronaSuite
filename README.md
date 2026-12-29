@@ -20,13 +20,13 @@ explain evidence and propose next steps.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Current source preview: 1.17.0** · [Maintenance release notes](docs/releases/v1.17.0.md)
+**Current source preview: 1.17.1** · [Maintenance release notes](docs/releases/v1.17.1.md)
 
-**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1170)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1170)**
+**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1171)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1171)**
 
 [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
 
-**Homelab update 1.17.0** · [Validation](docs/releases/v1.17.0.md#validation) · [1.16.3 walkthrough checks](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
+**Homelab update 1.17.1** · [Validation](docs/releases/v1.17.1.md#validation) · [1.16.3 walkthrough checks](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
 
 ## See Angerona in action
 
@@ -204,19 +204,31 @@ and separate installation staging require additional space.
 | macOS source setup | 0.50–0.75 GB | 1.5–3 GB |
 | Linux source setup | 0.30–0.50 GB | 1–2 GB |
 
-## Current development: v1.17.0
+## Current development: v1.17.1
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.0.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.1.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.17.0.md) and
+The [current source companion](docs/releases/v1.17.1.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
-## What's new in 1.17.0
+## What's new in 1.17.1
+
+- **macOS Observe** adds three optional modules. Enable In-Memory Flight
+  Cache, AI Model Integrity Guard or Scheduled AI Security Briefing in the
+  module list. All three work without Blood.
+- **Native Blood trial** compares the Flow counter on Apple Silicon and
+  Linux in a separate benchmark. The dashboard continues to use Python
+  by default and offers the portable Blood WebAssembly option on Windows,
+  macOS and Linux.
+
+[Mac module limits and benchmark results](docs/releases/v1.17.1.md)
+
+## Previous source preview: 1.17.0
 
 - **Flow** shows the 10-second publication rate and 1-second bursts even
   when new events have pushed older ones out of history. Recorder rejections

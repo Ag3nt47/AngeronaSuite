@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.17.1 — macOS Observe and native Blood trial (2026-12-29)
+
+- Add opt-in macOS support for In-Memory Flight Cache, AI Model Integrity
+  Guard and Scheduled AI Security Briefing. Keep Windows behavior and
+  separate platform permissions.
+- Compare the same Flow counter in Python, WebAssembly and native Blood in
+  a developer benchmark. Keep native code out of the dashboard.
+- See [setup, measurements and limits](docs/releases/v1.17.1.md).
+
 ## 1.17.0 — Flow rates and experimental Blood telemetry (2026-12-29)
 
 - Count EventBus publications over one and ten seconds independently of

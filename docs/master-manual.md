@@ -2,13 +2,22 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.17.0** · **29 December 2026**
+Current source maintenance **1.17.1** · **29 December 2026**
 
-[Latest 1.17.0 source companion](releases/v1.17.0.md) · [1.16.4 source preview](releases/v1.16.4.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.17.1 source companion](releases/v1.17.1.md) · [1.17.0 source preview](releases/v1.17.0.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
 The Word/PDF manual covers **1.15.0** · **9 November 2026**. The readable export of that edition follows the source notes below. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
+
+**1.17.1 homelab update · December 29, 2026**
+
+On macOS, enable **In-Memory Flight Cache**, **AI Model Integrity Guard**
+or **Scheduled AI Security Briefing** individually in the module list.
+Check the module's health for missing events, missing model approval or
+an incomplete reporting window. These Observe features have no response
+authority. See [macOS usage and the native Blood trial](releases/v1.17.1.md).
+The dashboard uses Python unless you opt in to the portable Blood counter.
 
 **1.17.0 homelab update · December 29, 2026**
 

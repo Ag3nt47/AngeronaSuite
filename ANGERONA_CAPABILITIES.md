@@ -1,11 +1,15 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.0**. This is a present-tense capability and boundary
+Current development version: **v1.17.1**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+The [1.17.1 macOS preview](docs/releases/v1.17.1.md) adds three optional
+Observe modules for signed event caching, model integrity and scheduled
+briefings. Native Blood runs only in a separate developer benchmark.
 
 The [1.17.0 Flow update](docs/releases/v1.17.0.md) tracks one-second and
 ten-second publication rates independently of event history. Recorder

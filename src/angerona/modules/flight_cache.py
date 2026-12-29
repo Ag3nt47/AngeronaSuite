@@ -7,9 +7,10 @@ Purpose
     persistent DB on every 1.5s refresh — cutting disk I/O and query latency.
 
 Behaviour
-    - Warms itself from the newest rows of ``flight-recorder.db`` on start.
-    - Subscribes to the EventBus and appends live events into the in-memory
-      mirror as they happen.
+    - Windows warms from flight-recorder.db, then subscribes to live events.
+    - macOS reads only signed, retained bus events. The worker polls revision
+      deltas without opening the ledger or adding work to publisher callbacks.
+      Skipped rows and retention gaps are exposed through module health.
     - Bounded: keeps at most ``CAP`` rows, evicting the oldest (LRU by id) so
       memory stays flat. The on-disk ledger remains the durable source of truth;
       this tier is purely ephemeral and lost on exit (by design).
@@ -20,13 +21,20 @@ module-level register().
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import threading
 import time
 from collections import deque
+from dataclasses import replace
 
+from angerona.core.eventbus import Event
 from angerona.core.module_base import BaseModule, Severity
+from angerona.core.platforms import current_platform
+
+SUPPORTED_PLATFORMS = ("windows", "macos")
+_MAC_ROW_BYTES = 8192
 
 _READONLY_RE = re.compile(r"^\s*(select|with)\b", re.IGNORECASE)
 _FORBIDDEN_RE = re.compile(r"\b(insert|update|delete|drop|alter|attach|pragma|create)\b",
@@ -60,14 +68,18 @@ class FlightCache:
 
     def put(self, ts: float, module: str, severity: int, message: str,
             details: dict | str | None = None) -> None:
+        self._insert(ts, module, severity, message, details)
+
+    def _insert(self, ts: float, module: str, severity: int, message: str,
+                details: dict | str | None) -> bool:
         if self._closed:
-            return
+            return False
         # Serialization needs no database lock. Large event details otherwise
         # block cache readers and unrelated producers before SQLite work begins.
         det = details if isinstance(details, str) else json.dumps(details or {})
         with self._lock:
             if self._closed:
-                return   # cache closed (module stopped) — ephemeral tier, safe to drop
+                return False   # The module stopped during serialization.
             try:
                 self._seq += 1
                 self._db.execute(
@@ -94,9 +106,17 @@ class FlightCache:
                 if self._pending_writes >= self._COMMIT_EVERY:
                     self._commit_locked()
             except sqlite3.Error:
-                # A concurrent close() (Eco pause / stop) can race an in-flight
-                # put(). Never let it crash the producer or quarantine the module.
-                pass
+                # Never crash a publisher. The macOS worker reports skipped rows.
+                return False
+            return True
+
+    def _configure_mac_memory(self) -> None:
+        """Keep temporary tables in memory and bound SQLite values where supported."""
+        with self._lock:
+            if not self._closed:
+                self._db.execute("PRAGMA temp_store=MEMORY")
+                if hasattr(self._db, "setlimit"):  # Python 3.11+
+                    self._db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2 * _MAC_ROW_BYTES)
 
     def _commit_locked(self) -> None:
         if self._pending_writes:
@@ -180,14 +200,57 @@ class FlightCache:
                 pass
 
 
+def _snapshot_details(details: dict) -> dict:
+    """Detach a small, plain JSON tree before verifying or storing any fields."""
+    remaining = _MAC_ROW_BYTES
+    nodes = 512
+
+    def copy_value(value, depth):
+        nonlocal nodes, remaining
+        nodes -= 1
+        if nodes < 0 or depth > 16:
+            raise ValueError("cache structure budget")
+        if type(value) is str:
+            remaining -= len(value)
+            if remaining < 0:
+                raise ValueError("cache text budget")
+        elif type(value) is dict:
+            if len(value) * 2 > nodes or any(type(key) is not str for key in value):
+                raise ValueError("cache object budget")
+            return {copy_value(k, depth + 1): copy_value(v, depth + 1) for k, v in value.items()}
+        elif type(value) in (list, tuple):
+            if len(value) > nodes:
+                raise ValueError("cache list budget")
+            return [copy_value(v, depth + 1) for v in value]
+        elif type(value) is int:
+            if value.bit_length() > 64:
+                raise ValueError("cache integer budget")
+        elif type(value) is float:
+            if not math.isfinite(value):
+                raise ValueError("nonfinite cache value")
+        elif value is not None and type(value) is not bool:
+            raise ValueError("unsupported cache value")
+        return value
+
+    if type(details) is not dict:
+        raise ValueError("invalid details")
+    return copy_value(details, 0)
+
+
 class FlightCacheModule(BaseModule):
     CODE = "MEMC"
     NAME = "In-Memory Flight Cache"
     name = "In-Memory Flight Cache"
-    description = ("Bounded sqlite :memory: mirror of the flight recorder for fast, "
-                   "low-I/O reads of hot recent events.")
+    description = ("Read-only view of recent events in memory. Windows warms from the "
+                   "recorder. macOS uses signed EventBus history and live updates.")
     category = "Performance"
-    version = "1.14.0"
+    version = "1.17.1"
+    supported_platforms = SUPPORTED_PLATFORMS
+    capability_mode = "observe"
+    response_authority = "none"
+    egress = "none"
+    retention = "ephemeral-in-memory-5000-rows"
+    platform_requirements = ("macOS requires a signed EventBus",)
 
     CAP = 5000
 
@@ -196,6 +259,10 @@ class FlightCacheModule(BaseModule):
         self.state_lock = threading.Lock()
         self.cache = FlightCache(cap=self.CAP)
         self._subscribed = False
+        self.enabled_by_default = current_platform() != "macos"
+
+    def bind_manager(self, manager) -> None:
+        self.enabled_by_default = manager.platform != "macos"
 
     @property
     def state(self) -> str:
@@ -221,22 +288,87 @@ class FlightCacheModule(BaseModule):
         except Exception:
             pass
 
-    def run(self) -> None:
-        from angerona.core.config import Config
+    def _cache_mac_event(self, event: Event) -> bool:
+        # Reject rather than truncate. Verify the very same detached data
+        # passed to SQLite, even if a publisher mutates a nested dictionary.
+        if (type(event) is not Event or type(event.ts) not in (int, float)
+                or not math.isfinite(event.ts) or type(event.module) is not str
+                or type(event.message) is not str or type(event.hmac_sig) is not str
+                or len(event.hmac_sig) != 64 or type(event.severity) not in (Severity, int)
+                or not 0 <= event.severity <= Severity.CRITICAL
+                or len(event.module) + len(event.message) > _MAC_ROW_BYTES):
+            return False
+        snapshot = replace(event, details=_snapshot_details(event.details))
+        text = json.dumps(snapshot.details, ensure_ascii=False, separators=(",", ":"))
+        if sum(len(v.encode("utf-8")) for v in (snapshot.module, snapshot.message, text)) > _MAC_ROW_BYTES:
+            return False
+        if self._bus.verify(snapshot) is not True:
+            return False
+        return self.cache._insert(snapshot.ts, snapshot.module, snapshot.severity,
+                                  snapshot.message, text)
 
+    def _run_macos(self) -> None:
+        # Begin each new cache with the retained bus suffix. This path never
+        # opens the durable ledger or subscribes a SQLite writer to the bus.
+        self._bus_revision = 0
+        skipped = gaps = 0
+        try:
+            self.cache._configure_mac_memory()
+            while not self.stopping:
+                # An unarmed EventBus.verify permits unsigned fixtures.
+                if getattr(self._bus, "_authority", None) is None:
+                    self.set_health(0, "Signed EventBus unavailable. Cache intake paused.")
+                    self.sleep(2.0)
+                    continue
+                try:
+                    # Track loss locally. Publishing a gap diagnostic to a
+                    # zero-length ring would itself trigger the next overflow.
+                    revision, newest, overflow = self._bus.recent_since(self._bus_revision)
+                    self.commit_bus_cursor(revision)
+                except Exception:
+                    self.set_health(0, "EventBus history unavailable. Cache intake paused.")
+                    self.sleep(2.0)
+                    continue
+                gaps += int(overflow)
+                self._bus_overflow_count += int(overflow)
+                skipped += max(0, len(newest) - self.CAP)
+                for event in reversed(newest[:self.CAP]):
+                    if self.stopping:
+                        return
+                    try:
+                        if self._cache_mac_event(event):
+                            continue
+                    except (TypeError, ValueError, OverflowError, RuntimeError, sqlite3.Error):
+                        pass
+                    skipped += 1
+                note = f"{self.cache.count()}/{self.CAP} signed bus rows cached"
+                if gaps or skipped:
+                    self.set_health(60, f"{note}. Retention gaps: {gaps}. Rows skipped: {skipped}.")
+                else:
+                    self.set_health(100, note)
+                self.sleep(0.25)
+        finally:
+            self.cache.close()
+
+    def run(self) -> None:
         # If a previous stop()/Eco-pause closed the cache, start a fresh one.
         # (Recreate ONLY when actually closed, so a benign restart doesn't throw
         # away a live warm cache.)
         if getattr(self.cache, "_closed", False):
             self.cache = FlightCache(cap=self.CAP)
 
+        availability = getattr(self, "_angerona_platform_availability", None)
+        if getattr(availability, "platform", None) == "macos" or (
+                availability is None and current_platform() == "macos"):
+            self._run_macos()
+            return
+
+        from angerona.core.config import Config
+
         warmed = self.cache.warm(str(Config().db_path), limit=2000)
 
-        # Subscribe exactly once for the module's lifetime. run() can be called
-        # again on resume, but the EventBus has no unsubscribe — re-subscribing
-        # every restart leaked a growing fan-out of _on_event callbacks. The
-        # callback always uses the current self.cache, so one subscription covers
-        # every restart.
+        # Subscribe once for the Windows module's lifetime. The retained
+        # callback always uses the current cache after resume.
         if self._bus is not None and not self._subscribed:
             try:
                 self._bus.subscribe(self._on_event)

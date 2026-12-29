@@ -1,3 +1,12 @@
+**1.17.1 homelab update · December 29, 2026**
+
+On macOS, enable **In-Memory Flight Cache**, **AI Model Integrity Guard**
+or **Scheduled AI Security Briefing** individually in the module list.
+Check the module's health for missing events, missing model approval or
+an incomplete reporting window. These Observe features have no response
+authority. See [macOS usage and the native Blood trial](releases/v1.17.1.md).
+The dashboard uses Python unless you opt in to the portable Blood counter.
+
 **1.17.0 homelab update · December 29, 2026**
 
 Open **Flow** to compare a one-second burst with the ten-second average.

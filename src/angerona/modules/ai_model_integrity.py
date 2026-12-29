@@ -28,6 +28,8 @@ Safety
     Normal monitoring is read-only and hashes files in 4 MB chunks. Baseline
     mutation is an explicit operator action only. AI Triage requires a fresh,
     exact-tag attestation receipt before every bounded inference window.
+    On macOS, the optional managed observer reports inventory findings only.
+    It cannot approve a baseline or authorize a response.
 
 Drop-in contract: BaseModule subclass + CODE/NAME/state/health_pct/self_test +
 module-level register().
@@ -52,8 +54,10 @@ from typing import Any
 
 from angerona.core.atomic_io import replace_with_retry
 from angerona.core.module_base import BaseModule, Severity
+from angerona.core.platforms import current_platform
 
 
+SUPPORTED_PLATFORMS = ("windows", "macos")
 _SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 _MAX_MANIFEST_BLOBS = 10_000
@@ -475,7 +479,10 @@ class AIModelIntegrityGuardModule(BaseModule):
     description = ("Cryptographically attests local LLM weights (Ollama blobs) "
                    "against a pinned baseline; flags tampering/poisoning before load.")
     category = "AI Defense"
-    version = "1.14.0"
+    version = "1.17.1"
+    supported_platforms = SUPPORTED_PLATFORMS
+    capability_mode = "detect"
+    response_authority = "none"
 
     _INTERVAL = 30 * 60.0     # re-attest every 30 min
     # Full approved inventories can take over a minute on removable storage.
@@ -486,10 +493,11 @@ class AIModelIntegrityGuardModule(BaseModule):
 
     def __init__(self, *, read_only_root: Path | None = None) -> None:
         super().__init__()
+        self._configure_platform(current_platform())
         self.state_lock = threading.Lock()
         self._read_only_root = read_only_root
-        root = _repo_root() if read_only_root is None else read_only_root
-        self._baseline_path = root / "shared_logs" / "model_baselines.json"
+        self._state_dir = _repo_root() if read_only_root is None else read_only_root
+        self._baseline_path = self._state_dir / "shared_logs" / "model_baselines.json"
         self._baseline: dict[str, str] = {}
         self._baseline_root: dict[str, object] = {}
         self._baseline_sha256 = ""
@@ -498,6 +506,22 @@ class AIModelIntegrityGuardModule(BaseModule):
         self._verified = 0
         self._mismatches = 0
         self._last_alert_signature = ""
+
+    def _configure_platform(self, platform: str) -> None:
+        mac = platform == "macos"
+        self.enabled_by_default = not mac
+        self.capability_mode = "observe" if mac else "detect"
+        self.description = (
+            "Opt in to compare local Ollama files with an explicitly approved inventory. "
+            "Reports changes without starting Ollama or taking response actions."
+            if mac else type(self).description
+        )
+
+    def bind_manager(self, manager) -> None:
+        self._configure_platform(manager.platform)
+        if manager.platform == "macos":
+            # Only the existing, separate explicit approval flow may enroll files.
+            self._read_only_root = self._state_dir
 
     @property
     def state(self) -> str:
@@ -510,6 +534,24 @@ class AIModelIntegrityGuardModule(BaseModule):
     # ── discovery ────────────────────────────────────────────────────────────
     @staticmethod
     def _models_root() -> Path | None:
+        if current_platform() == "macos":
+            # Match Ollama startup's account home and path checks. A missing or
+            # rejected explicit root must not silently redirect the inventory.
+            from angerona.core.ollama_lifecycle import _account_model_home
+            from angerona.core.ollama_model_paths import (
+                ModelDirectoryError, validate_model_directory,
+            )
+
+            try:
+                requested = (
+                    os.environ.get("ANGERONA_OLLAMA_MODELS")
+                    or os.environ.get("OLLAMA_MODELS")
+                    or str(Path(_account_model_home()) / ".ollama" / "models")
+                )
+                candidate = Path(validate_model_directory(requested))
+                return candidate if candidate.is_dir() else None
+            except (ModelDirectoryError, OSError):
+                return None
         for env in ("ANGERONA_OLLAMA_MODELS", "OLLAMA_MODELS"):
             v = os.environ.get(env)
             if v and Path(v).exists():
@@ -915,7 +957,10 @@ class AIModelIntegrityGuardModule(BaseModule):
 
     def run(self) -> None:
         stop_event = self.generation_stop_event()
-        if self._models_root() is None:
+        # Keep checking approved inventories on macOS even if their directory
+        # disappears. An unavailable root is a coverage gap, never a clean pass.
+        observer = self.capability_mode == "observe" and self._read_only_root is not None
+        if not observer and self._models_root() is None:
             self.set_health(60, "no Ollama model directory found — nothing to attest")
             self.emit("AMIG: no local model directory found; attestation idle. "
                       "Set ANGERONA_OLLAMA_MODELS if models live elsewhere.",
@@ -925,9 +970,13 @@ class AIModelIntegrityGuardModule(BaseModule):
             return
 
         self.emit(
-            "AMIG online — authenticated, explicit model attestation active.",
+            "AMIG online — observing the approved local Ollama inventory."
+            if observer else "AMIG online — authenticated, explicit model attestation active.",
             Severity.INFO,
         )
+        exposure = {
+            "disposition": "exposure", "active_attack": False, "response_authorized": False,
+        }
         while not stop_event.is_set():
             self.set_health(
                 min(self.health, 70),
@@ -948,12 +997,16 @@ class AIModelIntegrityGuardModule(BaseModule):
                         self._last_alert_signature = signature
                         self.emit(
                             "MODEL INTEGRITY FAILURE — approved local model inventory "
+                            "changed. Review the differences before using these models."
+                            if observer else
+                            "MODEL INTEGRITY FAILURE — approved local model inventory "
                             "changed; AI inference is blocked until reviewed.",
                             Severity.CRITICAL,
                             mismatches=mismatches[:20],
                             checked=checked,
                             baseline_status=self._baseline_status,
                             mitre="T1565.001 (Stored Data Manipulation)",
+                            **(exposure if observer else {}),
                         )
                 else:
                     self._verified += checked
@@ -976,23 +1029,28 @@ class AIModelIntegrityGuardModule(BaseModule):
                 signature = f"unavailable:{self._baseline_status}:{exc}"
                 if signature != self._last_alert_signature:
                     self._last_alert_signature = signature
+                    if observer:
+                        message = (
+                            "AI model attestation unavailable. Review the approved baseline."
+                            if baseline_failure else
+                            "MODEL INTEGRITY FAILURE — the approved Ollama inventory "
+                            "could not be verified. Review the local model files."
+                        )
+                    else:
+                        message = (
+                            "AI model attestation unavailable; model inference is blocked."
+                            if baseline_failure else
+                            "MODEL INTEGRITY FAILURE — approved inventory is missing, "
+                            "unreadable, or structurally invalid; inference is blocked."
+                        )
                     self.emit(
-                        "AI model attestation unavailable; model inference is blocked."
-                        if baseline_failure
-                        else "MODEL INTEGRITY FAILURE — approved inventory is missing, "
-                        "unreadable, or structurally invalid; inference is blocked.",
+                        message,
                         Severity.MEDIUM if baseline_failure else Severity.CRITICAL,
                         baseline_status=self._baseline_status,
                         error=str(exc),
-                        **(
-                            {
-                                "disposition": "exposure",
-                                "active_attack": False,
-                                "response_authorized": False,
-                            }
-                            if not baseline_failure and isinstance(exc, ModelInventoryUnavailable)
-                            else {}
-                        ),
+                        **(exposure if observer or (
+                            not baseline_failure and isinstance(exc, ModelInventoryUnavailable)
+                        ) else {}),
                     )
             if stop_event.is_set():
                 return

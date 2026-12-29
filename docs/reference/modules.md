@@ -44,9 +44,9 @@ Individual test: [src/angerona/modules/adversary_combat.py:1485](../../src/anger
 
 Cryptographically attests local LLM weights (Ollama blobs) against a pinned baseline; flags tampering/poisoning before load.
 
-Category: AI Defense. Source: [src/angerona/modules/ai_model_integrity.py:471](../../src/angerona/modules/ai_model_integrity.py#L471).
+Category: AI Defense. Source: [src/angerona/modules/ai_model_integrity.py:475](../../src/angerona/modules/ai_model_integrity.py#L475).
 
-Individual test: [src/angerona/modules/ai_model_integrity.py:1001](../../src/angerona/modules/ai_model_integrity.py#L1001). Offline: prove the hasher detects a single-byte change, and report whether any local models were discovered.
+Individual test: [src/angerona/modules/ai_model_integrity.py:1059](../../src/angerona/modules/ai_model_integrity.py#L1059). Offline: prove the hasher detects a single-byte change, and report whether any local models were discovered.
 
 ## AI Triage (Ollama)
 
@@ -306,11 +306,11 @@ Individual test: [src/angerona/modules/immutable_recovery_guard.py:454](../../sr
 
 ## In-Memory Flight Cache
 
-Bounded sqlite :memory: mirror of the flight recorder for fast, low-I/O reads of hot recent events.
+Read-only view of recent events in memory. Windows warms from the recorder. macOS uses signed EventBus history and live updates.
 
-Category: Performance. Source: [src/angerona/modules/flight_cache.py:183](../../src/angerona/modules/flight_cache.py#L183).
+Category: Performance. Source: [src/angerona/modules/flight_cache.py:240](../../src/angerona/modules/flight_cache.py#L240).
 
-Individual test: [src/angerona/modules/flight_cache.py:259](../../src/angerona/modules/flight_cache.py#L259). Verify insert, read-back, eviction cap, and read-only guard.
+Individual test: [src/angerona/modules/flight_cache.py:391](../../src/angerona/modules/flight_cache.py#L391). Verify insert, read-back, eviction cap, and read-only guard.
 
 ## Indirect Syscall Bridge
 
@@ -530,9 +530,11 @@ Individual test: [src/angerona/modules/usb_monitor.py:1002](../../src/angerona/m
 
 Compiles a daily plain-English security briefing (alert volume, top techniques, incidents, containment) via local AI with a deterministic fallback.
 
-Category: Reporting. Source: [src/angerona/modules/daily_briefing.py:143](../../src/angerona/modules/daily_briefing.py#L143).
+Category: Reporting. Source: [src/angerona/modules/daily_briefing.py:164](../../src/angerona/modules/daily_briefing.py#L164).
 
-Individual test: [src/angerona/modules/daily_briefing.py:461](../../src/angerona/modules/daily_briefing.py#L461). Offline: verify the summary + deterministic briefing without Ollama.
+Referenced settings: `module_states`, `ollama_host`, `ollama_model`.
+
+Individual test: [src/angerona/modules/daily_briefing.py:551](../../src/angerona/modules/daily_briefing.py#L551). Offline: verify the summary + deterministic briefing without Ollama.
 
 ## Self-Integrity Monitor
 

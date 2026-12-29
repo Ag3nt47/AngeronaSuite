@@ -268,3 +268,42 @@ jobs:
           test -x "$HOME/.local/bin/angerona"
           test -x "$HOME/.local/bin/angerona-setup"
           sh -n "$HOME/.local/bin/angerona" "$HOME/.local/bin/angerona-setup"
+      - name: Check Flow and macOS Observe modules in the freshly installed runtime
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            runtime="$HOME/Library/Application Support/Angerona/runtime"
+          else
+            runtime="${XDG_DATA_HOME:-$HOME/.local/share}/angerona"
+          fi
+          interpreters=("$runtime"/install.*/venv/bin/python)
+          test "${#interpreters[@]}" -eq 1
+          py="${interpreters[0]}"
+          "$py" -m pip install --no-deps -r native/blood/wasmtime.txt
+          "$py" -m pip install "pytest==9.1.1"
+          "$py" -m pytest -q tests/test_mac_flight_cache.py tests/test_mac_daily_briefing.py \
+            tests/test_mac_ai_model_integrity.py tests/test_blood_telemetry.py \
+            tests/test_blood_indicator.py tests/test_flow_publication_metrics.py
+          "$py" tools/benchmark_blood_flow.py --trials 3
+          echo "FLOW_PYTHON=$py" >> "$GITHUB_ENV"
+      - name: Compare native Blood with the portable guest and Python
+        if: runner.os == 'Linux' || runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            target=macos-arm64
+            digest=d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028
+          else
+            target=linux-x86_64
+            digest=48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+          fi
+          work=$(mktemp -d "$RUNNER_TEMP/blood.XXXXXXXX")
+          curl --proto '=https' -fsSL --max-time 180 --retry 3 \
+            "https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-$target.tar.gz" \
+            -o "$work/blood.tar.gz"
+          echo "$digest  $work/blood.tar.gz" | shasum -a 256 --check
+          tar -xzf "$work/blood.tar.gz" -C "$work"
+          chmod u+x "$work/blood"
+          "$FLOW_PYTHON" tools/benchmark_native_blood.py --compiler "$work/blood" --trials 3

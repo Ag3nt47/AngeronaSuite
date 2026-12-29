@@ -1,11 +1,23 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.17.0
+Version: 1.17.1
 Date: 2026-12-29
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.17.0 — Flow counters and experimental Blood)
+## LATEST (v1.17.1 — macOS Observe ports and native Blood comparison)
+
+- Read docs/releases/v1.17.1.md. On macOS, In-Memory Flight Cache,
+  AI Model Integrity Guard and Scheduled AI Security Briefing are bundled,
+  opt-in Observe modules. Keep cache retention gaps visible, never enroll
+  unknown model files and use aggregate counts only for approved local AI.
+  None of these modules can authorize a response.
+- Use tools/benchmark_native_blood.py with a verified Blood 0.0.26 compiler
+  on Apple Silicon or supported Linux. Native libraries belong only in the
+  benchmark process. The session droplet uses the pinned WebAssembly guest.
+  Python remains the default. Preserve Windows process policy checks.
+
+## PREVIOUS (v1.17.0 — Flow counters and experimental Blood)
 
 - Read docs/releases/v1.17.0.md. The status bar drop enables Blood for the
   current session only. Python is the default and handles the same snapshot
