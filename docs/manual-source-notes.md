@@ -1,3 +1,9 @@
+**1.16.4 homelab update · December 29, 2026**
+
+[Ollama startup](releases/v1.16.4.md) now checks registered installation
+directories without a deprecation warning on Python 3.13. Existing local
+model choices, installation approval and startup controls are unchanged.
+
 **1.16.3 homelab update · December 29, 2026**
 
 The [interactive tour](video-walkthrough.md) keeps its controls visible

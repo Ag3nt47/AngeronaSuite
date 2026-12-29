@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.4 — Ollama startup compatibility (2026-12-29)
+
+- Check registered Ollama directory names with the Windows path API on
+  Python 3.13 and retain the earlier API on Python 3.10 through 3.12.
+  Exercise valid and reserved names with deprecations treated as errors.
+
 ## 1.16.3 — scan and recovery fixes (2026-12-29)
 
 - Reconcile restored containment across the queue and report. Wait for a

@@ -97,6 +97,14 @@ def test_install_location_allows_spaces_without_expanding_expressions():
     assert ollama_lifecycle._windows_install_location(value) == PureWindowsPath(value)
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+def test_windows_install_location_checks_reserved_names_without_deprecated_calls():
+    for component in ("aUx.txt", "COM1", "lpt9.exe"):
+        assert ollama_lifecycle._windows_install_location(rf"D:\{component}\Ollama") is None
+    value = r"D:\COM10\Ollama"
+    assert ollama_lifecycle._windows_install_location(value) == PureWindowsPath(value)
+
+
 def _windows_image_fixture(tmp_path, monkeypatch, *, registered=True):
     image = tmp_path / "Custom Ollama" / "ollama.exe"
     image.parent.mkdir()

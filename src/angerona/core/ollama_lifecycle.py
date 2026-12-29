@@ -5,8 +5,9 @@ Callers cannot provide API paths, URLs, executable Modelfiles, or shell text.
 """
 from __future__ import annotations
 
-import os
 import math
+import ntpath
+import os
 import re
 import stat
 import subprocess
@@ -36,6 +37,9 @@ from angerona.core.url_policy import (
 _MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _MODEL_TAG = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
+# Use Windows semantics even for offline checks on other operating systems.
+# Python 3.10–3.12 provide the check on PureWindowsPath instead.
+_WINDOWS_NAME_IS_RESERVED = getattr(ntpath, "isreserved", lambda part: PureWindowsPath(part).is_reserved())
 # Ollama's official Inno Setup AppId, not a registry-wide executable search.
 _OLLAMA_UNINSTALL_KEY = (
     "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"
@@ -90,7 +94,7 @@ def _windows_install_location(value: object) -> PureWindowsPath | None:
     if any(
         not component or component in {".", ".."}
         or component != component.strip() or component.endswith(".")
-        or PureWindowsPath(component).is_reserved()
+        or _WINDOWS_NAME_IS_RESERVED(component)
         for component in components
     ):
         return None

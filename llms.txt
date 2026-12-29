@@ -1,11 +1,17 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.16.3
+Version: 1.16.4
 Date: 2026-12-29
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.16.3 — scan outcomes, temp coverage and restart recovery)
+## LATEST (v1.16.4 — Ollama startup compatibility)
+
+- Read docs/releases/v1.16.4.md. Validate registered installation components
+  with Windows path semantics on every host. Keep package and publisher
+  checks separate from the directory check.
+
+## PREVIOUS (v1.16.3 — scan outcomes, temp coverage and restart recovery)
 
 - Read docs/releases/v1.16.3.md and docs/video-walkthrough.md. After restart,
   require signed journal confirmation before lifting a restriction. A gap in
