@@ -78,9 +78,16 @@ def installed_protect(graph, monkeypatch):
     """Test-only native-authority DI (as tests/test_breach_lockdown.py does).
 
     The firewall provider is the inert FakeFirewall and the Windows-only
-    companion-ownership inventory, which cannot run on this platform, is
-    replaced by a recorder. No production flag or argument is involved.
+    companion-ownership inventory is replaced by a recorder. These replays
+    end real disposable children, so every platform takes the portable
+    termination path: the Windows retained-handle path needs the running
+    application's own-process roster, which this bare graph does not have, and
+    is covered with a fake native layer in tests/test_windows_process_lease.py
+    and tests/test_breach_lockdown.py. No production flag or argument is
+    involved.
     """
+    from angerona.modules import adversary_combat as combat_module
+    monkeypatch.setattr(combat_module, "_WINDOWS_PROCESS_CUSTODY", False)
     monkeypatch.setattr(breach, "protect_authority", lambda: (True, "Inert installed authority fixture"))
     provider = FakeFirewall()
     bind_provider(graph, provider, monkeypatch)
