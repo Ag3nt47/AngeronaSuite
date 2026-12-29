@@ -77,6 +77,9 @@ def test_connection_capacity_and_denial_telemetry_are_bounded(monkeypatch) -> No
 def test_legacy_plaintext_ipc_key_migrates_to_verified_os_store(tmp_path, monkeypatch) -> None:
     from angerona.core import secure_store
 
+    # The backing store below is private to this test. Give its real file
+    # lease the same scope instead of contending with the user's OS store.
+    monkeypatch.setattr(secure_store, "_account_lock_directory", lambda: tmp_path)
     legacy = tmp_path / "ipc_auth.key"
     key = b"k" * 32
     legacy.write_bytes(key)
@@ -103,6 +106,7 @@ def test_legacy_plaintext_ipc_key_migrates_to_verified_os_store(tmp_path, monkey
 def test_ipc_key_creation_fails_closed_when_os_store_rejects_write(tmp_path, monkeypatch) -> None:
     from angerona.core import secure_store
 
+    monkeypatch.setattr(secure_store, "_account_lock_directory", lambda: tmp_path)
     monkeypatch.setattr(secure_store, "read_secret_values", lambda *args, **kwargs: {})
     monkeypatch.setattr(
         secure_store,

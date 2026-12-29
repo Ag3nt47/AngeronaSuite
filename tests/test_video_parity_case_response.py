@@ -523,7 +523,9 @@ def test_operator_approved_response_replays_the_video_in_order(tmp_path, monkeyp
         assert len(snapshot.timeline) <= 64
         # A reviewed case accepts no further response.
         assert not graph.controller.request_action(case_id, "kill")
-        decide(graph, "isolate_host", "approve")
+        assert not graph.controller.request_response(lifted["request_id"], "approve")
+        graph.controller.process_once()
+        assert graph.controller.snapshot().timeline == snapshot.timeline
         assert graph.combat._queue.qsize() == 0
 
 

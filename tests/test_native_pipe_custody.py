@@ -7,10 +7,12 @@ from types import SimpleNamespace
 import pytest
 
 from angerona.core import native_pipe_custody as native
+from windows_service_fixture import pipe_operations
 
 
 @pytest.fixture(autouse=True)
 def fixture_holds(monkeypatch):
+    pipe_operations(monkeypatch)
     monkeypatch.setattr(native, "_RETIREMENT_HOLDS", [])
 
 

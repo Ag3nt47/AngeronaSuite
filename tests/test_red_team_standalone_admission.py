@@ -30,7 +30,10 @@ def admission(tmp_path, monkeypatch):
     clock = [100.0]
     monkeypatch.setattr(combat_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     base = str(Path(getattr(sys, "_base_executable", sys.executable)).resolve(strict=True))
-    identity = ProcessObjectIdentity(4242, 134377029371751523, base)
+    # Roster rows model the Windows native image even when the inert
+    # command-line fixture uses the host interpreter on a POSIX runner.
+    image = base if os.name == "nt" else r"C:\Fixture\python.exe"
+    identity = ProcessObjectIdentity(4242, 134377029371751523, image)
     owner = RedTeamToolOwner(lambda *_: None)
     owner._job = object()
     owner._wrapper = SimpleNamespace(pid=1002, alive=lambda: True)

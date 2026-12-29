@@ -1,7 +1,9 @@
 """Local MCP stdio and UI approvals, with no scanner or privileged action."""
+import errno
 import io
 import json
 import os
+import socket
 import subprocess
 import threading
 import time
@@ -83,11 +85,98 @@ def test_reject_unprivileged_sessions_and_hostile_text(paired, monkeypatch):
     assert result["last_returned"]["scan_center"] == dict(state="limited", errors_shown=1, findings_shown=1)
 
 
+@pytest.mark.parametrize("decision", ["approved", "denied", "expired", "locked", "revoked", "no_admin"])
+def test_prompt_requires_current_one_time_approval_without_transport(paired, monkeypatch, decision):
+    """Drive the real Qt prompt and completion handler using one in-memory request."""
+    _, dialog, calls = paired
+    dialog._key = os.urandom(32)
+    dialog._challenge = os.urandom(32).hex().encode("ascii")
+    dialog._expires = time.monotonic() + 60
+    name = b"local_network"
+    tag = mcp.mac(dialog._key, b"request", dialog._challenge, name)
+    request = io.BytesIO(name + b" " + tag + b"\n")
+    replies, closed = [], []
+    # This is only a Qt callback fixture. No local server or CLI is started.
+    sock = dialog._connection = SimpleNamespace(
+        state=lambda: bridge.QLocalSocket.ConnectedState,
+        bytesAvailable=lambda: len(request.getvalue()) - request.tell(),
+        canReadLine=lambda: True, readLine=request.readline, write=replies.append,
+        disconnected=SimpleNamespace(connect=lambda _: None), deleteLater=lambda: None,
+        abort=lambda: closed.append("aborted"), disconnectFromServer=lambda: closed.append("done"),
+    )
+    dialog._read(sock)
+    prompt = dialog._prompt
+    assert prompt is not None and not calls and not replies
+    assert prompt.defaultButton() is prompt.button(QMessageBox.No)
+    if decision == "revoked":
+        dialog.revoke()
+    else:
+        if decision == "locked":
+            dialog.owner._operator_stop_locked = True
+        elif decision == "expired":
+            dialog._deadline = time.monotonic() - 1
+        elif decision == "no_admin":
+            monkeypatch.setattr(bridge, "_administrator_account", lambda: False)
+        prompt.button(QMessageBox.No if decision == "denied" else QMessageBox.Yes).click()
+
+    # A stale queued confirmation must not act or reply again.
+    dialog._finish(sock, prompt, QMessageBox.Yes, None)
+    assert dialog._connection is dialog._prompt is None and not dialog.timer.isActive()
+    assert calls == (["network"] if decision == "approved" else [])
+    if decision in {"approved", "denied"}:
+        assert closed == ["done"] and len(replies) == 1
+        result = json.loads(replies[0].partition(b" ")[2])
+        if decision == "approved":
+            assert result == {"state": "started"}
+        else:
+            assert "error" in result and dialog._retry > time.monotonic()
+    else:
+        assert closed == ["aborted"] and not replies
+
+
+def _unix_socket_restriction():
+    """Check only OS support for creating a local socket, without binding it."""
+    if os.name != "posix":
+        return None
+    if not hasattr(socket, "AF_UNIX"):
+        return "AF_UNIX is unavailable"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM):
+            return None
+    except OSError as exc:
+        if exc.errno not in {errno.EPERM, errno.EACCES, errno.EAFNOSUPPORT}:
+            raise
+        return f"AF_UNIX socket creation refused ({errno.errorcode[exc.errno]})"
+
+
+def test_unavailable_local_server_leaves_pairing_disconnected(paired, monkeypatch):
+    _, dialog, calls = paired
+    # Exercise actual refusal on restricted runners and inject only the
+    # listen failure on systems where IPC would normally succeed.
+    if not _unix_socket_restriction():
+        monkeypatch.setattr(dialog.server, "listen", lambda _name: False)
+    dialog.pair()
+    assert "Local pairing unavailable" in dialog.status.text()
+    assert not dialog.server.isListening() and not dialog._active()
+    assert dialog._key is None and not dialog.settings.toPlainText()
+    assert not dialog.expiry.isActive() and dialog._prompt is None
+    assert dialog.start.isEnabled() and not dialog.stop.isEnabled()
+    assert not calls
+
+
+def _start_exchange(dialog):
+    dialog.pair()
+    if not dialog.server.isListening():
+        restriction = _unix_socket_restriction()
+        if restriction:
+            pytest.skip(f"Real Consilium IPC exchange requires local sockets. {restriction}")
+    assert dialog.server.isListening(), dialog.status.text()
+
+
 def _exchange(paired, operation, act):
     app, dialog, calls = paired
     dialog.show()
-    dialog.pair()
-    assert dialog.server.isListening(), dialog.status.text()
+    _start_exchange(dialog)
     config = json.loads(dialog.settings.toPlainText())["mcpServers"]["angerona"]
     dialog.hide()
     assert not dialog.settings.toPlainText()
@@ -248,7 +337,7 @@ def test_session_lock_revokes_existing_connection_and_pending_prompt(paired):
 
 def test_one_persistent_mcp_process_requires_fresh_approval_each_time(paired):
     app, dialog, calls = paired
-    dialog.pair()
+    _start_exchange(dialog)
     config = json.loads(dialog.settings.toPlainText())["mcpServers"]["angerona"]
     proc = subprocess.Popen([config["command"], *config["args"]], env={**os.environ, **config["env"]},
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

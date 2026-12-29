@@ -232,8 +232,10 @@ class RedTeamEngine:
             if type(writer) is not ReservedMarkerWriter:
                 raise RedTeamValidationError("Exact independent marker writer is required")
         descriptor: int | None = None
+        # Provenance hashes completed bytes through this same held file.
+        # Keep an independently delegated writer strictly write-only.
         flags = (
-            os.O_WRONLY
+            (os.O_RDWR if writer is None else os.O_WRONLY)
             | os.O_CREAT
             | os.O_EXCL
             | getattr(os, "O_BINARY", 0)

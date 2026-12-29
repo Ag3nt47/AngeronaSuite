@@ -133,27 +133,26 @@ def test_triage_self_test_checks_exact_approved_and_recent_disk_proof(private_mo
 
 
 def _deep_value(record_property):
-    limit = sys.getrecursionlimit()
-    depth = limit + 64
-    record_property("interpreter_recursion_limit", limit)
-    if depth > _PARSER_SHAPE_CAP:
-        pytest.skip("interpreter recursion limit exceeds bounded deep-JSON fixture (8192)")
-    attempts = 0
-    while True:
-        attempts += 1
-        value = b"[" * depth + b"0" + b"]" * depth
-        assert 0 < len(value) <= _FIXTURE_BYTE_CAP
-        try:
-            json.loads(value.decode("ascii"))
-        except RecursionError:
-            record_property("fixture_json_depth", depth)
-            record_property("fixture_json_probe_attempts", attempts)
-            return value
-        if depth == _PARSER_SHAPE_CAP:
-            record_property("fixture_json_depth", depth)
-            record_property("fixture_json_probe_attempts", attempts)
-            pytest.fail("bounded deep-JSON fixture did not reach an actual parser RecursionError (8192)", pytrace=False)
-        depth = min(depth * 2, _PARSER_SHAPE_CAP)
+    from angerona.modules.ai_model_integrity import _MAX_DOCUMENT_DEPTH, _load_model_document
+
+    depth = _MAX_DOCUMENT_DEPTH + 1
+    value = b"[" * depth + b"0" + b"]" * depth
+    assert 0 < len(value) <= _FIXTURE_BYTE_CAP
+    record_property("fixture_json_depth", depth)
+    with pytest.raises(RecursionError, match="nesting limit"):
+        _load_model_document(value)
+    return value
+
+
+def test_structural_depth_counts_containers_not_quoted_or_escaped_text(private_model):
+    parser = private_model.integrity._load_model_document
+    depth = private_model.integrity._MAX_DOCUMENT_DEPTH
+    value = {'note': '"{}[]' * 256 + chr(92)}
+    assert parser(json.dumps(value).encode()) == value
+    assert parser(b"[" * depth + b"0" + b"]" * depth)
+    assert parser(json.dumps([{}] * 512).encode()) == [{}] * 512
+    with pytest.raises(RecursionError, match="nesting limit"):
+        parser(b'{"item":' * (depth + 1) + b'0' + b'}' * (depth + 1))
 
 
 def _integer_token(record_property):
@@ -216,7 +215,7 @@ def _malformed_baseline(harness, kind, record_property):
     assert json.dumps(original_mac).encode("ascii") in bad
     if kind == "deep-json":
         with pytest.raises(RecursionError):
-            json.loads(bad.decode("utf-8"))
+            harness.integrity._load_model_document(bad)
     elif kind == "integer-limit":
         with pytest.raises(ValueError) as error:
             json.loads(bad.decode("utf-8"))

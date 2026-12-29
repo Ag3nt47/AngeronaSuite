@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QElapsedTimer, QTimer, Qt
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QLabel, QMessageBox, QPushButton, QWidget
 from shiboken6 import delete, isValid
 
@@ -26,7 +25,10 @@ def _until(predicate):
     clock = QElapsedTimer()
     clock.start()
     while not predicate() and clock.elapsed() < 3000:
-        QTest.qWait(10)
+        # Dispatch Qt timers and explicitly yield to the Python worker even
+        # on bindings where qWait holds the interpreter lock.
+        QApplication.processEvents()
+        time.sleep(0.005)
     assert predicate()
 
 
@@ -366,6 +368,8 @@ def test_manual_claim_of_an_automatic_not_due_result_issues_only_one_force_attem
     owned.releases.append(release)
     calls = []
     fetched = []
+    busy = []
+    controller.check_busy_changed.connect(busy.append)
     report = UpdateReport("checked", 10, "1.14.0", BASE, TARGET, "", "none", "different")
 
     def check(state, root, *, force):
@@ -388,6 +392,8 @@ def test_manual_claim_of_an_automatic_not_due_result_issues_only_one_force_attem
     release.set()
     _until(lambda: len(calls) == 2 and not controller._check.busy)
     assert calls == [False, True]
+    assert busy[0] is True and busy[-1] is False
+    assert all(busy[:-1])  # No transient idle signal between the two reads.
     assert len(fetched) == (1 if manual_status == "checked" else 0)
     assert len(owner.prompts) == (1 if manual_status == "checked" else 0)
 

@@ -137,7 +137,8 @@ def test_sensitive_key_acl_uses_separate_owner_and_dacl_commands(
     tmp_path,
     monkeypatch,
 ):
-    from angerona.core import hardening
+    from types import SimpleNamespace
+    from angerona.core import hardening, privilege
 
     calls = []
 
@@ -145,10 +146,16 @@ def test_sensitive_key_acl_uses_separate_owner_and_dacl_commands(
         calls.append(command)
         return type("Result", (), {"returncode": 0})()
 
+    # Exercise Windows argument construction on every host without invoking
+    # an ACL tool or changing the running process's OS identity.
+    (tmp_path / "icacls.exe").write_bytes(b"fixture only")
+    monkeypatch.setattr(hardening, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(privilege, "trusted_windows_directories", lambda: (tmp_path, tmp_path))
     monkeypatch.setattr(hardening.subprocess, "run", completed)
     monkeypatch.setattr(hardening, "sensitive_file_is_protected", lambda _path: True)
     assert hardening.secure_sensitive_file(tmp_path / "bus.key", required=True)
     assert len(calls) == 2
+    assert all(cmd[:2] == [str(tmp_path / "icacls.exe"), str(tmp_path / "bus.key")] for cmd in calls)
     assert "/setowner" in calls[0]
     assert "/inheritance:r" not in calls[0]
     assert "/grant:r" not in calls[0]

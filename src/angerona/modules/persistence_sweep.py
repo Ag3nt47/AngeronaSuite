@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import ntpath
 import os
 import stat
 import subprocess
@@ -66,7 +67,7 @@ if winreg is not None:
 
 _PROFILE_PATH_HINTS = ("\\appdata\\", "\\programdata\\", "%appdata%", "%localappdata%")
 _SUBPROCESS_FLAGS = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
-_POWERSHELL = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+_POWERSHELL = ntpath.join(os.environ.get("SystemRoot", r"C:\Windows"),
     "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 _MAX_STARTUP_HASH_BYTES = 512 * 1024 * 1024
 _HASH_CHUNK_BYTES = 1024 * 1024

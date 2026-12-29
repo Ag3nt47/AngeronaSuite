@@ -20,26 +20,32 @@ explain evidence and propose next steps.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Current source preview: 1.16.1** · [Maintenance release notes](docs/releases/v1.16.1.md)
+**Current source preview: 1.16.2** · [Maintenance release notes](docs/releases/v1.16.2.md)
 
-**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1161)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1161)**
+**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1162)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1162)**
 
 [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
 
-**Latest changes on main** · The [December 29 maintenance review](analysis/maintenance-review-2026-12-29.md)
-documents fixes for worker recovery, Chill Mode, USB and Wi-Fi monitoring, and
-the Capability Center. These changes are in source and await a packaged release.
+**Homelab patch 1.16.2** · [Patch validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
 
 ## See Angerona in action
 
 [![Angerona promotional video: a quick feature tour, then a simulated breach with synthetic data and no host actions](docs/media/promo/angerona-promo-poster.png)](docs/media/promo/angerona-promo.mp4)
 
-[Watch the full 3½-minute feature tour and simulated breach](docs/media/promo/angerona-promo.mp4)
+[Watch on YouTube](https://youtu.be/STuzIoArZh4) · [Download the full 3½-minute feature tour and simulated breach](docs/media/promo/angerona-promo.mp4)
 (2560×1440 MP4 with narration, 73 MiB) · [30-second silent preview](docs/media/promo/angerona-promo-preview.gif)
 (7.4 MiB GIF) · [English captions](docs/media/promo/angerona-promo.en.srt) · [title animation](assets/angerona-intro.gif).
 The breach in the video is a simulation built from synthetic data; no real system
 is attacked, scanned or changed, and simulation outcomes do not establish
-real-world detection coverage. [What the application does at each step](docs/video-walkthrough.md)
+real-world detection coverage. [Follow each step in the desktop app](docs/video-walkthrough.md).
+
+To find the tools in the video, open **Help → Take the interactive tour**.
+When the dashboard turns red, click **Breached** for the case report.
+Use **Timeline** to check the leads, **SOAR Queue** to review containment and
+**Review file** to check the quarantine target. **Startup entries** shows the
+location for manual review. **Re-scan** opens Scan Center so you can choose
+the folder and start the check. The case stays open until you review it.
+Find closed cases in **Defense → Forensics → After-action reports**.
 lists what every stage needs and where the application differs from the animation.
 
 [![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
@@ -198,39 +204,37 @@ and separate installation staging require additional space.
 | macOS source setup | 0.50–0.75 GB | 1.5–3 GB |
 | Linux source setup | 0.30–0.50 GB | 1–2 GB |
 
-## Current development: v1.16.1
+## Current development: v1.16.2
 
-**Source preview.** A genuine Source Observe network-containment gap remains
-open. Earlier controlled response validation and a combined SpywareGuard/Zero-Breach
-run remain dated evidence. That scan had findings and incomplete coverage; it
-is not a clean-PC verdict or live acceptance of this maintenance revision.
-Controlled results and remaining coverage limits are documented in the
-[current release notes](docs/releases/v1.16.1.md).
+This open-source homelab build includes worker recovery, device checks and
+operator controls. Source Observe still has a known network containment gap.
+See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.16.1.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.16.2.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.16.1.md) and
+The [current source companion](docs/releases/v1.16.2.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
-## What's new in 1.16.1
+## What's new in 1.16.2
 
-- **Source-session STOP:** the ordinary Windows desktop app coordinates
-  shutdown with its own admitted watchdogs and scanner, separately from installed
-  service authorization. An accepted STOP fences automatic recovery until an
-  explicit new launch. Unrelated Python programs remain running.
-- **Optional lock, unlock and confirm:** dashboard STOP and tray Quit share one
-  modeless window, initially unlocked. Lock prevents accidental use of these
-  controls; unlocking and confirming Stop are separate actions. This session
-  lock is not a Windows security boundary or installed-service authorization.
-- **Verified cleanup:** retained native process ownership and real worker exit
-  determine completion. An unavailable or incomplete cleanup remains visible.
-  See [scope and validation](docs/releases/v1.16.1.md).
+- **Breach review.** Follow Detect, Stop, Remove and Recover from one case.
+  A late beacon can add evidence about the same process. Each confirmed
+  action keeps its receipt even if another target fails or needs review.
+  The timeline records a linked folder scan and verified quarantine undo.
+- **Recovery and Chill Mode.** One failed worker no longer interrupts checks
+  on other modules. Choosing Full during an alert wake resumes selected AI
+  workers after the scanner wake finishes.
+- **Capability Center.** Search focuses results without applying a bulk
+  change. [Review module health](#check-module-health) to see missing coverage.
+- **Device checks.** Partial USB observations retain approval requirements.
+  Wi-Fi approval requires fresh connection and security details.
+- **Startup and updates.** Required source paths reject redirects. Manual
+  update controls stay busy across an automatic-to-manual handoff.
+- **Local models.** Manifest and baseline readers reject excessive JSON
+  nesting consistently across Python versions.
 
-The pre-bridge targeted checks passed **682 tests with 2 skips**. The canonical
-launcher bridge is being corrected; fresh bridge and live-family STOP acceptance
-remain pending. These results do not certify the changed bridge or installed
-Protect. Current results belong to their [recorded revision and scope](docs/releases/v1.16.1.md#validation).
+[Full change list](docs/releases/v1.16.2.md) · [Previous source controls](docs/releases/v1.16.1.md)
 
 ## Previous source preview: 1.16.0
 

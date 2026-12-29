@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,6 +26,17 @@ def test_app_starts_and_stops_opt_in_fleet_service(tmp_path, monkeypatch):
     from angerona.core.secure_store import write_secret_map
 
     monkeypatch.setenv("COMPUTERNAME", "angerona-fixture-host")
+    if sys.platform.startswith("linux") or sys.platform == "darwin":
+        # Isolate the OS credential service, including the post-write readback.
+        if sys.platform == "darwin":
+            from angerona.platforms.macos import keychain as secret_service
+        else:
+            from angerona.platforms.linux import secret_service
+
+        store = {}
+        monkeypatch.setattr(secret_service, "read_blob", lambda service, account: store.get((service, account)))
+        monkeypatch.setattr(secret_service, "write_blob",
+                            lambda service, account, payload: store.__setitem__((service, account), payload))
     write_secret_map({LEGACY_FLEET_SERVICE_KEY: "s" * 48}, tmp_path)
     app = _app(tmp_path)
     assert app._start_fleet_service()

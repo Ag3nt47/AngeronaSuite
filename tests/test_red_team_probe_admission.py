@@ -55,14 +55,17 @@ def production_probe(tmp_path, monkeypatch):
     owner._job = object()
     owner._wrapper = SimpleNamespace(pid=1002, alive=lambda: True)
     owner._child = SimpleNamespace(pid=1003, alive=lambda: True)
-    identity = ProcessObjectIdentity(4242, 134377029371751523, base)
+    # Roster rows model the Windows native image even when the inert
+    # command-line fixture uses the host interpreter on a POSIX runner.
+    image = base if os.name == "nt" else r"C:\Fixture\python.exe"
+    identity = ProcessObjectIdentity(4242, 134377029371751523, image)
     handle = object()
     released = []
     pin = SimpleNamespace(pid=identity.pid, birth=str(identity.birth_ticks), handle=handle,
         closed=False, alive=lambda: True, release_unadmitted=lambda: released.append("unadmitted"))
     events = []
     sample = SimpleNamespace(rows=tuple(OwnedProcessIdentity(pid, str(identity.birth_ticks + pid),
-        (identity.birth_ticks + pid - 116444736000000000) / 10000000, base,
+        (identity.birth_ticks + pid - 116444736000000000) / 10000000, image,
         "redteam-tool", 100., 102.) for pid in (1001, 1002, 1003)))
 
     def supplier():
@@ -125,7 +128,7 @@ def production_probe(tmp_path, monkeypatch):
     owner._native_owner = SimpleNamespace(contains_native_process=native_member)
     yield SimpleNamespace(owner=owner, engine=engine, token=token, prepared=prepared,
         lease=lease, sample=sample, identity=identity, pin=pin, events=events,
-        clock_samples=clock_samples, released=released, base=base)
+        clock_samples=clock_samples, released=released, image=image)
     owner._stop.set()
 
 
@@ -188,7 +191,7 @@ def test_production_start_probe_keeps_existing_two_slot_capacity_reserve(product
     sample = production_probe
     sample.sample.rows = tuple(OwnedProcessIdentity(pid, str(sample.identity.birth_ticks + pid),
         (sample.identity.birth_ticks + pid - 116444736000000000) / 10000000,
-        sample.base, "redteam-tool", 100., 102.) for pid in range(1000, 1015))
+        sample.image, "redteam-tool", 100., 102.) for pid in range(1000, 1015))
     with pytest.raises(ToolProtocolError, match="capacity"):
         sample.owner.start_probe(sample.engine, sample.token)
     assert sample.events == ["clock", "supplier", "clock"]

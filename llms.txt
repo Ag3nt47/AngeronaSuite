@@ -1,34 +1,19 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.16.1
-Date: 2026-11-16
+Version: 1.16.2
+Date: 2026-12-29
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.16.1 — source STOP and session controls)
+## LATEST (v1.16.2 — worker recovery, device coverage and homelab patches)
 
-- Ordinary-user Windows desktop source STOP uses an independently admitted source
-  epoch; it never provisions or bypasses installed control authority. Explicit
-  singleton-owned launch creates an epoch; recovery joins its exact old epoch.
-  Accepted STOP survives Core exit and inhibits source peer respawn.
-- Header STOP and tray Quit share modeless Lock / Unlock / confirmed Stop controls.
-  Each session starts unlocked. The optional lock is accidental-use protection,
-  not same-user/admin/kernel tamper resistance or installed-service authority.
-  Cancel, Escape, X and Unlock alone never stop protection.
-- Retain exact companion/native/worker custody before persisting STOP and fencing
-  work. GUI completion reads cached proof; native waits stay on workers. Unknown
-  retirement stays incomplete. Never kill unrelated Python or shared AI servers.
-- See docs/releases/v1.16.1.md for current validation and remaining boundaries.
-  Do not reuse prior hosted results as acceptance for this change.
-- The pre-bridge target cohort passed 682 tests with 2 skips. A canonical launcher
-  bridge correction, its regression checks, and a fresh live-family STOP remain
-  pending. The earlier native-token private protocol check is not live dashboard,
-  complete companion retirement, or signed installed Protect acceptance.
-
-## NEXT (unreleased after v1.16.1 — automatic updates and interface consolidation)
-
-- Not a published version. See docs/releases/unreleased.md. Validated on Linux
-  with offscreen Qt only; no Windows run and no live source activation.
+- Read docs/releases/v1.16.2.md and analysis/patch-validation-1.16.2.md for
+  changes and scope. Keep unknown coverage explicit. Native credentials and
+  OS authorization are required outside isolated tests.
+- Source startup rejects redirected dependencies. Treat model metadata
+  deeper than 128 containers as invalid. Check worker identity again before
+  recovery or a delayed Capability Center action. A partial USB poll must
+  preserve pending approval. Wi-Fi approval requires a connected sample.
 - Walkthrough parity (docs/video-walkthrough.md). `core/incidents.py` holds the
   multi-stage case rule (`case_qualifies`, `verified_case_lead`); thresholds
   are the named `CASE_*` constants. Leads are signed HIGH/CRITICAL active
@@ -45,6 +30,9 @@ Repository: https://github.com/Ag3nt47/AngeronaSuite
   Source and Observe sessions end rows as HELD.
 - `tests/test_video_parity_end_to_end.py` replays the walkthrough through the
   real detector classes on one signed bus. Windows runtime is unverified.
+- `tests/test_case_guide.py` covers case navigation, local folder scan notes,
+  stale decisions and reviewed reports. A late beacon is display-only, bound
+  to the exact earlier process identity. Keep saved case history read-only.
 - File Integrity Monitor's temp watch feeds YARA through
   `file_integrity.temp_drops_since`; the scanner never lists temp itself.
   `rules.yar` `demo_loader_stub` matches an inert marker only.
@@ -85,6 +73,26 @@ Repository: https://github.com/Ag3nt47/AngeronaSuite
   rows, the heartbeat wave is still under Chill, the coaching drain timer runs
   only while coaching is queued, and the FPS paint heartbeat pauses when the
   application is in the background. Measured offscreen on Linux only.
+
+## PREVIOUS (v1.16.1 — source STOP and session controls)
+
+- Ordinary-user Windows desktop source STOP uses an independently admitted source
+  epoch; it never provisions or bypasses installed control authority. Explicit
+  singleton-owned launch creates an epoch; recovery joins its exact old epoch.
+  Accepted STOP survives Core exit and inhibits source peer respawn.
+- Header STOP and tray Quit share modeless Lock / Unlock / confirmed Stop controls.
+  Each session starts unlocked. The optional lock is accidental-use protection,
+  not same-user/admin/kernel tamper resistance or installed-service authority.
+  Cancel, Escape, X and Unlock alone never stop protection.
+- Retain exact companion/native/worker custody before persisting STOP and fencing
+  work. GUI completion reads cached proof; native waits stay on workers. Unknown
+  retirement stays incomplete. Never kill unrelated Python or shared AI servers.
+- See docs/releases/v1.16.1.md for historical validation and remaining boundaries.
+  Do not reuse prior hosted results as acceptance for this change.
+- The pre-bridge target cohort passed 682 tests with 2 skips. A canonical launcher
+  bridge correction, its regression checks, and a fresh live-family STOP remain
+  pending. The earlier native-token private protocol check is not live dashboard,
+  complete companion retirement, or signed installed Protect acceptance.
 
 ## PREVIOUS (v1.16.0 — network performance and maintained-tool updates)
 

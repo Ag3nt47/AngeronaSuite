@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,9 +14,25 @@ SCRIPT = ROOT / "finalize-and-deploy.ps1"
 
 
 def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
+    if os.name == "nt":
+        return _invoke("powershell.exe", os.environ.copy(), arguments)
+    shell = shutil.which("pwsh")
+    if not shell:
+        pytest.skip("PowerShell Core is required for the deployment script")
+    # The Windows tests exercise the installed Robocopy. On POSIX provide
+    # only its read-only preview, refusing any attempted mirror operation.
+    with tempfile.TemporaryDirectory() as directory:
+        preview = Path(directory) / "System32" / "robocopy.exe"
+        preview.parent.mkdir()
+        preview.write_text('#!/bin/sh\nfor arg do [ "$arg" = /L ] && exit 0; done\nexit 16\n')
+        preview.chmod(0o700)
+        return _invoke(shell, {**os.environ, "SystemRoot": directory, "NO_COLOR": "1"}, arguments)
+
+
+def _invoke(shell, env, arguments):
     return subprocess.run(
         [
-            "powershell.exe",
+            shell,
             "-NoLogo",
             "-NoProfile",
             "-NonInteractive",
@@ -22,6 +43,7 @@ def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
             *arguments,
         ],
         cwd=ROOT,
+        env=env,
         text=True,
         capture_output=True,
         timeout=20,

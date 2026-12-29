@@ -95,7 +95,9 @@ def controlled_runtime(tmp_path, monkeypatch, request):
     guard = purple_guard.PurpleGuard(root)
     process = ProcessMonitorModule()
     detector = YaraScannerModule()
-    combat = AdversaryCombat(root)
+    # Isolate only the persistence backend. The actual journal, signed
+    # checkpoints, recovery checks and responder worker remain in use.
+    combat = AdversaryCombat(root, rollback_anchor={})
     sources = (detector, guard, process)
     for module in (*sources, combat):
         module.bind(bus)
@@ -262,7 +264,7 @@ def _setup(tmp_path):
     scanner = detector._make_scanner(yara_x.compile(
         'rule EICAR_Test_File { strings: $a = "EICAR-STANDARD-ANTIVIRUS-TEST-FILE" condition: $a }'
     ))
-    combat = AdversaryCombat(tmp_path / "state")
+    combat = AdversaryCombat(tmp_path / "state", rollback_anchor={})
     combat.bind(bus)
     config = SimpleNamespace(
         data_dir=tmp_path / "state", adversary_combat_enabled=True,

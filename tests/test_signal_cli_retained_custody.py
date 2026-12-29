@@ -201,7 +201,7 @@ def test_failed_executable_close_retains_exact_pin_and_is_never_retried(fake_cli
                 raise OSError("inert native close uncertainty")
             return False
     close = Close()
-    monkeypatch.setattr(mobile.ctypes, "WinDLL", lambda *_a, **_k: SimpleNamespace(CloseHandle=close))
+    monkeypatch.setattr(mobile.ctypes, "WinDLL", lambda *_a, **_k: SimpleNamespace(CloseHandle=close), raising=False)
     sealed = mobile._SealedCli(mobile._CliIdentity("fixture.exe", "a" * 64, "fixture", (1, 2, 3, 4)), 789)
     with pytest.raises(OSError):
         sealed.close()
@@ -268,6 +268,7 @@ def test_authenticode_helper_has_owned_output_deadline_and_exact_environment_pat
     executable = Path(r"C:\fixture\powershell.exe")
     monkeypatch.setattr(mobile.sys, "platform", "win32")
     monkeypatch.setattr(privilege, "trusted_powershell_path", lambda: executable)
+    monkeypatch.setattr(privilege, "_windows_known_folder", lambda folder: Path(r"C:\fixture") / str(folder))
     monkeypatch.setattr(privilege, "trusted_windows_directories", lambda: (Path(r"C:\Windows"), Path(r"C:\Windows\System32")))
     monkeypatch.setattr(Path, "is_file", lambda _self: True)
     captured = []

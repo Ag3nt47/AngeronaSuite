@@ -228,6 +228,8 @@ def test_real_detector_alerts_correlate_into_one_five_lead_case_in_the_video_ord
     # The Medium file alert is context, not a lead.
     assert not any(title.endswith("File Integrity Monitor") for title in details)
     assert "Angerona does not remove persistence entries" in details["Persistence entries"]
+    assert details["Startup location · lead 3"] == (
+        r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run · value UpdSvc")
 
     # The response rows name exactly what the leads observed.
     queue = rows(graph)

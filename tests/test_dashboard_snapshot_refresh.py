@@ -9,7 +9,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6
 from PySide6.QtCore import QCoreApplication, QEvent, QTimer, Signal
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from angerona.core.eventbus import Event, EventBus, Severity
@@ -42,6 +41,14 @@ def _heartbeat(owner):
     timer.timeout.connect(lambda: ticks.append(1))
     timer.start()
     return ticks, timer
+
+
+def _assert_responsive(ticks, release):
+    # Qt can coalesce timer events if the CI runner is descheduled. Observe
+    # three distinct deliveries while the I/O worker is still held, well
+    # before its three-second timeout.
+    _until(lambda: len(ticks) >= 3, timeout=1)
+    assert not release.is_set()
 
 
 def _dispose_snapshot_harness(owner, reader):
@@ -132,8 +139,7 @@ def test_cards_policy_io_is_bounded_and_does_not_block_qt(monkeypatch):
         assert entered.wait(1)
         for _ in range(30):
             cards.refresh()
-        QTest.qWait(100)
-        assert len(ticks) >= 3
+        _assert_responsive(ticks, release)
         assert len(calls) == 1
         assert cards.c_threat.value.text() == "Critical"
         release.set()
@@ -269,8 +275,7 @@ def test_security_wake_delivers_high_arriving_during_busy_reader(monkeypatch):
         for index in range(200):
             bus.publish(Event("Telemetry", str(index), Severity.INFO))
             window._check_threat_animation()
-        QTest.qWait(100)
-        assert len(ticks) >= 3
+        _assert_responsive(ticks, release)
         assert window._last_bus_revision == cursor
         assert len(calls) == 1
         release.set()
@@ -308,8 +313,7 @@ def test_soar_refresh_and_selection_use_background_snapshot(monkeypatch):
         assert entered.wait(1)
         for _ in range(20):
             panel.refresh()
-        QTest.qWait(100)
-        assert len(ticks) >= 3
+        _assert_responsive(ticks, release)
         assert len(calls) == 1
         release.set()
         _until(lambda: not panel._queue_reader.busy)
@@ -384,8 +388,7 @@ def test_posture_keeps_previous_label_during_slow_read_and_failure(monkeypatch):
     try:
         window._refresh_posture()
         assert entered.wait(1)
-        QTest.qWait(100)
-        assert len(ticks) >= 3
+        _assert_responsive(ticks, release)
         assert window.posture_lbl.text() == "POSTURE 40 · High"
         release.set()
         _until(lambda: not window._posture_reader.busy)

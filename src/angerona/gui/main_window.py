@@ -2849,6 +2849,14 @@ class MainWindow(QMainWindow):
         self._workspace_tabs.setCurrentWidget(self._body_splitter)
         self._right_tabs.setCurrentWidget(self.scan_center)
 
+    def _open_case_queue(self, case_id: str, kind: str) -> None:
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._workspace_tabs.setCurrentWidget(self._body_splitter)
+        self._right_tabs.setCurrentWidget(self.soar_panel)
+        self.soar_panel.focus_case_response(case_id, kind)
+
     def _on_right_tab_changed(self, index: int) -> None:
         """Give the Scan Center working room, restoring the dashboard afterward."""
         current = self._right_tabs.currentWidget()
@@ -6314,6 +6322,12 @@ class MainWindow(QMainWindow):
              "Credentials, raw identities, paths, addresses and command lines are excluded.",
              self._open_ir_bundle),
         ]
+
+        bridge = getattr(self, "_breach_view", None)
+        if callable(getattr(bridge, "open_history", None)):
+            options.insert(0, ("After-action reports",
+                               "Reopen reviewed breach cases with their saved timeline, trace and response outcomes.",
+                               bridge.open_history))
 
         def _make(cb):
             def _run():

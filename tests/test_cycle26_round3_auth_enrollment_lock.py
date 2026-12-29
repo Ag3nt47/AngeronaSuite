@@ -289,7 +289,7 @@ def test_posix_rendezvous_unlink_recreate_cannot_split_root_authority(
     second = _store(tmp_path)
     lock_path = _lock_path(tmp_path)
 
-    with pytest.raises(BaselineEnrollmentError, match="custody changed"):
+    with pytest.raises(BaselineEnrollmentError, match="root, parent, or lock identity changed"):
         with first._exclusive_transition():
             lock_path.unlink()
             lock_path.write_bytes(b"replacement")
@@ -313,10 +313,12 @@ def test_root_rename_or_replacement_cannot_survive_enrollment_custody(
         assert root.is_dir()
         return
 
-    with pytest.raises(BaselineEnrollmentError, match="custody changed"):
+    with pytest.raises(BaselineEnrollmentError, match="namespace custody could not be proven") as error:
         with store._exclusive_transition():
             root.rename(moved)
             root.mkdir()
+    assert isinstance(error.value.__cause__, BaselineIntegrityError)
+    assert "data-root identity changed" in str(error.value.__cause__)
     root.rmdir()
     (moved / ".angerona-windows-auth-extensions.enrollment.lock").unlink()
     moved.rename(root)
@@ -350,7 +352,7 @@ def test_baseline_parent_rename_or_replacement_fails_closed(tmp_path: Path) -> N
             moved.rename(parent)
         return
 
-    with pytest.raises(BaselineEnrollmentError, match="custody changed"):
+    with pytest.raises(BaselineEnrollmentError, match="root, parent, or lock identity changed"):
         with store._exclusive_transition():
             parent.rename(moved)
             parent.mkdir()

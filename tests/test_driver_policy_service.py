@@ -21,6 +21,7 @@ from angerona.core import native_broker_custody
 from angerona.core import privileged_pipe as wire
 from angerona.core.engine_transport import canonical, create_private_file, private_directory, verify_private
 import test_windows_driver_policy as fixture
+from windows_service_fixture import artifact_operations
 
 
 def write(path, raw):
@@ -55,7 +56,8 @@ def provision(root):
 
 
 @pytest.fixture(autouse=True)
-def no_operator_native_actions(monkeypatch):
+def no_operator_native_actions(monkeypatch, tmp_path):
+    artifact_operations(monkeypatch, tmp_path)
     def forbidden(*_args, **_kwargs):
         raise AssertionError("A test attempted native policy composition")
     monkeypatch.setattr(service.policy, "WindowsNativeDriverPolicyApi", forbidden)
@@ -388,10 +390,11 @@ def test_protected_reader_denies_write_delete_and_detects_new_hardlink_during_re
     def verify(_path):
         validations.append(1)
         if len(validations) == 2:
-            with pytest.raises(OSError):
-                path.write_bytes(b"replacement")
-            with pytest.raises(OSError):
-                path.unlink()
+            if os.name == "nt":  # Native share-mode exclusion is Windows-only.
+                with pytest.raises(OSError):
+                    path.write_bytes(b"replacement")
+                with pytest.raises(OSError):
+                    path.unlink()
             os.link(path, alias)
     reader = service.ProtectedArtifactReader(verify)
     try:
@@ -451,6 +454,19 @@ def test_ambiguous_state_close_is_retained_without_numeric_or_lease_retry(state)
     assert calls == [1] and service._OWNERS == service._HOLDS == [state.owner]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Tests the unsupported-platform refusal")
+def test_driver_pipe_refuses_non_windows_transport_before_serving():
+    subject = fixture.peer().user_sid
+    with pytest.raises(wire.BrokerPipeError, match="requires Windows"):
+        service.DriverPolicyPipeServer(
+            lambda *_args: pytest.fail("An unsupported transport dispatched"),
+            server_sid=subject, allowed_sids=[subject],
+        )
+    assert not native_broker_custody._RETIREMENT_HOLDS
+    assert not native_pipe_custody._RETIREMENT_HOLDS
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires real Windows named pipes and OS token capture")
 def test_real_owned_native_response_wire_uses_strict_pipe_and_captured_os_identity():
     from angerona.core.approval_identity import current_os_identity
     subject = current_os_identity().subject

@@ -276,3 +276,29 @@ def isolate_angerona_runtime(request: pytest.FixtureRequest, monkeypatch):
     finally:
         _drain_qt_deferred_deletes()
         _clear_data_path_caches()
+
+
+@pytest.fixture
+def forensic_key_wrap(monkeypatch):
+    """Only opt-in capture tests need a substitute for Windows key custody.
+
+    Windows retains real DPAPI. Elsewhere an opaque random handle identifies
+    a key only within this test and only with the same case entropy. The vault
+    still encrypts and authenticates the actual frames and terminal receipt.
+    """
+    if os.name == "nt":
+        return
+    from angerona.modules import hardware_crypto
+
+    keys: dict[tuple[bytes, bytes], bytes] = {}
+
+    def protect(data, entropy=b""):
+        handle = secrets.token_bytes(32)
+        keys[handle, entropy] = data
+        return handle
+
+    def unprotect(blob, entropy=b""):
+        return keys.get((blob, entropy))
+
+    monkeypatch.setattr(hardware_crypto, "protect", protect)
+    monkeypatch.setattr(hardware_crypto, "unprotect", unprotect)

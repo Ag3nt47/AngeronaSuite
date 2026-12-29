@@ -192,11 +192,19 @@ def test_a01_restart_orphan_undo_keeps_journal_pinned_through_effect(
     monkeypatch.setattr(restarted, "_undo_record", hostile_effect)
     reconciled = restarted._reconcile_state()
 
-    assert effect_crossed[0] is False
-    assert restarted.receipt_path.exists()
-    assert reconciled is True or (
-        restarted._mutation_blocked is True and restarted.health == 0
-    )
+    if os.name == "nt":
+        assert effect_crossed[0] is False
+        assert restarted.receipt_path.exists()
+        assert reconciled is True or (
+            restarted._mutation_blocked is True and restarted.health == 0
+        )
+    else:
+        # POSIX allows unlink despite the held descriptor. Recovery must
+        # report the loss and keep subsequent mutations blocked.
+        assert effect_crossed[0] is True
+        assert not restarted.receipt_path.exists()
+        assert reconciled is False
+        assert restarted._mutation_blocked is True and restarted.health == 0
 
 
 def test_a16_exact_ack_rejects_a_reordered_batch_and_retains_outbox(

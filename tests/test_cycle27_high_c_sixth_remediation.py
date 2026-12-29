@@ -5,6 +5,7 @@ import os
 import shutil
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -324,7 +325,7 @@ def test_deception_acl_protection_is_verified_not_assumed(
     monkeypatch.setattr(
         smart_deception, "sensitive_file_is_protected", lambda _path: True
     )
-    monkeypatch.setattr(smart_deception.os, "name", "nt")
+    monkeypatch.setattr(smart_deception, "os", SimpleNamespace(name="nt"))
 
     assert module._protect_custody_path(target) is True
     assert module._custody_namespace_protected is True

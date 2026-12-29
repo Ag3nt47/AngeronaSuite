@@ -173,6 +173,16 @@ def test_admission_failure_closes_exact_observer_and_never_installs_profile(monk
 def test_service_root_and_key_profile_ignore_desktop_environment(admitted, tmp_path, monkeypatch):
     result, native = admitted
     result._root = tmp_path  # Model only a disposable service-private test tree.
+    if os.name != "nt":
+        # Check the same DOS-path rules in the modeled service namespace,
+        # but keep the underlying bytes in this test's temporary directory.
+        local_path = custody._local_path
+
+        def fixture_path(path):
+            local_path(ROOT / path.relative_to(tmp_path))
+            return path
+
+        monkeypatch.setattr(custody, "_local_path", fixture_path)
     for name in ("ANGERONA_DATA", "ANGERONA_DIAG_DIR", "PROGRAMDATA", "ANGERONA_HOME", "ANGERONA_DATA_DRIVE", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(tmp_path / "untrusted"))
     monkeypatch.setattr(data_paths, "_create_admin_directory_atomic", lambda *_a: pytest.fail("service must not rewrite admin ACLs"))
@@ -376,7 +386,11 @@ def test_status_client_proves_retained_native_peer_without_reading_private_state
     retained = native.observed
     if reused:
         retained = replace(retained, birth_ticks=retained.birth_ticks + 1)
-    monkeypatch.setattr(windows_process_lease._Native, "identity", lambda _self, handle: retained)
+    def identity(handle):
+        assert handle == 901
+        return retained
+
+    monkeypatch.setattr(windows_process_lease, "_Native", lambda: SimpleNamespace(identity=identity))
     observed = []
     def observer(pid):
         observed.append(pid)

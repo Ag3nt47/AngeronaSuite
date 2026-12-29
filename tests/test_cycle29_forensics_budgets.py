@@ -59,7 +59,7 @@ def test_socket_artifact_has_a_hard_output_budget(tmp_path, monkeypatch) -> None
     assert not list(tmp_path.iterdir())  # Collector never writes plaintext artifacts.
 
 
-def test_capture_excludes_unattributable_shell_history(tmp_path, monkeypatch) -> None:
+def test_capture_excludes_unattributable_shell_history(tmp_path, monkeypatch, forensic_key_wrap) -> None:
     module = forensics.ForensicsModule()
     monkeypatch.setattr(module, "_admit", lambda _event: (88, 321.0, forensics._EPOCH + 3210000000))
     monkeypatch.setattr(forensics, "_evidence_root", lambda: tmp_path)

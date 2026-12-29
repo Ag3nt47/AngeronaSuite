@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.16.2 — homelab maintenance (2026-12-29)
+
+- Link the breach report to the correct SOAR row, startup entry and fresh
+  folder scan. Reopen reviewed timelines from Forensics. Update the Help
+  tour for both dashboard layouts.
+- Preserve per-target outcomes, quarantine undo and restart uncertainty.
+  Refuse stale confirmations and hold case closure for pending responses.
+  Attach qualifying late beacons as context for the same process only.
+- Isolate worker failures, preserve shutdown requests, and restore selected AI
+  modules when Full overlaps a temporary scanner wake.
+- Refresh changed Capability Center cells, keep bulk changes out of search,
+  and show device collection gaps without losing existing approvals.
+- Reject redirected source dependencies and bound model metadata depth.
+  Keep manual update requests busy during the daily-check handoff.
+- Restore read access for pinned recovery files and offline integrity markers.
+  Exercise Windows policy and recovery logic with isolated test fixtures.
+- Include the [source changes since 1.16.1](docs/releases/v1.16.2.md) and
+  [validation results](analysis/patch-validation-1.16.2.md).
+
 ## 1.16.1 — source-session STOP and optional controls (2026-11-16)
 
 - Separate admitted ordinary-user Windows source STOP from signed, enrolled

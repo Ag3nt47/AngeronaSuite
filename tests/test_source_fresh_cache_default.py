@@ -34,6 +34,8 @@ def test_private_fresh_prefix_excludes_valid_timestamp_matching_stale_bytecode(t
         assert startup.private_directory(parent, create=True)
         prefix = parent / ("source-pycache-" + "a" * 32)
         cache_context.setattr(sys, "pycache_prefix", str(prefix))
+        # SourceFileLoader consults the real interpreter flag for -B.
+        cache_context.setattr(sys, "dont_write_bytecode", True)
         cache_context.setattr(startup, "sys", SimpleNamespace(pycache_prefix=str(prefix),
             _xoptions={"pycache_prefix": str(prefix)}, flags=SimpleNamespace(dont_write_bytecode=1)))
         assert startup._source_fresh_cache_arguments(tmp_path / "source", storage) == (

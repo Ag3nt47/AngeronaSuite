@@ -11,7 +11,7 @@ from PySide6.QtCore import QEvent, QIODevice, QObject, QSaveFile, Qt, QThread, Q
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QLabel, QPlainTextEdit, QPushButton,
-    QApplication, QMessageBox, QToolButton, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QMessageBox, QToolButton, QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid
 
@@ -650,6 +650,59 @@ class BreachOutline(QWidget):
         painter.end()
 
 
+class _CaseGuide(QWidget):
+    """Navigation for the live controller only. These buttons never execute a response."""
+
+    navigate = Signal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        layout = QGridLayout(self)
+        layout.setContentsMargins(0, 4, 0, 4)
+        self.steps, self.buttons = {}, {}
+        for column, (stage, color, label, route) in enumerate((
+            ("DETECT", "#fb7185", "Timeline", "timeline"),
+            ("1  STOP", "#fbbf24", "SOAR Queue", "queue"),
+            ("2  REMOVE", "#c4b5fd", "Review file", "quarantine_file"),
+            ("3  RECOVER", "#5eead4", "Re-scan…", "scan"),
+        )):
+            title = QLabel(stage)
+            title.setStyleSheet(f"color:{color}; background:#101b2b; font-weight:700; padding:4px 6px;"
+                                f"border-left:3px solid {color}; border-radius:3px;")
+            layout.addWidget(title, 0, column)
+            status = QLabel()
+            status.setTextFormat(Qt.TextFormat.PlainText)
+            status.setWordWrap(True)
+            layout.addWidget(status, 1, column)
+            self.steps[route] = status
+            button = QPushButton(label)
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _checked=False, selected=route: self.navigate.emit(selected))
+            layout.addWidget(button, 2, column)
+            layout.setColumnStretch(column, 1)
+            self.buttons[route] = button
+
+    def refresh(self, snapshot):
+        details = dict(snapshot.details)
+        self.setVisible("Case" in details)
+        self.steps["timeline"].setText(" · ".join(details.get("Case", "").split(" · ")[:2]))
+
+        def status(kind):
+            return details.get(f"Response status · {kind}", "No row")
+
+        self.steps["queue"].setText(f"Process · {status('kill_process')}\nNetwork · {status('isolate_host')}")
+        startup = "Startup · manual" if "Persistence entries" in details else "Check startup"
+        self.steps["quarantine_file"].setText(f"File · {status('quarantine_file')}\n{startup}")
+        scan = next((text.split(" · ", 2)[1] for _, text in reversed(snapshot.timeline)
+                     if text.startswith("Folder re-scan · ")), "no result")
+        review = "Review closed" if not snapshot.active else "Review open"
+        self.steps["scan"].setText(f"Scan · {scan}\n{review}")
+        self.buttons["queue"].setEnabled(snapshot.active and any(
+            f"Response row · {kind}" in details for kind in ("kill_process", "isolate_host")))
+        self.buttons["quarantine_file"].setEnabled(snapshot.active and "Response row · quarantine_file" in details)
+        self.buttons["scan"].setEnabled(snapshot.active and "Correlation rule" in details)
+
+
 class AfterActionReportDialog(QDialog):
     """Literal evidence/provenance view; availability comes from a typed router."""
 
@@ -676,6 +729,8 @@ class AfterActionReportDialog(QDialog):
         self.notice.setTextFormat(Qt.TextFormat.PlainText)
         self.notice.setWordWrap(True)
         layout.addWidget(self.notice)
+        self.guide = None
+        self._case_layout = False
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         self.text.setUndoRedoEnabled(False)
@@ -733,6 +788,7 @@ class AfterActionReportDialog(QDialog):
                 button.clicked.connect(lambda _checked=False, selected=action: self.action_requested.emit(selected))
             buttons.addWidget(button, index // 3, index % 3)
         layout.addLayout(buttons)
+        self._action_layout = buttons
         original_buttons = QGridLayout()
         self.copy_original_button = QPushButton("Copy complete JSON")
         self.copy_original_button.setToolTip("Copy the complete retained report, not the preview; 2 MiB limit.")
@@ -771,8 +827,47 @@ class AfterActionReportDialog(QDialog):
             if self.summary_text.toPlainText() != summary:
                 self.summary_text.setPlainText(summary)
 
+    def _render(self, data):
+        # Only a controller-backed report gets this layout. Imported scanner
+        # records always retain their separately budgeted evidence preview.
+        if not self._case_layout or self._view == "json" or "Case" not in dict(self._report["details"]):
+            return _render_review_json(data)
+        report = self._report
+        details = dict(report["details"])
+        lines = [details["Case"], f"Case ID  {report['case_id']}"]
+        if self._view == "timeline":
+            sections = [("TIMELINE", report["timeline"])]
+        elif self._view == "startup":
+            sections = [("STARTUP ENTRIES  /  Verify each entry before manual removal", data["entries"])]
+        elif self._view == "trace":
+            sections = [("TRACE  /  Read-only", report["trace"])]
+        else:
+            sections = [
+                ("REVIEW", [(key, details[key]) for key in (
+                    "Review", "Authority", "Evidence state", "Case persistence", "Review worker coverage",
+                    "Review queue coverage", "Later corroboration") if key in details]),
+                ("RESPONSE", [(key.removeprefix("Response row · "), value)
+                              for key, value in report["details"]
+                              if key.startswith(("Response row · ", "Verified cases in this review"))]),
+                ("EVIDENCE", [(key, value) for key, value in report["details"]
+                              if key.startswith(("Lead ", "Startup location"))]),
+                ("SCOPE", [(key, details[key]) for key in (
+                    "Persistence entries", "Response authority", "Coverage", "Correlation rule") if key in details]),
+            ]
+        for title, rows in sections:
+            if rows:
+                lines.extend(("", title))
+                for key, value in rows:
+                    lines.append(f"{key}   {value}")
+        text = "\n".join(lines)
+        if len(text) > _REVIEW_CHAR_LIMIT or text.count("\n") >= _REVIEW_BLOCK_LIMIT - 1:
+            return _render_review_json(data)
+        # Escape direction overrides and control characters in evidence.
+        return "".join(ch if ch == "\n" or category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                       else "�" for ch in text)
+
     def _display(self, data):
-        self.text.setPlainText(_render_review_json(data))
+        self.text.setPlainText(self._render(data))
 
     def copy_complete_report(self):
         try:
@@ -840,6 +935,46 @@ class AfterActionReportDialog(QDialog):
         self._view = "investigate"
         self._display(self._report)
 
+    def attach_guide(self, navigate):
+        self._case_layout = True
+        self.guide = _CaseGuide(self)
+        self.text.setMinimumHeight(112)
+        self.text.setTabChangesFocus(True)
+        self.text.setAccessibleName("Case evidence and response outcomes")
+        self.layout().insertWidget(self.layout().indexOf(self.text), self.guide)
+        self.guide.navigate.connect(navigate)
+        self.startup_button = QPushButton("Startup entries")
+        self.startup_button.clicked.connect(lambda: self.show_section("startup"))
+        self.json_button = QPushButton("Technical JSON")
+        self.json_button.clicked.connect(lambda: self.show_section("json"))
+        for button in self.actions.values():
+            self._action_layout.removeWidget(button)
+        ordered = (self.actions["investigate"], self.actions["trace"], self.json_button,
+                   self.actions["isolate"], self.actions["kill"], self.startup_button,
+                   self.actions["patch"], self.actions["lift_lockdown"], self.actions["review_resolved"])
+        for index, button in enumerate(ordered):
+            self._action_layout.addWidget(button, index // 3, index % 3)
+            if index:
+                self.setTabOrder(ordered[index - 1], button)
+
+    @classmethod
+    def _section(cls, view, report):
+        if view == "trace":
+            return cls._trace_view(report)
+        if view == "timeline":
+            return dict(case_id=report["case_id"], containment=report["containment_state"],
+                        timeline=report["timeline"])
+        if view == "startup":
+            return dict(case_id=report["case_id"],
+                        review="Verify each value against its source. Removal is manual.",
+                        entries=[(key, value) for key, value in report["details"]
+                                 if key.startswith("Startup location") or key.endswith("· Persistence Sweep")])
+        return report
+
+    def show_section(self, view):
+        self._view = view
+        self._display(self._section(view, self._report))
+
     @staticmethod
     def _trace_view(report):
         """Trace projection: a case's lineage, else the evidence provenance."""
@@ -882,11 +1017,8 @@ class AfterActionReportDialog(QDialog):
         view = self._view
         # Render into a temporary plain string, then update the retained
         # document rather than resetting the reader's scroll and selection.
-        if view == "trace":
-            data = self._trace_view(selected_report)
-        else:
-            data = report
-        rendered = _render_review_json(data)
+        data = self._section(view, selected_report) if type(report) is dict else report
+        rendered = self._render(data)
         if rendered != previous:
             # Incremental edits may temporarily contain parts of both bounded
             # documents. Keep a finite 2x ceiling so Qt cannot discard the prefix.
@@ -950,6 +1082,7 @@ class BreachDisplayBridge(QObject):
         self._label_signature = None
         self._needs_restore = False
         self.dialog = None
+        self.history = None
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(500)
         self.poll_timer.timeout.connect(self.poll)
@@ -993,8 +1126,10 @@ class BreachDisplayBridge(QObject):
                 self._last_alert_case = snapshot.case_id
                 if bool(getattr(self.window.config, "breach_alert_popup_enabled", True)):
                     self.open_report()
+                elif self.dialog is not None and isValid(self.dialog):
+                    self._refresh_dialog()
             elif changed and self.dialog is not None and isValid(self.dialog):
-                self.dialog.update_report(self._report(), self._available_actions(), confirmed=True)
+                self._refresh_dialog()
         else:
             self.flash_timer.stop()
             for outline in tuple(self._outlines.values()):
@@ -1004,7 +1139,7 @@ class BreachDisplayBridge(QObject):
             if self.window.isVisible():
                 self.restore_posture()
             if changed and self.dialog is not None and isValid(self.dialog):
-                self.dialog.update_report(self._report(), (), confirmed=False)
+                self._refresh_dialog()
         self._sync_visibility()
         return True
 
@@ -1116,11 +1251,96 @@ class BreachDisplayBridge(QObject):
             self.dialog = AfterActionReportDialog(self._report(), self.window, confirmed=self.active,
                                                   availability=self._available_actions())
             self.dialog.action_requested.connect(self._request_action)
-        else:
-            self.dialog.update_report(self._report(), self._available_actions(), confirmed=self.active)
+            self.dialog.attach_guide(self._navigate)
+        self._refresh_dialog()
         self.dialog.show()
         self.dialog.raise_()
         return self.dialog
+
+    def _refresh_dialog(self):
+        dialog, snapshot = self.dialog, self.snapshot
+        if dialog._report.get("case_id") != snapshot.case_id:
+            dialog._view = "investigate"
+        dialog.update_report(self._report(), self._available_actions() if self.active else (), confirmed=self.active)
+        dialog.guide.refresh(snapshot)
+        dialog.startup_button.setVisible("Persistence entries" in dict(snapshot.details))
+        dialog.json_button.setVisible("Case" in dict(snapshot.details))
+        dialog.actions["patch"].setVisible("Case" not in dict(snapshot.details) or dialog.actions["patch"].isEnabled())
+
+    def _navigate(self, route):
+        if self._closed or self.snapshot is None or self.dialog is None:
+            return
+        if route == "timeline":
+            self.dialog.show_section("timeline")
+            return
+        controller = getattr(self.window.manager, "_breach_state_controller", None)
+        try:
+            current = controller.snapshot()
+        except Exception:
+            current = None
+        if not self.active or not _valid_projection(current) or current != self.snapshot:
+            self.dialog.notice.setText("Case changed or unavailable. Check the current report before continuing.")
+            return
+        if route == "scan":
+            panel = getattr(self.window, "scan_center", None)
+            if not callable(getattr(panel, "prepare_case_rescan", None)) or not panel.prepare_case_rescan(current.case_id):
+                self.dialog.notice.setText("Re-scan unavailable. Check Scan Center and the active case.")
+                return
+            self.window._open_scan_center()
+        else:
+            details = dict(current.details)
+            kinds = ("kill_process", "isolate_host") if route == "queue" else ("quarantine_file",)
+            kind = next((kind for kind in kinds if f"Response row · {kind}" in details), None)
+            if not kind or not callable(getattr(self.window, "_open_case_queue", None)):
+                self.dialog.notice.setText("No matching response row is available.")
+                return
+            self.window._open_case_queue(current.case_id, kind)
+        self.dialog.hide()
+
+    def open_history(self):
+        if self._closed:
+            return
+        controller = getattr(self.window.manager, "_breach_state_controller", None)
+        try:
+            cases = tuple(case for case in controller.retained_reports() if _valid_projection(case)
+                          and not case.active and case.state == "resolved" and not case.actions)
+        except Exception:
+            QMessageBox.warning(self.window, "After-action reports", "Case history is currently unavailable.")
+            return
+        if not cases:
+            QMessageBox.information(self.window, "After-action reports", "No reviewed cases are available.")
+            return
+        if self.history is not None and isValid(self.history):
+            self.history.close()
+        dialog = self.history = AfterActionReportDialog({}, self.window)
+        dialog._case_layout = True
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        picker = QComboBox()
+        picker.setAccessibleName("Reviewed cases, most recent first")
+        for case in cases:
+            details = dict(case.details)
+            picker.addItem(f"{details.get('Reviewed', '')} · {details.get('Case', '').partition(' · ')[0]} · {case.case_id}")
+        dialog.layout().insertWidget(1, picker)
+        for action, button in dialog.actions.items():
+            if action not in {"trace", "investigate"}:
+                button.hide()
+        timeline = QPushButton("Timeline")
+        timeline.clicked.connect(lambda: dialog.show_section("timeline"))
+        dialog._action_layout.addWidget(timeline, 0, 2)
+
+        def select(index):
+            if 0 <= index < len(cases):
+                report = dict(asdict(cases[index]), provenance="Angerona reviewed case history")
+                dialog.update_report(report)
+                dialog.text.verticalScrollBar().setValue(0)
+                dialog.notice.setText("Reviewed case · read-only snapshot. Reopen history for later changes.")
+
+        picker.currentIndexChanged.connect(select)
+        select(0)
+        dialog.show_section("timeline")
+        dialog.show()
+        dialog.raise_()
+        return dialog
 
     def _request_action(self, action):
         if self._closed:
@@ -1129,9 +1349,15 @@ class BreachDisplayBridge(QObject):
         grant = next((item for item in self._available_actions() if item.action == action and item.enabled), None)
         if snapshot is None or grant is None:
             return
+        explanation = grant.reason
+        if action == "lift_lockdown":
+            scope = [value for name, value in snapshot.details if name.startswith("Verified cases in this review ")]
+            explanation = "Remove only Angerona-managed lockdown rules. The case stays open for review."
+            if scope:
+                explanation += "\nThis lift covers the following cases in this review.\n" + "\n".join(scope)
         if grant.confirmation_required and QMessageBox.question(
                 self.dialog or self.window, "Confirm breach response",
-                f"Request {action.replace('_', ' ')} for case {snapshot.case_id}?\n{grant.reason}",
+                f"Request {action.replace('_', ' ')} for case {snapshot.case_id}?\n{explanation}",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
@@ -1142,12 +1368,14 @@ class BreachDisplayBridge(QObject):
             except Exception:
                 current = None
             available = next((item for item in current.actions if item.action == action and item.enabled), None) if _valid_projection(current) else None
-            if not _valid_projection(current) or current.case_id != snapshot.case_id or available is None:
+            if not _valid_projection(current) or current != snapshot or available != grant:
                 if self.dialog is not None:
                     self.dialog.notice.setText("Response availability changed; review the current case before retrying.")
                 return
             try:
-                queued = controller.request_action(snapshot.case_id, action)
+                from angerona.core.breach_state import BreachStateController
+                expected = {"expected_snapshot": snapshot} if isinstance(controller, BreachStateController) else {}
+                queued = controller.request_action(snapshot.case_id, action, **expected)
             except Exception:
                 if self.dialog is not None:
                     self.dialog.notice.setText("Response request outcome is unavailable; review the case journal.")
@@ -1162,3 +1390,5 @@ class BreachDisplayBridge(QObject):
         self.flash_timer.stop()
         if self.dialog is not None and isValid(self.dialog):
             self.dialog.close()
+        if self.history is not None and isValid(self.history):
+            self.history.close()

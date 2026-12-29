@@ -8,10 +8,12 @@ import pytest
 
 from angerona.core import native_broker_custody as native
 from angerona.core import native_pipe_custody
+from windows_service_fixture import peer_operations
 
 
 @pytest.fixture(autouse=True)
 def fixture_holds(monkeypatch):
+    peer_operations(monkeypatch)
     monkeypatch.setattr(native, "_RETIREMENT_HOLDS", [])
     monkeypatch.setattr(native_pipe_custody, "_RETIREMENT_HOLDS", [])
 
@@ -175,6 +177,10 @@ def test_server_stop_during_native_startup_never_closes_beneath_handle_publicati
         assert closed == []
         return handle
     monkeypatch.setattr(win32pipe, "CreateNamedPipe", native_open)
+    # Only the module's platform selector changes. Creation and cancellation
+    # are controlled by the test on every platform.
+    if native.wire.os.name != "nt":
+        monkeypatch.setattr(native.wire, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(native.wire, "_attributes", lambda *_args: None)
     monkeypatch.setattr(live_debug, "_cancel_pipe_io", lambda _handle: None)
     subject = "S-1-5-21-100-200-300-1"

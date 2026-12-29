@@ -112,12 +112,12 @@ def test_success_requires_pin_nonce_policy_and_freshness_but_grants_no_resource_
     assert "Authorization" not in request.headers
 
 
-def test_optional_mutual_tls_paths_are_forwarded_without_reading_or_storing_credentials():
+def test_optional_mutual_tls_paths_are_forwarded_without_reading_or_storing_credentials(tmp_path):
     transport = FakeTransport()
     enrollment = _enrollment(
-        client_certificate_path="C:/sentinel/client.pem",
-        client_key_path="C:/sentinel/client.key",
-        ca_bundle_path="C:/sentinel/private-ca.pem",
+        client_certificate_path=str(tmp_path / "client.pem"),
+        client_key_path=str(tmp_path / "client.key"),
+        ca_bundle_path=str(tmp_path / "private-ca.pem"),
     )
     assert _client(transport, enrollment).attest().success is True
     request = transport.requests[0]

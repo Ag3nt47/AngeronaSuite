@@ -33,6 +33,13 @@ def _directory_link(link: Path, target: Path) -> None:
     pytest.skip("directory symlinks/reparse points are unavailable")
 
 
+def _remove_directory_link(path: Path) -> None:
+    if path.is_symlink():
+        path.unlink()
+    else:
+        os.rmdir(path)  # Windows directory junction
+
+
 def test_source_sandbox_rejects_a_reparse_source_root(tmp_path: Path) -> None:
     installed = tmp_path / "installed"
     installed.mkdir()
@@ -49,7 +56,7 @@ def test_source_sandbox_rejects_a_reparse_source_root(tmp_path: Path) -> None:
                 sandbox_root=tmp_path / "runtime",
             )
     finally:
-        os.rmdir(redirected)
+        _remove_directory_link(redirected)
 
 
 def test_source_sandbox_rejects_parent_reparse_swap_before_save(tmp_path: Path) -> None:
@@ -73,7 +80,7 @@ def test_source_sandbox_rejects_parent_reparse_swap_before_save(tmp_path: Path) 
             workspace.save("probe.py", "VALUE = 2\n")
         assert not (outside / "probe.py").exists()
     finally:
-        os.rmdir(workspace.root)
+        _remove_directory_link(workspace.root)
         parked.rename(workspace.root)
 
 

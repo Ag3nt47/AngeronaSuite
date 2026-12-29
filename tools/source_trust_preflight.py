@@ -12,15 +12,23 @@ from pathlib import Path
 
 
 def _is_reparse(path: Path) -> bool:
-    attrs = getattr(path.lstat(), "st_file_attributes", 0)
-    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    info = path.lstat()
+    attrs = getattr(info, "st_file_attributes", 0)
+    return stat.S_ISLNK(info.st_mode) or bool(
+        attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    )
 
 
 def validate_source_root(root: Path, interpreter: Path | None = None) -> tuple[bool, str]:
     try:
-        root = Path(root).resolve(strict=True)
+        # Inspect the supplied name before resolving away a redirected root.
+        root = Path(root).absolute()
         if not root.is_dir() or _is_reparse(root):
             return False, "source root is not a real directory"
+        root = root.resolve(strict=True)
+        for directory in (root / "src", root / "src" / "angerona"):
+            if _is_reparse(directory) or not directory.is_dir():
+                return False, "source package directory is missing or redirected"
         required = (
             root / "start-angerona.bat",
             root / "pyproject.toml",

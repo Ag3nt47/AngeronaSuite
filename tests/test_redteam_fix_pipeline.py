@@ -851,6 +851,7 @@ def test_practice_fix_requires_detection_recorder_response_and_cleanup(
     assert closure["verification_receipt_id"]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Committed child-process receipt requires WindowsProcessLease")
 @pytest.mark.parametrize("outcome", ["late-success", "priority-overflow"])
 def test_practice_observes_committed_receipt_without_repeating_native_action(
     tmp_path, monkeypatch, outcome,
@@ -964,6 +965,7 @@ def test_practice_response_summary_requires_exact_signed_original(tmp_path, monk
         recorder.close()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Real child-process postcondition requires WindowsProcessLease")
 def test_process_practice_fix_kills_only_its_tagged_child_and_closes(
     tmp_path, monkeypatch,
 ) -> None:

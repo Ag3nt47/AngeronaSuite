@@ -23,6 +23,7 @@ from angerona.core.threat import event_disposition
 
 _CASE = re.compile(r"[0-9a-f]{32}\Z")
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
+_ACTION_ID = re.compile(r"act-[0-9a-f]{16}\Z")
 _ACTIONS = frozenset({"investigate", "trace", "isolate", "kill", "patch", "lift_lockdown", "review_resolved"})
 
 # Operator response rows for a correlated case. The first five strings are the
@@ -242,6 +243,42 @@ def response_row_id(case_id: str, kind: str) -> str:
     return hashlib.sha256(f"angerona-case-row-v1\0{case_id}\0{kind}".encode()).hexdigest()[:32]
 
 
+def _applied_receipt(action, result):
+    """Only a completed effect can contribute a receipt to a case row."""
+    action_id = result.get("action_id")
+    if (result.get("state") != "applied" or type(action_id) is not str
+            or not _ACTION_ID.fullmatch(action_id)
+            or (action == "isolate" and result.get("scope_verified") is not True)):
+        return ""
+    return action_id
+
+
+def _receipt_name(target):
+    label = target.get("receipt")
+    return f"{label} ({target['action_id']})" if label else target["action_id"]
+
+
+def _receipt_text(row):
+    names = [_receipt_name(item) for item in row["targets"] if item.get("action_id")]
+    return (" · receipt " + ", ".join(names) + " · journaled") if names else ""
+
+
+def _row_summary(row):
+    """Use controller state alone, never a label, path, reason or receipt text."""
+    status = row["status"]
+    if status.startswith(ROW_EXECUTED):
+        states = {target["state"] for target in row["targets"]}
+        if "restored" in states:
+            return "Restored" if states == {"restored"} else "Partly restored"
+        return "Executed" if states == {"applied"} else "Partial"
+    for prefix, summary in ((ROW_PENDING, "Pending"), (ROW_SUBMITTED, "Submitted"),
+                            (ROW_APPROVED, "Approved"), (ROW_DISMISSED, "Dismissed"),
+                            (ROW_HELD, "Held"), (ROW_LIFTED, "Lifted"), (ROW_FAILED, "Failed")):
+        if status.startswith(prefix):
+            return summary
+    return "Unverified"
+
+
 class _CaseStore:
     """Authenticated, bounded case and review persistence in the app data dir.
 
@@ -368,6 +405,8 @@ class BreachStateController:
         self._published_cases = ()
         self._sequence = 0
         self._snapshot = BreachDisplaySnapshot()
+        self._reports_snapshot: tuple[BreachDisplaySnapshot, ...] = ()
+        self._reports_dirty = True
         self._pending = {}
         self._dropped = 0
         self._last_sync = 0.0
@@ -411,26 +450,60 @@ class BreachStateController:
         with self._lock:
             return self._snapshot
 
-    def request_action(self, case_id, action) -> bool:
+    def retained_reports(self) -> tuple[BreachDisplaySnapshot, ...]:
+        """Reviewed case displays, most recently reviewed first. No I/O or actions."""
+        with self._lock:
+            return self._reports_snapshot
+
+    def request_action(self, case_id, action, *, expected_snapshot=None) -> bool:
         if (type(case_id) is not str or not _CASE.fullmatch(case_id)
                 or type(action) is not str or action not in _ACTIONS or self._stop.is_set()):
             return False
         with self._lock:
+            if expected_snapshot is not None and expected_snapshot != self._snapshot:
+                return False
             if case_id != self._active_case or not any(row.action == action and row.enabled for row in self._snapshot.actions):
                 return False
             reviewed_cases = self._published_cases
         try:
-            self._requests.put_nowait((case_id, action, reviewed_cases))
+            self._requests.put_nowait((case_id, action, reviewed_cases, expected_snapshot))
             return True
         except queue.Full:
             return False
+
+    def record_case_scan(self, case_id, status, finding_count) -> bool:
+        """Queue a local folder scan note. No paths, arbitrary text or response rights."""
+        if (type(case_id) is not str or not _CASE.fullmatch(case_id) or self._stop.is_set()
+                or type(status) is not str or status not in {
+                    "completed", "partial", "limited", "unsupported", "rejected",
+                    "error", "cancelled", "failed", "unknown"}
+                or type(finding_count) is not int or not 0 <= finding_count <= 1_000_000):
+            return False
+        with self._lock:
+            current = self._snapshot
+            if not current.active or current.case_id != case_id or "Case" not in dict(current.details):
+                return False
+        try:
+            self._requests.put_nowait(("scan", case_id, status, finding_count))
+            return True
+        except queue.Full:
+            return False
+
+    def _record_scan_result(self, case_id, status, finding_count):
+        case = self._cases.get(case_id)
+        if (case is None or case_id != self._active_case or case.get("kind") != "correlated"
+                or case["resolved"] or case.get("integrity_gap")):
+            return
+        coverage = "selected scope only" if status == "completed" else "coverage incomplete"
+        self._timeline(case, f"Folder re-scan · {status} · {finding_count} reported finding(s) · {coverage}")
+        self._publish(case)
 
     def response_rows(self) -> tuple:
         """Detached SOAR Queue rows for every correlated case (memory-only read)."""
         with self._lock:
             return copy.deepcopy(self._rows_snapshot)
 
-    def request_response(self, row_id, operation) -> bool:
+    def request_response(self, row_id, operation, *, expected_row=None) -> bool:
         """Queue an operator decision on one case response row.
 
         ``approve`` records this session's approval, ``execute`` submits an
@@ -441,10 +514,12 @@ class BreachStateController:
                 or operation not in _ROW_OPERATIONS or self._stop.is_set()):
             return False
         with self._lock:
-            if row_id not in self._row_index:
+            current = next((row for row in self._rows_snapshot if row["request_id"] == row_id), None)
+            if (current is None or current["details"]["case_resolved"]
+                    or (expected_row is not None and current != expected_row)):
                 return False
         try:
-            self._requests.put_nowait(("row", row_id, operation))
+            self._requests.put_nowait(("row", row_id, operation, current))
             return True
         except queue.Full:
             return False
@@ -523,11 +598,20 @@ class BreachStateController:
                 details += ((f"Verified cases in this review {offset // 8 + 1}", ", ".join(reviewed_cases[offset:offset + 8])),)
         if self._dropped:
             details += (("Review queue coverage", f"{self._dropped} notices were not admitted; authenticated originals remain in the event bus/recorder."),)
+        display = BreachDisplaySnapshot(not case["resolved"], "resolved" if case["resolved"] else "breached",
+            _plain(event.message if event else "A previously verified breach lockdown receipt requires review."),
+            case_id, state, 0, details, tuple(actions))
+        self._publish_display(display, reviewed_cases)
+
+    def _publish_display(self, display, reviewed_cases):
+        # Rechecking the same receipt must not disturb the reader or expire
+        # an open confirmation. Any real change still invalidates that view.
         with self._lock:
+            if self._published_cases == reviewed_cases and self._snapshot == replace(display, sequence=self._sequence):
+                return
             self._sequence += 1
             self._published_cases = reviewed_cases
-            self._snapshot = BreachDisplaySnapshot(not case["resolved"], "resolved" if case["resolved"] else "breached",
-                _plain(event.message if event else "A previously verified breach lockdown receipt requires review."), case_id, state, self._sequence, details, tuple(actions))
+            self._snapshot = replace(display, sequence=self._sequence)
 
     def _accept_event(self, event):
         if self._stop.is_set():
@@ -547,6 +631,7 @@ class BreachStateController:
                     self._dropped += 1
                     return
                 self._cases.pop(evict)
+                self._reports_dirty = True
                 self._store_dirty = True
             case = {"evidence": evidence, "containment": "not-requested", "resolved": False, "message": "Authenticated native active evidence; review exact source coverage.", "auto_requested": False}
             self._cases[evidence.case_id] = case
@@ -590,13 +675,16 @@ class BreachStateController:
         self._publish(case)
         return admitted
 
-    def _process_request(self, case_id, action, reviewed_cases=()):
+    def _process_request(self, case_id, action, reviewed_cases=(), expected_snapshot=None):
         with self._lock:
+            if expected_snapshot is not None and expected_snapshot != self._snapshot:
+                return
             case = self._cases.get(case_id)
         if case is None:
             return
         if action == "review_resolved":
-            if case["containment"] not in {"requested", "locked-down", "unknown"} and not case["resolved"]:
+            if (case["containment"] not in {"requested", "locked-down", "unknown"} and not case["resolved"]
+                    and not any(row["status"] == ROW_SUBMITTED for row in case.get("rows", {}).values())):
                 case.update(resolved=True, message="Operator marked this case reviewed; this does not attest eradication or change a security baseline.")
                 self._record_review(case_id, case)
                 # Reviewing one case must not hide another unresolved one.
@@ -636,8 +724,8 @@ class BreachStateController:
                 continue
             state = result.get("state")
             if action == "isolate":
-                case["containment"] = ("locked-down" if state == "applied" and result.get("scope_verified") is True
-                                       else "unknown" if state == "unknown" else "held")
+                case["containment"] = ("locked-down" if _applied_receipt(action, result)
+                                       else "unknown" if state in {"unknown", "applied"} else "held")
                 case["receipt_available"] = case["containment"] == "locked-down"
             elif action == "lift_lockdown":
                 if state == "lifted":
@@ -649,6 +737,60 @@ class BreachStateController:
             if case.get("kind") == "correlated":
                 self._row_result(case, request_id, action, result, combat)
             self._publish(case)
+
+    def _sync_quarantine_undos(self, records):
+        """Reconcile Action history with case evidence, without opening files."""
+        undos = {}
+        for record in records:
+            details = record.get("details")
+            action_id = record.get("action_id")
+            if (record.get("action") == "quarantine_file" and record.get("record_type") == "commit"
+                    and record.get("status") == "applied" and record.get("integrity_status") == "verified"
+                    and record.get("undone") is True and record.get("reversible") is True
+                    and type(action_id) is str and _ACTION_ID.fullmatch(action_id)
+                    and type(details) is dict and details.get("postcondition_verified") is True
+                    and type(details.get("sha256")) is str and _HASH.fullmatch(details["sha256"])):
+                undos[action_id] = details["sha256"]
+        if not undos:
+            return
+        changed = False
+        for case in self._cases.values():
+            row = case.get("rows", {}).get("quarantine_file")
+            if not row or row["status"] == ROW_SUBMITTED:
+                continue
+            updated = False
+            for target in row["targets"]:
+                digest = undos.get(target.get("action_id"))
+                if target["state"] != "applied" or not digest:
+                    continue
+                # After restart the signed case retains display leads only.
+                # A short receipt label, name or matching hash alone never
+                # links an unrelated undo to this row.
+                if target["target"]:
+                    if target["target"][1] != digest:
+                        continue
+                elif not any(lead.get("sha256") == digest for lead in case["leads"]):
+                    continue
+                text = f"quarantine_file restored · verified undo · receipt {_receipt_name(target)}"
+                if case.get("message") == target.get("reason") and not case["resolved"]:
+                    case["message"] = text
+                target.update(state="restored", reason=text)
+                self._timeline(case, text)
+                updated = changed = True
+            if updated:
+                states = [item["state"] for item in row["targets"]]
+                status = (ROW_EXECUTED if row["status"].startswith(ROW_EXECUTED)
+                          else ROW_FAILED + "outcome unverified; review Action history")
+                status += _receipt_text(row) + f" · RESTORED · {states.count('restored')} by verified undo"
+                if "applied" in states:
+                    status += f" · {states.count('applied')} still quarantined · undo available"
+                unchanged = sum(state in {"absent", "cancelled", "held"} for state in states)
+                if unchanged:
+                    status += f" · {unchanged} target(s) unchanged"
+                row["status"] = status
+                self._publish(case)
+        if changed:
+            self._refresh_rows()
 
     def _sync_receipts(self):
         """Recover only authenticated managed receipts, outside the UI thread.
@@ -670,6 +812,7 @@ class BreachStateController:
         if combat is None or not combat._response_initialized or self._stop.is_set():
             return
         records = combat.list_actions(limit=512)
+        self._sync_quarantine_undos(records)
         budget = _ReviewBudget(self._stop)
         grouped = OrderedDict()
         for record in records:
@@ -777,6 +920,32 @@ class BreachStateController:
             case = self._case_builder.add(lead)
             if case is not None:
                 self._latch_correlated(case)
+            elif lead.module == "C2 Beacon Detector":
+                self._record_late_beacon(lead)
+
+    def _record_late_beacon(self, lead):
+        """Add one display-only corroboration without extending the response case."""
+        case = self._cases.get(self._active_case)
+        if (not case or self._stop.is_set() or case.get("kind") != "correlated"
+                or case["resolved"] or case.get("case") is None
+                or len(case["leads"]) >= _case_rule.CASE_MAX_LEADS
+                or any(view["module"] == lead.module for view in case["leads"])):
+            return
+        evidence = case["case"]
+        if (not _case_rule.late_beacon_matches(evidence, lead)
+                or _case_rule.verify_case(evidence, self._bus, self.manager.modules) is None):
+            return
+        # Never pass this lead to _latch_correlated, rebuild SOAR rows or
+        # replace case["case"]. The original signed group remains unchanged.
+        view = {key: value for key, value in self._lead_view(lead).items() if key in {
+            "module", "severity", "message", "ts", "technique", "stage", "signature",
+            "pid", "born", "name", "remote_ips", "interval_s",
+        }}
+        view["late_beacon"] = True
+        case["leads"].append(view)
+        self._timeline(case, f"Lead · {view['module']} (later corroboration only): {view['message']}",
+                       ts=view["ts"])
+        self._publish(case)
 
     @staticmethod
     def _lead_view(lead):
@@ -788,6 +957,13 @@ class BreachStateController:
                 "technique": lead.technique, "stage": lead.stage, "signature": _plain(lead.signature, 128)}
         if lead.supporting:
             view["supporting"] = True
+        if lead.module == "Persistence Sweep" and lead.stage == "persistence":
+            surface, entry = details.get("surface"), details.get("entry")
+            if type(surface) is str and type(entry) is str and surface:
+                from angerona.modules.persistence_sweep import _RUN_KEYS
+                location = next((label.split("\\", 1)[0] + "\\" + key
+                                 for _, key, label, _ in _RUN_KEYS if label == surface), surface)
+                view["startup"] = _plain(f"{location} · value {entry or '(default)'}", 700)
         pid, parent_pid = details.get("pid"), details.get("ppid", details.get("parent_pid"))
         if type(pid) is int and pid > 0:
             view["pid"] = pid
@@ -841,6 +1017,8 @@ class BreachStateController:
         if len(entries) > _TIMELINE_LIMIT:
             # Keep the opening evidence and the most recent decisions.
             del entries[_TIMELINE_LIMIT // 2:len(entries) - _TIMELINE_LIMIT // 2]
+        if case.get("resolved"):
+            self._reports_dirty = True
         self._store_dirty = True
 
     def _room_for_case(self) -> bool:
@@ -853,6 +1031,7 @@ class BreachStateController:
         if evict is None:
             return False  # An unreviewed case is never evicted for a newer one.
         self._cases.pop(evict)
+        self._reports_dirty = True
         return True
 
     def _latch_correlated(self, evidence):
@@ -985,8 +1164,34 @@ class BreachStateController:
         actions.append(BreachActionAvailability("lift_lockdown", can_lift,
             "" if can_lift else (reason if not allowed else "No verified applied managed lockdown is available to lift.")))
         unresolved_lockdown = state in {"requested", "locked-down", "unknown"}
-        actions.append(BreachActionAvailability("review_resolved", not unresolved_lockdown and not case["resolved"],
-            "Complete, lift or verify the existing lockdown before resolving this review." if unresolved_lockdown else ""))
+        pending_response = any(row["status"] == ROW_SUBMITTED for row in rows.values())
+        actions.append(BreachActionAvailability("review_resolved",
+            not unresolved_lockdown and not pending_response and not case["resolved"],
+            "Complete, lift or verify the existing lockdown before resolving this review." if unresolved_lockdown
+            else "Wait for pending response receipts before closing this case." if pending_response
+            else "Check the queue, startup entries and scan coverage first. Reviewing closes this case "
+                 "without removing any remaining files or startup entries."))
+        reviewed_cases = tuple(key for key, row in self._cases.items() if not row["resolved"])
+        display = self._correlated_display(case, reason, reviewed_cases=reviewed_cases, actions=tuple(actions))
+        self._publish_display(display, reviewed_cases)
+
+    def _refresh_reports(self):
+        """Project on the review worker only, when history changes or is loaded."""
+        cases = sorted((case for case in self._cases.values()
+                        if case.get("kind") == "correlated" and case["resolved"]
+                        and not case.get("integrity_gap")),
+                       key=lambda case: case["resolved_at"], reverse=True)
+        reports = tuple(self._correlated_display(
+            case, "Read-only review history. No host action is available.", history=True,
+        ) for case in cases[:32])
+        with self._lock:
+            self._reports_snapshot = reports
+        self._reports_dirty = False
+
+    def _correlated_display(self, case, reason, *, reviewed_cases=(), actions=(), history=False):
+        """Copy only immutable display fields. Never consult a live provider here."""
+        state = case["containment"]
+        rows = case.get("rows", {})
         leads = case.get("leads", ())
         first = leads[0] if leads else {}
         modules = sorted({view["module"] for view in leads})
@@ -1001,38 +1206,45 @@ class BreachStateController:
                    ("Case", f"{case.get('label', '')} · {len(leads)} leads · {len(modules)} detector modules · stages: {', '.join(stages) or 'not recorded'}"))
         if not case.get("integrity_gap"):
             details += (("Correlation rule", _CASE_RULE_TEXT),)
-        if not live:
+        if any(view.get("late_beacon") for view in leads):
+            details += (("Later corroboration",
+                         "The beacon and the earlier handle request share a PID, creation time "
+                         "and executable name. This adds context only and does not change "
+                         "the case window or response targets."),)
+        if history:
+            details += (("Reviewed", _stamp(case["resolved_at"])),)
+        elif case.get("case") is None:
             details += (("Evidence state", _RECOVERED_REASON if not case.get("integrity_gap")
                          else "Saved case state failed authentication; earlier cases and review decisions are unknown."),)
         for index, view in enumerate(leads[:16], 1):
             technique = f" [{view['technique']}]" if view.get("technique") else ""
             role = " (alert-only observation; supporting evidence)" if view.get("supporting") else ""
+            if view.get("late_beacon"):
+                role = " (later corroboration only)"
             details += ((f"Lead {index} · {view['module']}",
                          _plain(f"{_stamp(view['ts'], '%H:%M:%S')} {Severity(view['severity']).label}{technique}{role}: {view['message']}", 1000)),)
         for kind in ROW_KINDS:
             row = rows.get(kind)
             if row is not None:
+                details += ((f"Response status · {kind}", _row_summary(row)),)
                 details += ((f"Response row · {kind}", _plain(f"{row['status']} · " + "; ".join(target["label"] for target in row["targets"]), 2000)),)
         if any(view.get("stage") == "persistence" for view in leads):
             details += (("Persistence entries", "Reported for manual removal; Angerona does not remove persistence entries."),)
+            details += tuple((f"Startup location · lead {index}", view["startup"])
+                             for index, view in enumerate(leads[:16], 1) if view.get("startup"))
         if self._store_state in {"unavailable", "save-failed"}:
             details += (("Case persistence", "Unavailable; this case and its review decision will not survive a restart."),)
-        reviewed_cases = tuple(key for key, row in self._cases.items() if not row["resolved"])
         if len(reviewed_cases) > 1:
             for offset in range(0, len(reviewed_cases), 8):
                 details += ((f"Verified cases in this review {offset // 8 + 1}", ", ".join(reviewed_cases[offset:offset + 8])),)
-        if self._dropped:
+        if self._dropped and not history:
             details += (("Review queue coverage", f"{self._dropped} notices were not admitted; authenticated originals remain in the event bus/recorder."),)
         timeline = tuple((_stamp(entry.get("ts")), _plain(entry.get("text"), 600))
                          for entry in sorted(case.get("timeline", ()), key=lambda entry: entry.get("ts", 0.0))[-_TIMELINE_LIMIT:])
         summary = (f"{case.get('label', 'Case')}: {len(leads)} correlated leads from {len(modules)} detector modules. "
                    + first.get("message", "")) if leads else case.get("message", "")
-        with self._lock:
-            self._sequence += 1
-            self._published_cases = reviewed_cases
-            self._snapshot = BreachDisplaySnapshot(not case["resolved"], "resolved" if case["resolved"] else "breached",
-                _plain(summary), case_id, state, self._sequence, details[:64], tuple(actions),
-                timeline, self._trace_rows(case))
+        return BreachDisplaySnapshot(not case["resolved"], "resolved" if case["resolved"] else "breached",
+            _plain(summary), case["case_id"], state, 0, details[:64], actions, timeline, self._trace_rows(case))
 
     def _refresh_rows(self):
         rows, index = [], {}
@@ -1051,7 +1263,8 @@ class BreachStateController:
                     "receipts": [{"label": target.get("receipt", ""), "action_id": target["action_id"]}
                                  for target in row["targets"] if target.get("action_id")],
                     "details": {"case_resolved": bool(case["resolved"]), "evidence_live": case.get("case") is not None,
-                                "containment": case["containment"], "leads": len(case.get("leads", ())),
+                                "containment": case["containment"],
+                                "leads": sum(not view.get("late_beacon") for view in case.get("leads", ())),
                                 "targets": [{"label": target["label"], "state": target["state"],
                                              "reason": target.get("reason", ""), "action_id": target.get("action_id", ""),
                                              "receipt": target.get("receipt", "")} for target in row["targets"]],
@@ -1125,12 +1338,14 @@ class BreachStateController:
         if action == "isolate" and case["containment"] not in {"locked-down", "unknown"}:
             case["containment"] = "held"
 
-    def _process_row_request(self, row_id, operation):
+    def _process_row_request(self, row_id, operation, expected_row):
         with self._lock:
             location = self._row_index.get(row_id)
+            if expected_row not in self._rows_snapshot:
+                return
         case = self._cases.get(location[0]) if location else None
         row = case["rows"].get(location[1]) if case is not None and case.get("kind") == "correlated" else None
-        if row is None:
+        if row is None or case["resolved"]:
             return
         if operation == "approve":
             self._row_approve(case, row)
@@ -1177,11 +1392,14 @@ class BreachStateController:
         if row is None or not 0 <= binding[1] < len(row["targets"]):
             return
         target = row["targets"][binding[1]]
-        verified = state == "applied" and (action != "isolate" or result.get("scope_verified") is True)
-        target.update(state="applied" if verified else state if state in {"held", "absent", "unknown", "cancelled"} else "unknown",
-                      reason=_plain(result.get("message"), 400))
-        action_id = result.get("action_id")
-        if verified and type(action_id) is str and re.fullmatch(r"act-[0-9a-f]{16}", action_id):
+        action_id = _applied_receipt(action, result)
+        if action_id and any(other.get("action_id") == action_id for other in row["targets"]):
+            action_id = ""  # A receipt for one target cannot confirm another.
+        if state == "applied" and not action_id:
+            case["message"] = "Outcome unverified because the receipt or scope is incomplete. Review Action history."
+        target.update(state="applied" if action_id else state if state in {"held", "absent", "unknown", "cancelled"} else "unknown",
+                      reason=_plain(case.get("message"), 400))
+        if action_id:
             target["action_id"] = action_id
             try:
                 target["receipt"] = combat.receipt_labels([action_id]).get(action_id, "")
@@ -1192,10 +1410,14 @@ class BreachStateController:
             self._refresh_rows()
             return
         states = [item["state"] for item in row["targets"]]
-        receipts = [f"{item['receipt']} ({item['action_id']})" if item.get("receipt") else item["action_id"]
-                    for item in row["targets"] if item.get("action_id")]
-        receipt_text = (" · receipt " + ", ".join(receipts) + " · journaled") if receipts else ""
-        if "applied" in states and receipts:
+        receipt_text = _receipt_text(row)
+        if "unknown" in states:
+            # A sibling may have completed. Keep its receipt without treating
+            # the uncertain outcome as proof that nothing else changed.
+            message = "outcome unverified; review Action history" + receipt_text
+            row["status"] = ROW_FAILED + message
+            self._timeline(case, f"{row['kind']} {message}")
+        elif "applied" in states and receipt_text:
             others = len(states) - states.count("applied")
             suffix = "" if not others else f" · {others} target(s) unchanged"
             if row["kind"] == "quarantine_file":
@@ -1204,9 +1426,6 @@ class BreachStateController:
                 suffix += " · LOCKED DOWN"
             row.update(status=ROW_EXECUTED + receipt_text + suffix, executed_at=float(self._clock()))
             self._timeline(case, f"{row['kind']} executed · verified{receipt_text}{suffix}")
-        elif "unknown" in states or "applied" in states:
-            row["status"] = ROW_FAILED + "outcome unverified; review Action history"
-            self._timeline(case, f"{row['kind']} outcome unverified; review Action history")
         elif all(item == "absent" for item in states):
             row["status"] = ROW_FAILED + "no host action taken; the exact target is no longer present"
             self._timeline(case, f"{row['kind']} not executed · exact target no longer present")
@@ -1260,15 +1479,23 @@ class BreachStateController:
             kind, status = item["kind"], item["status"]
             if kind not in ROW_KINDS or type(status) is not str:
                 raise ValueError("saved row")
-            if status == ROW_SUBMITTED:
-                status = ROW_FAILED + "outcome unverified after restart; review Action history"
-            elif status in {ROW_PENDING, ROW_APPROVED} or status.startswith(ROW_HELD):
+            if saved["resolved"] is not True and (status in {ROW_PENDING, ROW_APPROVED} or status.startswith(ROW_HELD)):
                 status = ROW_HELD + _RECOVERED_REASON
             rows[kind] = {"kind": kind, "row_id": response_row_id(case_id, kind), "status": _plain(status, 600),
                           "created_at": float(item.get("created_at", 0.0)),
                           "targets": [{"target": (), "label": _plain(target["label"], 700), "state": _plain(target["state"], 20),
                                        "action_id": _plain(target.get("action_id", ""), 40), "receipt": _plain(target.get("receipt", ""), 16),
                                        "reason": _plain(target.get("reason", ""), 400)} for target in item["targets"][:16]]}
+            # A saved queue entry has no live worker in this session. Preserve
+            # any completed sibling receipts, including in the case report.
+            row = rows[kind]
+            interrupted = status == ROW_SUBMITTED
+            for target in row["targets"]:
+                if target["state"] == "queued":
+                    target.update(state="unknown", reason="Outcome unverified after restart. Review Action history.")
+                    interrupted = True
+            if interrupted:
+                row["status"] = ROW_FAILED + "outcome unverified after restart; review Action history" + _receipt_text(row)
         containment = saved["containment"] if saved["containment"] in {
             "not-requested", "requested", "locked-down", "unknown", "held", "lifted"} else "unknown"
         case = {"kind": "correlated", "case_id": case_id, "label": _plain(saved.get("label", ""), 40), "evidence": None,
@@ -1298,13 +1525,15 @@ class BreachStateController:
                  "signature": _plain(view.get("signature", ""), 128)}
         if view.get("supporting") is True:
             clean["supporting"] = True
+        if view.get("late_beacon") is True:
+            clean["late_beacon"] = True
         for key in ("pid", "parent_pid"):
             if type(view.get(key)) is int and view[key] > 0:
                 clean[key] = view[key]
         for key in ("born", "interval_s"):
             if type(view.get(key)) in (int, float) and math.isfinite(view[key]) and view[key] > 0:
                 clean[key] = float(view[key])
-        for key, limit in (("name", 120), ("parent", 120), ("path", 512)):
+        for key, limit in (("name", 120), ("parent", 120), ("path", 512), ("startup", 700)):
             if type(view.get(key)) is str and view[key]:
                 clean[key] = _plain(view[key], limit)
         if type(view.get("sha256")) is str and _HASH.fullmatch(view["sha256"]):
@@ -1361,10 +1590,13 @@ class BreachStateController:
                    "cases": [self._serialize_case(case) for case in self._cases.values()
                              if case.get("kind") == "correlated"]}
         if self._store.save(payload):
+            if self._store_state == "save-failed":
+                self._reports_dirty = True
             self._store_dirty = False
             self._store_state = "ok"
         elif self._store_state != "save-failed":
             self._store_state = "save-failed"
+            self._reports_dirty = True
             active = self._cases.get(self._active_case)
             if active is not None:
                 self._publish(active)
@@ -1381,6 +1613,8 @@ class BreachStateController:
         else:
             if request[0] == "row":
                 self._process_row_request(*request[1:])
+            elif request[0] == "scan":
+                self._record_scan_result(*request[1:])
             else:
                 self._process_request(*request)
         self._collect_leads()
@@ -1402,6 +1636,8 @@ class BreachStateController:
                         and -1 <= self._clock() - evidence.event.ts <= 30):
                     case["auto_requested"] = self._submit(case, "isolate", automatic=True)
         self._save_store()
+        if self._reports_dirty:
+            self._refresh_reports()
 
     def _run(self):
         while not self._stop.is_set():

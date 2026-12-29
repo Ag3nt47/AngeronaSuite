@@ -722,9 +722,6 @@ class UpdateController(QObject):
     def _apply_report(self, delivery: _Delivery) -> None:
         if not self.alive() or delivery.serial != self._serial:
             return
-        self.check_busy_changed.emit(False)
-        if not self.alive() or delivery.serial != self._serial:
-            return  # A reentrant receiver started a newer operation or closed us.
         manual = self._manual_claimed or delivery.origin == "manual"
         self._manual_claimed = False
         if manual and delivery.origin == "daily" and (
@@ -735,6 +732,11 @@ class UpdateController(QObject):
             self._manual_claimed = True
             self._check.request(invalidate=True)
             return
+        # A claimed daily check and its one manual attempt form a single
+        # operation for the controls. Do not enable them between the two reads.
+        self.check_busy_changed.emit(False)
+        if not self.alive() or delivery.serial != self._serial:
+            return  # A reentrant receiver started a newer operation or closed us.
         if not manual and (delivery.epoch != self._epoch or not self._daily_allowed
                            or not self._daily_preference()):
             if not self._download.busy:

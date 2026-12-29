@@ -326,6 +326,7 @@ def test_setup_dialog_is_idle_until_explicit_action(monkeypatch):
     pytest.importorskip("PySide6")
     from angerona.gui.analysis_vmware_setup import VMwareSetupDialog
 
+    monkeypatch.setattr(setup.sys, "platform", "win32")
     monkeypatch.setattr(setup, "install_selected", lambda *_a: pytest.fail("silent install"))
     monkeypatch.setattr(setup, "configure_service", lambda *_a: pytest.fail("silent service change"))
     dialog = VMwareSetupDialog()

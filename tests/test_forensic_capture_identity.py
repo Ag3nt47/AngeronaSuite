@@ -217,7 +217,9 @@ def test_failed_native_close_is_retained_once_and_holds_only_future_capture(monk
     assert native.reads == [] and native.socket_calls == 0
 
 
-def test_full_capture_writes_only_authenticated_ciphertext_with_mocked_reads(tmp_path, monkeypatch):
+def test_full_capture_writes_only_authenticated_ciphertext_with_mocked_reads(
+    tmp_path, monkeypatch, forensic_key_wrap,
+):
     module, native = forensics.ForensicsModule(), Native()
     event = signed(module)
     monkeypatch.setattr(forensics, "_evidence_root", lambda: tmp_path)
@@ -237,7 +239,9 @@ def test_full_capture_writes_only_authenticated_ciphertext_with_mocked_reads(tmp
     assert native.closed == [901] and native.socket_calls == 1
 
 
-def test_late_directory_retirement_failure_never_returns_completed_capture(tmp_path, monkeypatch):
+def test_late_directory_retirement_failure_never_returns_completed_capture(
+    tmp_path, monkeypatch, forensic_key_wrap,
+):
     from angerona.core import forensic_vault as vault
     monkeypatch.setattr(vault, "_RETIREMENT_HOLDS", {})
     module, native = forensics.ForensicsModule(), Native()
@@ -259,6 +263,9 @@ def test_late_directory_retirement_failure_never_returns_completed_capture(tmp_p
     assert not result["complete"] and result["encrypted"]
     assert result["forensic_retirement"]["capture_held"]
     assert Path(result["path"]).is_file()  # completed bytes remain available for independent review
+    verified = read_vault(Path(result["path"]))
+    assert verified["receipt"]["capture"]["source_event"]["hmac_sig"] == event.hmac_sig
+    assert b"SECRET-MEMORY" in verified["records"]["memory"]
     assert module.health == 45
     assert native.closed == [901]
 
@@ -279,7 +286,9 @@ def test_crypto_failure_holds_before_opening_suspect_and_preserves_originals(tmp
     assert not list(tmp_path.glob("Case_*"))
 
 
-def test_process_exit_during_read_preserves_partial_encrypted_receipt_not_false_completion(tmp_path, monkeypatch):
+def test_process_exit_during_read_preserves_partial_encrypted_receipt_not_false_completion(
+    tmp_path, monkeypatch, forensic_key_wrap,
+):
     module, native = forensics.ForensicsModule(), Native()
     event = signed(module)
     monkeypatch.setattr(forensics, "_evidence_root", lambda: tmp_path)

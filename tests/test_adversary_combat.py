@@ -29,7 +29,7 @@ def _module(tmp_path, **overrides) -> tuple[AdversaryCombat, EventBus]:
     values.update(overrides)
     manager = SimpleNamespace(config=SimpleNamespace(**values), modules={})
     bus = EventBus()
-    module = AdversaryCombat(tmp_path)
+    module = AdversaryCombat(tmp_path, rollback_anchor={})
     module.bind(bus)
     module.bind_manager(manager)
     manager.modules[module.name] = module

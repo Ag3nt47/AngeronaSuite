@@ -13,6 +13,7 @@ from angerona.core import native_broker_custody
 from angerona.core.engine_transport import canonical, private_directory
 import test_driver_policy_service as fixture
 import test_windows_driver_policy as policy_fixture
+from windows_service_fixture import artifact_operations, service_operations
 
 
 SERVICE = "S-1-5-80-1-2-3-4-5"
@@ -20,6 +21,7 @@ SERVICE = "S-1-5-80-1-2-3-4-5"
 
 @pytest.fixture(autouse=True)
 def isolate_native_owners(monkeypatch):
+    service_operations(monkeypatch)
     monkeypatch.setattr(service, "_OWNERS", [])
     monkeypatch.setattr(service, "_HOLDS", [])
     monkeypatch.setattr(service, "_FILE_HOLD", [])
@@ -51,6 +53,7 @@ class InertNativeListener:
 
 @pytest.fixture
 def host_state(monkeypatch, tmp_path):
+    artifact_operations(monkeypatch, tmp_path)
     import win32service
     from angerona.core import engine_windows_service
 

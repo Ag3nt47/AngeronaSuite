@@ -760,8 +760,9 @@ def test_sys_bridge_ctypes_fallback_declares_handle_safe_prototypes(
         TerminateProcess=Function("TerminateProcess", 1),
         CloseHandle=Function("CloseHandle", 1),
     )
+    monkeypatch.setattr(sys_bridge, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(sys_bridge, "_k32", None)
-    monkeypatch.setattr(sys_bridge.ctypes, "WinDLL", lambda *args, **kwargs: kernel)
+    monkeypatch.setattr(sys_bridge.ctypes, "WinDLL", lambda *args, **kwargs: kernel, raising=False)
 
     assert sys_bridge._ct_terminate(4242, 7) is True
     assert len(kernel.OpenProcess.argtypes) == 3

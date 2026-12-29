@@ -51,7 +51,8 @@ def test_shutdown_key_is_separate_and_malformed_key_fails_closed(
         shutdown_token._load_key()
 
 
-def test_source_preflight_rejects_redirected_required_file(tmp_path):
+@pytest.mark.parametrize("redirect", ["root", "package", "file"])
+def test_source_preflight_rejects_redirected_required_file(tmp_path, redirect):
     import importlib.util
 
     script = Path(__file__).parents[1] / "tools" / "source_trust_preflight.py"
@@ -67,9 +68,18 @@ def test_source_preflight_rejects_redirected_required_file(tmp_path):
     init.write_text("", encoding="utf-8")
     ok, _ = module.validate_source_root(root)
     assert ok
-    init.unlink()
     try:
-        init.symlink_to(root / "pyproject.toml")
+        if redirect == "root":
+            alias = tmp_path / "alias"
+            alias.symlink_to(root, target_is_directory=True)
+            root = alias
+        elif redirect == "package":
+            original = root / "src" / "package"
+            init.parent.rename(original)
+            init.parent.symlink_to(original, target_is_directory=True)
+        else:
+            init.unlink()
+            init.symlink_to(root / "pyproject.toml")
     except OSError:
         pytest.skip("symlink creation unavailable")
     ok, _ = module.validate_source_root(root)

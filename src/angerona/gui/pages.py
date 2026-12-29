@@ -7222,6 +7222,7 @@ class SoarPanel(QFrame):
         self.bus = bus
         self.manager = manager
         self._queue_fingerprint: str | None = None
+        self._case_focus: tuple[str, str] | None = None
         self._queue_records: dict[str, dict] = {}
         self._queue_display_rows: dict[str, tuple] = {}
         self._queue_reader = AsyncSnapshot(
@@ -7362,9 +7363,37 @@ class SoarPanel(QFrame):
 
         return read
 
+    def focus_case_response(self, case_id: str, kind: str) -> None:
+        """Select the requested live case row once the queue refresh finishes."""
+        self.table.setCurrentItem(None)
+        self._case_focus = (case_id, kind)
+        self._status.setText("Finding the selected case in the response queue…")
+        self._force_queue_refresh()
+
+    def _select_case_response(self):
+        if self._case_focus is None:
+            return
+        case_id, kind = self._case_focus
+        self._case_focus = None
+        from angerona.core.breach_state import response_row_id
+        wanted = response_row_id(case_id, kind)
+        fresh = self._fresh_case_row(wanted)
+        if (fresh and fresh.get("case_id") == case_id and fresh["action"].get("kind") == kind
+                and fresh == self._queue_records.get(wanted)):
+            for index in range(self.table.rowCount()):
+                item = self.table.item(index, 0)
+                if item.data(Qt.UserRole) == wanted and item.data(Qt.UserRole + 1) == f"{wanted}:0":
+                    self.table.selectRow(index)
+                    self.table.scrollToItem(item)
+                    self.table.setFocus()
+                    return
+        self.table.setCurrentItem(None)
+        self._status.setText("This case row changed or is unavailable. Review the current case before continuing.")
+
     def _apply_queue_snapshot(self, snapshot) -> None:
         items, fingerprint = snapshot
         if fingerprint == self._queue_fingerprint:
+            self._select_case_response()
             self._sync_action_buttons()
             return
         selected_item = self.table.item(self.table.currentRow(), 0)
@@ -7457,6 +7486,7 @@ class SoarPanel(QFrame):
             f"{len(items)} history item(s) · {pending} pending · {approved} approved. "
             "Approval does not execute; Execute always confirms and revalidates."
         )
+        self._select_case_response()
         self._sync_action_buttons()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt signature
@@ -7614,7 +7644,7 @@ class SoarPanel(QFrame):
         queued = False
         if callable(request):
             try:
-                queued = request(record["request_id"], operation) is True
+                queued = request(record["request_id"], operation, expected_row=record) is True
             except Exception:
                 queued = False
         self._force_queue_refresh()
@@ -7622,10 +7652,9 @@ class SoarPanel(QFrame):
         self._case_refresh_timer.start(600)
         self._status.setText(
             {
-                "approve": "Approval recorded for this session. Select Execute to submit it.",
-                "execute": "Submitted. The row will show EXECUTED with its journal receipt, "
-                           "or HELD with the reason.",
-                "dismiss": "Case response dismissed; no host action was taken.",
+                "approve": "Approval requested. Wait for APPROVED before selecting Execute.",
+                "execute": "Execution requested. Check each target and receipt in the updated row.",
+                "dismiss": "Dismissal requested. Check the updated row for confirmation.",
             }[operation] if queued
             else "The breach review controller did not accept the request; no host action was taken."
         )

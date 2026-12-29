@@ -492,8 +492,8 @@ def test_operator_undo_retains_journal_custody_through_host_effect(
     def inert_undo(_record):
         nonlocal effect_crossed, undo_entered
         undo_entered = True
-        # The exact journal remains pinned from undo intent through the host
-        # reversal, so a competing removal attempt must fail closed.
+        # Windows denies removal of the pinned journal. POSIX allows unlink
+        # of an open inode, so loss must be detected before reporting success.
         module.receipt_path.unlink()
         effect_crossed = True
         return True, ""
@@ -502,12 +502,19 @@ def test_operator_undo_retains_journal_custody_through_host_effect(
     result = module.undo_action(action.action_id)
 
     assert undo_entered, "the inert Undo did not enter the journal-custody boundary"
-    assert effect_crossed is False
     assert result["ok"] is False
     assert result["error"]
-    assert module.receipt_path.exists()
-    assert module._mutation_blocked is False
-    assert module.health == 100
+    if os.name == "nt":
+        assert effect_crossed is False
+        assert module.receipt_path.exists()
+        assert module._mutation_blocked is False
+        assert module.health == 100
+    else:
+        assert effect_crossed is True
+        assert "journal custody was lost" in result["error"]
+        assert not module.receipt_path.exists()
+        assert module._mutation_blocked is True
+        assert module.health == 0
 
 
 def test_cursor_commit_before_event_delivery_replays_crashed_batch(

@@ -249,10 +249,11 @@ def test_frozen_missing_pins_refuses_before_fixed_state_or_listener(monkeypatch)
 
 
 @pytest.mark.parametrize("elevated", [False, True])
-def test_source_entry_service_cannot_elevate_or_start_graph(monkeypatch, elevated):
+def test_source_entry_service_cannot_elevate_or_start_graph(monkeypatch, tmp_path, elevated):
     from angerona import __main__ as entry
     from angerona.core import privilege, singleton
     monkeypatch.setattr(sys, "argv", ["angerona", "--response-service"])
+    monkeypatch.setattr(entry, "_source_storage_known_folder", lambda: tmp_path)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     monkeypatch.setattr(privilege, "is_admin", lambda: elevated)

@@ -266,7 +266,9 @@ def test_optional_pin_cleanup_uses_its_retained_adapter_even_if_new_factory_fail
     assert calls.count("retained-adapter-close") == 1
 
 
-def test_owned_stderr_reader_must_retire_before_once_only_pipe_closure():
+def test_owned_stderr_reader_must_retire_before_once_only_pipe_closure(monkeypatch):
+    # The synthetic Popen has a Windows handle and no real OS resources.
+    monkeypatch.setattr(bridge, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
     calls = []
     class Reader:
         ident = 1

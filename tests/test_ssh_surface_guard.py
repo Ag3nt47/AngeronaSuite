@@ -1014,6 +1014,8 @@ def test_native_windows_acl_verifier_rejects_untrusted_writer(monkeypatch) -> No
     )
     monkeypatch.setitem(sys.modules, "win32security", fake_win32)
     monkeypatch.setitem(sys.modules, "ntsecuritycon", fake_nt)
+    assert ssh.verify_windows_ssh_acl(Path("C:relative/sshd_config")) is None
+    assert ssh.verify_windows_ssh_acl(Path("C:/ssh/../sshd_config")) is None
     assert ssh.verify_windows_ssh_acl(Path("C:/ProgramData/ssh/sshd_config")) is True
     state["writer"] = "S-1-5-32-545"
     assert ssh.verify_windows_ssh_acl(Path("C:/ProgramData/ssh/sshd_config")) is False

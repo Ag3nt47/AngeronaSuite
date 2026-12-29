@@ -308,8 +308,9 @@ def test_protection_console_strict_cli_rejects_flags_before_startup_mutation(mon
     (False, False, False, 123), (False, True, False, 2),
     (True, False, False, 2), (True, False, True, 123), (True, True, True, 2),
 ])
-def test_console_reuses_package_and_ordinary_user_guards_without_uac(monkeypatch, frozen, admin, trusted, expected):
+def test_console_reuses_package_and_ordinary_user_guards_without_uac(monkeypatch, tmp_path, frozen, admin, trusted, expected):
     monkeypatch.setattr(sys, "argv", ["angerona", "--protection-console"])
+    monkeypatch.setattr(entry, "_source_storage_known_folder", lambda: tmp_path)
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
     monkeypatch.setattr(privilege, "is_admin", lambda: admin)

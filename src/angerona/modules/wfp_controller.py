@@ -41,7 +41,7 @@ import math
 import socket
 import subprocess
 import time
-from pathlib import Path
+from pathlib import PureWindowsPath
 from typing import Callable, Optional, Sequence
 
 from angerona.core.module_base import BaseModule, Severity
@@ -713,7 +713,9 @@ class WFPControllerModule(BaseModule):
         for record in records:
             if not record.remote_address or record.remote_port <= 0:
                 continue
-            name = Path(record.process_image).name.casefold()
+            # IP Helper snapshots contain Windows image paths even during
+            # offline review on a host with a different path separator.
+            name = PureWindowsPath(record.process_image).name.casefold()
             if name in self._SENSITIVE_PROCS:
                 try:
                     remote = ipaddress.ip_address(record.remote_address)

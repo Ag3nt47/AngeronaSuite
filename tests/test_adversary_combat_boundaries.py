@@ -38,7 +38,7 @@ def _combat(tmp_path, **overrides) -> AdversaryCombat:
     }
     values.update(overrides)
     manager = SimpleNamespace(config=SimpleNamespace(**values), modules={}, owned_process_identities=_owned_processes)
-    module = AdversaryCombat(tmp_path)
+    module = AdversaryCombat(tmp_path, rollback_anchor={})
     module.bind(EventBus())
     module.bind_manager(manager)
     manager.modules[module.name] = module

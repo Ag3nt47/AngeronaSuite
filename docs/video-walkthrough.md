@@ -1,18 +1,57 @@
-# The promotional walkthrough, step by step
+# Follow the Angerona feature tour on your desktop
 
-The [promotional video](media/promo/angerona-promo.mp4) ends with a simulated
-breach. The video itself is an animation built from synthetic data. This page
-says what the application does at each step, what each step needs, and where
-the application differs from what is shown on screen.
+The [3:35 tour on YouTube](https://youtu.be/STuzIoArZh4) and the
+[local video](media/promo/angerona-promo.mp4) show a simulated incident.
+To follow the first half with your own settings, open **Help → Take the
+interactive tour**. The menu names below use the compact header.
 
-Every step below is exercised by
-[`tests/test_video_parity_end_to_end.py`](../tests/test_video_parity_end_to_end.py),
-which publishes each alert from the real detector class onto one signed event
-bus, in the video's order, and then drives the real case rule, breach review,
-response queue and Adversary Combat. The inputs are supplied values, the
-firewall is a fake and the only processes signalled are disposable children of
-the test. That test ran on Linux. **Nothing on this page has been run on
-Windows**, where the detectors and every host action actually operate.
+| Video | Where to go | What to check |
+| --- | --- | --- |
+| 0:17 · Dashboard | Assessment, modules and Capability Center | The video counts 86 built-in modules. Check which are running and which report missing prerequisites. |
+| 0:43 · Scans | Scan Center, **Defense → SpywareGuard** and **Defense → GitHub Tools** | Choose a scope. Inspect the YARA and SpywareGuard results, Mini Scanner and the optional Zero Breach setup. Keep partial checks visible. |
+| 0:53 · Investigation | **Views → World View → SentinelLens**, ATT&CK Map and Suite Map | Inspect related evidence, technique tags and the modules contributing to each view. |
+| 1:05 · Validation | Red Team, **Defense → Rules & Playbooks**, **Adaptation → Adapt → Guided Auto Adapt** | Review the inert drill settings, rule tests and proposed changes. Opening these tools starts no drill. |
+| 1:21 · Health | Component heartbeats, Black Box on Windows and optional ARIA | Check stale components and recording availability. AI suggestions cannot approve an action. |
+| 1:34 · Privacy | **System → Settings** | Check enabled integrations and the current session's authority. Cloud AI fallback starts off. |
+| 1:44 · Incident | Live Alerts and the **Breached** indicator | The sequence below requires eligible signed alerts. Watching the video or opening a report cannot trigger it. |
+| 3:13 · Follow-up | Guided Auto Adapt and Red Team | Preview proposed changes, retain rollback information and repeat the appropriate inert checks. |
+
+## Working through an open case
+
+1. **Detect · 2:23.** Click **Breached** or the compromised assessment card.
+   Compare **Timeline** and **Trace**. **Investigate** shows the evidence
+   and response state. **Technical JSON** opens the detailed preview.
+2. **Stop · 2:33.** **SOAR Queue** selects this case's process row or, if
+   absent, its isolation row. Check the targets, then use **Approve** and
+   **Execute** for each intended action. The report's **Kill** and **Isolate**
+   shortcuts ask for confirmation to approve and submit that row together.
+   Check each receipt. A held, unknown or failed result needs attention.
+3. **Remove · 2:48.** **Review file** selects the quarantine row without
+   approving it. Compare its path and SHA-256. Check **Startup entries** for
+   the reported key and value. Any removal is manual. Choose **Re-scan**,
+   select a local folder in Scan Center, then click **Scan selected folder /
+   drive**. Return to **Breached → Timeline** to check the outcome and finding
+   count. Only that new scan contributes a summary. A cancelled, partial or
+   failed scan leaves a gap. A completed scan covers the selected scope only.
+4. **Recover · 3:01.** Verify any pending receipts and use **Lift Lockdown**
+   if appropriate. Check the result before choosing **Mark reviewed / resolved**.
+   Reviewing the case closes the alert and makes no claim about eradication.
+   In **Defense → Forensics → After-action reports**, select a reviewed case
+   to read its history or export its retained JSON. The case store holds up
+   to 32 cases with up to 64 timeline entries each. Export before older records
+   rotate out. Treat exports as sensitive.
+
+## What the offline tests prove
+
+The [end-to-end test](../tests/test_video_parity_end_to_end.py) publishes each
+alert from the real detector class onto one signed event bus, in the video's
+order, then drives the case rule, breach review, response queue and Adversary
+Combat. Inputs are supplied values, the firewall is a fake and the only
+processes signalled are disposable children of the test.
+[Desktop tests](../tests/test_case_guide.py) follow the queue links and scan
+a temporary folder. [Receipt tests](../tests/test_walkthrough_recovery_evidence.py)
+cover partial results, undo and restart. These Linux runs cannot verify
+installed Windows policy, Sysmon collection or the native firewall.
 
 ## What happens, in order
 
@@ -58,15 +97,20 @@ file or firewall rule is changed.
 
 - **Timing.** The video compresses the breach into under a minute. A 60 second
   beacon cannot be recognised before its fourth callback, about three minutes
-  after the first connection. For the beacon to join the case, the previous
-  lead must be less than 120 seconds old when it arrives.
+  after the first connection. The original case may already be open. After
+  the 120-second gap a fresh beacon corroborated by threat intelligence can
+  appear as [later evidence](../tests/test_video_late_beacon_context.py)
+  within 240 seconds of the LSASS observation. The process ID, creation time
+  and executable name must all match. This adds context only. Earlier targets
+  and permissions stay unchanged.
 - **Beacon address.** The video shows `203.0.113.44`, a documentation address.
   The detector deliberately ignores non-routable and documentation ranges.
 - **Severity and wording.** The Office alert is Critical, not High. Process
   names are shown in lower case, paths are shown in full, and the case label is
   `CASE-0001`, not `DEMO-0001`.
-- **Receipts.** Two processes consume two receipts, so the lockdown is
-  `A-0003` and the quarantine `A-0004`.
+- **Receipts.** Each confirmed action has its own receipt. IDs depend on
+  prior actions. If only one target succeeds, keep its receipt and review
+  the rest individually. Verified quarantine undo appears on the timeline.
 - **Startup entry.** It is pinpointed for manual removal. Angerona does not
   delete registry values.
 

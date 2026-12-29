@@ -171,8 +171,8 @@ exit /b %ANGERONA_SOURCE_RC%
 # This readable payload is embedded in start-angerona.bat by the manifest builder
 # companion. The editable source batch file is its trust anchor, not an enclave.
 $ErrorActionPreference='Stop'
-$manifestSha='ef0a234a3629bd58c1d090bbe4f09b4b1eb3cda548356aab9c9176b3d5e0560c'
-$manifestBlob='1e4adf83bc68ee580c35d34f6d6bdd84f0d9d9e5'
+$manifestSha='0be264f3751d333f647ea090b90fb1215a46b6d4af1b1036def4689c65fbe30f'
+$manifestBlob='c663be6018100763774a58aba35863b41b2e215e'
 $verifierSha='f9493005f0fae34885253e8466a0e5a3e11a60ddf4c35d18b1212f1d6087d1d4'
 $verifierBlob='3944ccecc3e86383b1107b3eb95a1f1859e57cb0'
 $root=[IO.Path]::GetFullPath($env:ANGERONA_INSTALL_ROOT).TrimEnd('\')

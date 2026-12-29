@@ -52,9 +52,10 @@ def test_invalid_helper_arguments_never_enter_startup_or_mutate_environment(monk
 
 
 @pytest.mark.parametrize("frozen", [False, True])
-def test_valid_helper_is_only_fixed_wait_and_optional_package_admission(monkeypatch, frozen):
+def test_valid_helper_is_only_fixed_wait_and_optional_package_admission(monkeypatch, tmp_path, frozen):
     monkeypatch.setattr(sys, "argv", ["Angerona.exe", FLAG, TAG])
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(entry, "_source_storage_known_folder", lambda: tmp_path)
     monkeypatch.setattr(sys, "platform", "win32")
     waits, admissions = [], []
     monkeypatch.setattr(time, "sleep", waits.append)

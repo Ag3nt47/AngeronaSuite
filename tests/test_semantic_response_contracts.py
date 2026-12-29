@@ -68,13 +68,13 @@ def test_semantic_contract_is_accepted_by_combat_consumer() -> None:
     })
 
 
-def test_lsass_guard_authorizes_one_exact_process(monkeypatch) -> None:
+def test_lsass_guard_authorizes_one_exact_process(monkeypatch, tmp_path) -> None:
     from angerona.modules import lsass_guard
 
     process = SimpleNamespace(info={
         "pid": 4201,
         "name": "procdump64.exe",
-        "exe": r"C:\Tools\procdump64.exe",
+        "exe": str(tmp_path / "procdump64.exe"),
         "cmdline": ["procdump64.exe", "-ma", "lsass.exe", "out.dmp"],
         "create_time": 1234.5,
     })

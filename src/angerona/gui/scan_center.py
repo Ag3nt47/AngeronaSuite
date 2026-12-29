@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -67,6 +68,40 @@ def _emit_if_accepting(owner, signal_name: str, *args) -> bool:
         return False
 
 
+def _case_scan_summary(data) -> tuple[str, int]:
+    """Reduce this attempt to a bounded outcome without carrying evidence or paths."""
+    if type(data) is not dict:
+        return "unknown", 0
+    raw = data.get("status")
+    status = raw.casefold() if type(raw) is str and len(raw) <= 24 else "unknown"
+    if status not in {"completed", "limited", "partial", "unsupported", "rejected",
+                      "error", "cancelled", "failed", "unknown"}:
+        status = "unknown"
+    findings = data.get("findings", [])
+    count = len(findings) if type(findings) in (list, tuple) else 0
+    if status == "completed":
+        components = data.get("components", ())
+        if (type(components) not in (list, tuple) or len(components) > 2
+                or type(findings) not in (list, tuple) or count > 1_000_000):
+            return "partial", min(count, 1_000_000)
+        for component in (data, *components):
+            if (type(component) is not dict or component.get("errors")
+                    or component.get("coverage_incomplete") or component.get("coverage_gaps")
+                    or component.get("supported") is False or component.get("executed") is False
+                    or component is not data and component.get("status") != "completed"):
+                status = "partial"
+                break
+            metrics = component.get("metrics", {})
+            if type(metrics) is not dict or any(metrics.get(key) for key in (
+                "signature_files_incomplete", "unreadable_files", "oversize_files_skipped",
+                "budget_skips", "unsafe_scope_skips", "unreadable_traversal_entries",
+                "traversal_limit_reason", "signature_failures",
+            )):
+                status = "partial"
+                break
+    return status, min(count, 1_000_000)
+
+
 class ScanCenterPanel(QFrame):
     """Run bounded scans off the GUI thread and render redacted findings."""
 
@@ -75,6 +110,7 @@ class ScanCenterPanel(QFrame):
     error_ready = Signal(str)
     auto_started = Signal(object)
     auto_finished = Signal(object, object)
+    _case_scan_finished = Signal(object, bool)
 
     def __init__(self, *, bus=None, config=None, manager=None, parent=None) -> None:
         super().__init__(parent)
@@ -82,6 +118,9 @@ class ScanCenterPanel(QFrame):
         self.bus = bus
         self._config = config
         self._manager = manager
+        self._pending_case_scan = None
+        self._active_case_scan = None
+        self._case_scan_finished.connect(self._case_scan_notice)
         self._busy = False
         self._cancellation = None
         self._result: dict[str, object] | None = None
@@ -123,6 +162,19 @@ class ScanCenterPanel(QFrame):
         self._scope.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self._scope.setStyleSheet("color:#9fb3c8;")
         root.addWidget(self._scope)
+
+        self._case_card = QFrame()
+        self._case_card.setObjectName("Card")
+        case_layout = QVBoxLayout(self._case_card)
+        self._case_notice = QLabel()
+        self._case_notice.setWordWrap(True)
+        self._case_notice.setTextFormat(Qt.TextFormat.PlainText)
+        case_layout.addWidget(self._case_notice)
+        self._cancel_case_link = QPushButton("Cancel case link")
+        self._cancel_case_link.clicked.connect(self._dismiss_case_scan)
+        case_layout.addWidget(self._cancel_case_link, 0, Qt.AlignLeft)
+        self._case_card.hide()
+        root.addWidget(self._case_card)
 
         target = QFrame()
         target.setObjectName("Card")
@@ -681,8 +733,77 @@ class ScanCenterPanel(QFrame):
             QMessageBox.No,
         ) == QMessageBox.Yes
 
+    def _current_case_controller(self, case_id):
+        if type(case_id) is not str or not re.fullmatch(r"[0-9a-f]{32}", case_id):
+            return None
+        try:
+            controller = getattr(self._manager, "_breach_state_controller", None)
+            snapshot = controller.snapshot()
+            if (snapshot.active is True and snapshot.case_id == case_id
+                    and "Case" in dict(snapshot.details)
+                    and callable(getattr(controller, "record_case_scan", None))):
+                return controller
+        except Exception:
+            pass
+        return None
+
+    def _show_case_notice(self, message, *, button="Dismiss"):
+        self._case_notice.setText(message)
+        self._cancel_case_link.setText(button)
+        self._cancel_case_link.setVisible(bool(button))
+        self._case_card.show()
+
+    def prepare_case_rescan(self, case_id: str) -> bool:
+        """Reserve only the next operator-started folder scan, never an existing report."""
+        if not self._accept_async_results:
+            return False
+        self._scroll.verticalScrollBar().setValue(0)
+        if self._active_case_scan is not None:
+            self._show_case_notice("A case scan is running. Wait for its result before linking another.", button="")
+            return False
+        controller = self._current_case_controller(case_id)
+        if controller is None:
+            self._pending_case_scan = None
+            self._show_case_notice("Case unavailable. No scan was started or linked.")
+            return False
+        self._pending_case_scan = (controller, case_id)
+        self._show_case_notice(
+            f"Case {case_id[:8]} · Choose a local folder and start a fresh folder scan. "
+            "Only its status and finding count will be queued for the case.",
+            button="Cancel case link",
+        )
+        return True
+
+    def _dismiss_case_scan(self):
+        self._pending_case_scan = None
+        self._case_card.hide()
+
+    def _record_case_scan(self, request, status, count):
+        controller, case_id = request
+        try:
+            queued = controller.record_case_scan(case_id, status, count) is True
+        except Exception:
+            queued = False
+        _emit_if_accepting(self, "_case_scan_finished", request, queued)
+
+    def _case_scan_notice(self, request, queued):
+        if not self._accept_async_results or request is not self._active_case_scan:
+            return
+        self._active_case_scan = None
+        self._show_case_notice(
+            "Scan summary queued. Review the case timeline to confirm it was recorded."
+            if queued else "Scan summary not recorded. Reopen the current case to retry."
+        )
+
     def _scan_selected_path(self) -> None:
-        target = Path(self.path_edit.text().strip()).expanduser()
+        request = self._pending_case_scan
+        raw = self.path_edit.text().strip()
+        target = Path(raw).expanduser()
+        if request is not None and (not raw or not target.is_absolute()
+                                    or raw.replace("\\", "/").startswith("//")
+                                    or not target.is_dir()):
+            QMessageBox.information(self, "Scan Center", "Choose an existing local folder for the case.")
+            return
         if not target.exists():
             QMessageBox.information(self, "Scan Center", "Choose an existing local folder.")
             return
@@ -704,7 +825,10 @@ class ScanCenterPanel(QFrame):
                 return self._merge_scan_results(local_result, defender_result)
             return local_result
 
-        self._start("Scanning selected folder / drive", run)
+        # The Defender confirmation can run a nested event loop. Do not
+        # transfer a decision to a replacement request or a cancelled link.
+        if request is self._pending_case_scan:
+            self._start("Scanning selected folder / drive", run, case_request=request)
 
     def _defender_quick_scan(self) -> None:
         if not self._confirm_defender("this computer (quick scan)", custom=False):
@@ -799,10 +923,20 @@ class ScanCenterPanel(QFrame):
         }
         return merged
 
-    def _start(self, label: str, operation: Callable) -> None:
+    def _start(self, label: str, operation: Callable, *, case_request=None) -> None:
         if self._busy:
             QMessageBox.information(self, "Scan Center", "A scan is already running.")
             return
+        if case_request is not None:
+            if case_request is not self._pending_case_scan:
+                return
+            self._pending_case_scan = None
+            controller, case_id = case_request
+            if self._current_case_controller(case_id) is not controller:
+                self._show_case_notice("Case changed or unavailable. No scan was started or linked.")
+                return
+            self._active_case_scan = case_request
+            self._show_case_notice(f"Case {case_id[:8]} · Waiting for this folder scan to finish.", button="")
         # Keep the previous report exportable only until the next accepted attempt.
         self._result = None
         self.findings.setRowCount(0)
@@ -812,6 +946,8 @@ class ScanCenterPanel(QFrame):
 
             cancellation = ScanCancellationToken()
         except Exception as exc:
+            if case_request is not None:
+                self._record_case_scan(case_request, "failed", 0)
             self._apply_error(str(exc))
             return
         if self.auto_scan_busy:
@@ -831,22 +967,32 @@ class ScanCenterPanel(QFrame):
             _emit_if_accepting(self, "progress_ready", data)
 
         def worker() -> None:
+            # This closure alone owns its case link. Generic UI results, past
+            # reports and automatic reviews cannot contribute a case summary.
+            status, count = "failed", 0
             try:
                 result = operation(self._service(), cancellation, progress)
                 data = result.to_dict() if hasattr(result, "to_dict") else result
+                if case_request is not None:
+                    status, count = _case_scan_summary(data)
                 _emit_if_accepting(self, "result_ready", data)
             except Exception as exc:
                 _emit_if_accepting(
                     self, "error_ready", f"{type(exc).__name__}: {exc}"
                 )
+            finally:
+                if case_request is not None:
+                    self._record_case_scan(case_request, "cancelled" if cancellation.cancelled else status, count)
 
-        self._worker_thread = threading.Thread(
-            target=worker, name="AngeronaScanCenter", daemon=True
-        )
         try:
+            self._worker_thread = threading.Thread(
+                target=worker, name="AngeronaScanCenter", daemon=True
+            )
             self._worker_thread.start()
         except Exception as exc:
             self._worker_thread = None
+            if case_request is not None:
+                self._record_case_scan(case_request, "failed", 0)
             self._apply_error(f"Could not start scan worker: {type(exc).__name__}: {exc}")
 
     def _cancel(self) -> None:

@@ -430,6 +430,9 @@ def test_actual_private_mtls_pin_before_request_and_native_shutdown(witness, mon
         with stream:
             stream.write(data)
 
+    # Exercise the explicit private CA, independent of any runner CA bundle.
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
     folder = witness.authority.path.parent
     ca_key = ec.generate_private_key(ec.SECP256R1())
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Inert local witness CA")])

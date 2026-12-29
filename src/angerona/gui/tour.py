@@ -159,6 +159,8 @@ if _HAVE_QT:
                 if not tgt.isVisible():
                     # A destination folded into a header tree: point at its menu.
                     tgt = getattr(tgt, "_angerona_folded_into", None) or tgt
+                    if not tgt.isVisible():
+                        return None
                 top_left = tgt.mapTo(self._host, tgt.rect().topLeft())
                 return QRect(top_left, tgt.size())
             except Exception:
@@ -205,103 +207,135 @@ if _HAVE_QT:
 
 
 def build_default_steps(mw) -> "list[TourStep]":
-    """Build a rich, click-through tour for the main window from the attributes it
-    exposes. Every header control and panel gets its own step; a widget that isn't
-    present just centres that step's callout (still readable), so the tour degrades
-    gracefully. The callout scrolls, so steps can be as detailed as needed."""
-    g = lambda name: getattr(mw, name, None)
+    """Follow the dashboard from assessment to review without starting any work."""
+    def target(name):
+        return getattr(mw, name, None)
+
+    def destination(menu, title, text, name):
+        button = target(name)
+        if getattr(button, "_angerona_folded_into", None) is not None:
+            title = f"{menu} → {title}"
+        return TourStep(title, text, button)
+
     return [
         TourStep("Welcome to Angerona",
-                 "This tour walks through every button and panel so you know exactly what "
-                 "each one does. Press Next to move on, Skip to leave any time. Nothing here "
-                 "changes your system — it's just a guided look around."),
-        TourStep("Your dashboard cards",
-                 "The cards across the top are your at-a-glance health: how many modules are "
-                 "running, alerts seen in the last 24 hours, Critical count, and your live "
-                 "Threat level. Threat level stays low until a REAL detection fires — routine "
-                 "activity and drills don't inflate it. Click any card to drill into detail.",
-                 g("cards")),
-        TourStep("Modules panel",
-                 "Every sensor and defense module, with a live health dot: green = healthy, "
-                 "amber = degraded, red = failed, grey = off. Toggle a module on/off with its "
-                 "checkbox, or click its name to open a full inspector (what it does, its last "
-                 "events, a self-test, and an editable sandbox copy).",
-                 g("modules_panel")),
-        TourStep("Live Alerts & SOAR Queue",
-                 "The right side has two tabs. LIVE ALERTS is the real-time event feed — click "
-                 "any row for full detail plus Allow / Block / Analyze / Research actions. "
-                 "SOAR QUEUE holds actions staged for your review before they run. Because ARIA "
-                 "now lives in the console below, these stay visible while you chat.",
-                 g("_right_tabs")),
-        TourStep("ARIA — your assistant & the mic meter",
-                 "ARIA is optional and off on a fresh install. Enable it in Setup or Settings > "
-                 "ARIA. Voice, transient discussion awareness, always-listen, and camera hand "
-                 "controls are separate switches. Open palm focuses the prompt; swipes change "
-                 "evidence tabs; victory opens Help; fist stops speech and cancels. No gesture or "
-                 "Friday/Ultron tone can confirm a change — every write remains confirm-then-execute.",
-                 g("aria_hud")),
-        TourStep("The ARIA Console",
-                 "One prompt bar for everything. Type an incident-response command (ps, kill 1234, "
-                 "suspend, trust-running, wd-restart, guide) OR just ask in plain language — anything "
-                 "that isn't a command streams to ARIA, whose reply types in live. Try "
-                 "\"what's my posture?\" or \"capabilities\".",
-                 g("console")),
-        TourStep("ADAPTATION — Adapt to Host",
-                 "Start here to learn what is normal for this computer. Run a deep audit, review and "
-                 "save a golden baseline, pin exact known-good drift, and export JSON or CSV. Intent "
-                 "profiles show their exact command stack and can be tested in a no-write sandbox. "
-                 "Applying requires confirmation and a rollback snapshot; context automation adds "
-                 "cooldowns and a circuit breaker.",
-                 g("_adaptation_btn")),
-        TourStep("RUN SELF-TEST",
-                 "Runs every module's self-test and an end-to-end pipeline check, so you know your "
-                 "sensors actually work. Watch the colour wheel next to the buttons climb red → amber "
-                 "→ green to 100%. Results print in the console; any failures offer a one-click fix.",
-                 g("_selftest_btn")),
-        TourStep("RUN RED TEAM SIMULATION",
-                 "Fires an unannounced, non-destructive adversary drill against THIS machine — every "
-                 "technique is a benign, reversible marker (no real exploit or persistence). A console "
-                 "window shows the live kill-chain, a progress wheel, and an After-Action Report scoring "
-                 "how much your defenses detected and remediated.",
-                 g("_sim_btn")),
-        TourStep("ECO MODE",
-                 "One tap to pause the heavy background scanners and free up your machine, while the "
-                 "core response path (SOAR, deception, watchdog, heartbeat) stays fully live. Tap again "
-                 "to resume — modules wake one at a time, with a progress wheel, so there's no CPU spike.",
-                 g("eco_btn")),
-        TourStep("WORLD VIEW",
-                 "A live map of your outbound connections and where in the world they terminate — handy "
-                 "for spotting a process quietly talking to an unexpected country or host.",
-                 g("_worldview_btn")),
-        TourStep("ATT&CK MAP",
-                 "The live MITRE ATT&CK heatmap — 86 techniques across 14 tactics. Cells light up as "
-                 "Angerona detects, simulates, or remediates each technique, so you can see your coverage "
-                 "and any blind spots at a glance. Click a cell for detail.",
-                 g("_attack_btn")),
-        TourStep("THREAT INTEL",
-                 "The latest CISA KEV (Known Exploited Vulnerabilities) intel correlated to what's on THIS "
-                 "host. The button pulses when there's something new that matches your machine.",
-                 g("threat_intel_btn")),
-        TourStep("FORENSICS",
-                 "Deep-dive incident views: the provenance/kill-chain graph, blast-radius mapping for a "
-                 "given PID, and the collision/evidence timeline — for after-the-fact investigation.",
-                 g("_forensics_btn")),
-        TourStep("SETUP & HELP",
-                 "SETUP runs the one-swoop wizard (appearance, optional ARIA, persona, conversation + hand "
-                 "controls, voice + microphone, Signal, Teams, trusted apps, startup). HELP > Local AI and "
-                 "ARIA has the gesture map, privacy boundary, setup route, and verification steps, plus a "
-                 "'Take the tour' button to replay this walkthrough any time.",
-                 g("_setup_btn")),
-        TourStep("SETTINGS",
-                 "Fine-grained control of everything: modules, AI keys, optional ARIA, Friday/Ultron tone, "
-                 "conversation awareness, hand gestures, voice + microphone, connectors, and appearance. "
-                 "Search 'ARIA', 'camera', or 'hand controls' to jump to the owner tab.",
-                 g("_settings_btn")),
-        TourStep("STOP — and you're set",
-                 "STOP shuts every module down and closes Angerona cleanly (closing the window only hides "
-                 "it to the tray). That's the whole dashboard — relaunch this tour any time from HELP ▸ Take "
-                 "the tour. Stay safe out there.",
-                 g("_stop_btn")),
+                 "Follow a finding from the dashboard to the evidence behind it. "
+                 "Choose Next to continue or Skip tour to leave. This walkthrough "
+                 "starts no scans, simulations or changes."),
+        TourStep("Current assessment",
+                 "Start with the banner below the Angerona name. Select it to review "
+                 "the current finding, a coverage gap or a notice that needs attention. "
+                 "Available modules depend on your platform and configuration.",
+                 target("_assessment_banner")),
+        TourStep("Dashboard cards",
+                 "Check running modules, recent alerts and threat level. Open a card "
+                 "to see the records behind its total. A quiet feed can also mean a "
+                 "sensor is unavailable.",
+                 target("cards")),
+        TourStep("Modules and coverage",
+                 "Select the Modules heading to open Capability Center. Choose Review "
+                 "all needing attention to clear filters and inspect health gaps. "
+                 "Check a module’s status, evidence and last completed work before "
+                 "depending on its coverage.",
+                 target("modules_panel")),
+        TourStep("Live Alerts and SOAR Queue",
+                 "Open an alert for details, then review proposed responses in SOAR Queue. "
+                 "Policy governs what can run. Check the result before treating a "
+                 "response as successful.",
+                 target("_right_tabs")),
+        TourStep("Scan Center",
+                 "Choose Scan Center alongside Live Alerts, SOAR Queue and UGCAP. "
+                 "Review the scope before starting a scan. Check the results for "
+                 "errors or areas the scan could not cover.",
+                 target("_right_tabs")),
+        destination("Defense", "SpywareGuard",
+                    "Review surveillanceware findings in SpywareGuard. Choose the "
+                    "Mini Scanner tab to link the separate companion, or Zero-Breach "
+                    "for the integrated toolkit.",
+                    "_spyware_guard_btn"),
+        destination("Defense", "GitHub Tools",
+                    "Open Curated scanners for the pinned Zero-Breach Toolkit. "
+                    "Review Setup, follow Progress and inspect Results. The Toolkit "
+                    "section contains maintenance controls.",
+                    "_github_tools_btn"),
+        destination("Views", "World View",
+                    "Follow the flow of events through Angerona and inspect host telemetry. "
+                    "Choose SentinelLens inside World View to explore related processes, "
+                    "files, network activity and any ATT&CK technique IDs in the evidence.",
+                    "_worldview_btn"),
+        destination("Views", "MITRE ATT&CK Map",
+                    "Select a technique to inspect the activity behind it. Review "
+                    "observations, simulated evidence and verified responses separately.",
+                    "_attack_btn"),
+        destination("Views", "Suite Map · 3D",
+                    "Explore the connections between modules, drives and observed devices. "
+                    "Drag to orbit, zoom in and select a node to inspect its details.",
+                    "_suite_map_btn"),
+        destination("Views", "Local SOC",
+                    "Review cases and related local assets, then use the evidence and audit "
+                    "history to follow up on a finding.",
+                    "_operations_btn"),
+        destination("Defense", "Threat Intelligence",
+                    "Review known exploited vulnerabilities that may apply to this host. "
+                    "Check the affected software and version before acting.",
+                    "threat_intel_btn"),
+        destination("Defense", "Forensics",
+                    "Follow the incident timeline, review process relationships and "
+                    "inspect the evidence available for a case.",
+                    "_forensics_btn"),
+        TourStep("Red Team Simulation",
+                 "This button opens a separate tool for configuring an authorized "
+                 "simulation. Review its scope before starting. The after-action report "
+                 "separates simulated observations, detections, missed steps and "
+                 "verified responses.",
+                 target("_sim_btn")),
+        destination("Defense", "Rules & Playbooks",
+                    "Review and test YARA detection rules and declarative SOAR "
+                    "playbooks. Check activation, policy and rollback options before "
+                    "making any changes.",
+                    "_rules_playbooks_btn"),
+        TourStep("Adaptation → Adapt → Guided Auto Adapt",
+                 "Review this computer’s baseline and drift. Preview the proposed "
+                 "firewall changes and check the rollback snapshot before approving "
+                 "the plan. Review history to see what actually changed.",
+                 target("_adaptation_btn")),
+        TourStep("Self-Test",
+                 "Run diagnostics for enabled modules. Review failures and skipped "
+                 "checks separately. Some checks offer a repair or retry, while "
+                 "others need a prerequisite or operator review.",
+                 target("_selftest_btn")),
+        TourStep("Chill Mode and Full",
+                 "Chill pauses heavier work. An alert can wake deep scanners "
+                 "temporarily. Select Full to resume selected modules, including "
+                 "local AI, and check module health after wake-up.",
+                 target("eco_btn")),
+        TourStep("Component heartbeats",
+                 "Select the heartbeat strip for component status and watchdog details. "
+                 "On Windows, the separate Black Box recorder can preserve diagnostic "
+                 "history. A stale heartbeat needs investigation.",
+                 target("component_heartbeat_strip")),
+        TourStep("Optional local AI",
+                 "Enable ARIA in Setup or Settings to ask about evidence in plain language. "
+                 "Voice, camera controls and cloud fallback are separate choices. "
+                 "An AI explanation or gesture cannot approve a change.",
+                 target("aria_hud") or target("console")),
+        TourStep("Console",
+                 "Type guide for help. With ARIA enabled, try asking “What’s my posture?” "
+                 "Review the evidence and any proposed action before confirming it.",
+                 target("console")),
+        destination("System", "Guided Setup",
+                    "Choose startup behavior, trusted applications, notifications "
+                    "and optional local AI features.",
+                    "_setup_btn"),
+        destination("System", "Settings",
+                    "Check privacy, integrations, module preferences and resource limits. "
+                    "Cloud AI fallback starts off. macOS and Linux use Observe mode.",
+                    "_settings_btn"),
+        TourStep("Stop and return",
+                 "Use STOP to request a full shutdown. Closing the window can leave "
+                 "Angerona in the tray. To repeat this walkthrough, open Help and "
+                 "choose Take the interactive tour.",
+                 target("_stop_btn")),
     ]
 
 

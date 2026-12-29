@@ -112,11 +112,13 @@ def test_protected_service_console_requires_package_pin_without_uac(monkeypatch,
     assert calls == (["package-pin", "--protection-console"] if trusted else ["package-pin"])
 
 
-def test_elevated_mutable_python_source_is_refused(monkeypatch) -> None:
+def test_elevated_mutable_python_source_is_refused(monkeypatch, tmp_path) -> None:
     import angerona.__main__ as entry
     from angerona.core import privilege
 
     monkeypatch.delattr(entry.sys, "frozen", raising=False)
+    monkeypatch.setattr(entry, "_source_storage_known_folder", lambda: tmp_path)
+    monkeypatch.setattr(entry.sys, "argv", ["angerona"])
     monkeypatch.setattr(entry.sys, "platform", "win32")
     monkeypatch.setattr(privilege, "is_admin", lambda: True)
     monkeypatch.setattr(
@@ -189,13 +191,14 @@ def test_signed_ordinary_console_receives_only_readiness_endpoint(monkeypatch) -
     ([*_ELEVATION_ARGS[1:], "--automatic-start"], True),
     ([*_ELEVATION_ARGS[1:], "--headless"], True),
 ])
-def test_invalid_elevation_request_never_reaches_uac(monkeypatch, arguments, frozen) -> None:
+def test_invalid_elevation_request_never_reaches_uac(monkeypatch, tmp_path, arguments, frozen) -> None:
     import angerona.__main__ as entry
     from angerona.core import privilege
 
     monkeypatch.setattr(entry.sys, "frozen", frozen, raising=False)
     monkeypatch.setattr(entry.sys, "platform", "win32")
     monkeypatch.setattr(entry.sys, "argv", ["Angerona.exe", *arguments])
+    monkeypatch.setattr(entry, "_source_storage_known_folder", lambda: tmp_path)
     monkeypatch.setattr(privilege, "ensure_admin", lambda: pytest.fail("invalid request reached UAC"))
     assert entry.main() == 2
 
@@ -315,6 +318,7 @@ def test_uac_cancellation_returns_a_typed_fail_closed_result(monkeypatch) -> Non
         SimpleNamespace(
             shell32=SimpleNamespace(ShellExecuteW=_CancelledShellExecute())
         ),
+        raising=False,
     )
     result = privilege.ensure_admin()
     assert isinstance(result, privilege.ElevationResult)

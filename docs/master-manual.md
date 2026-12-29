@@ -2,15 +2,35 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.16.1** · **16 November 2026**
+Current source maintenance **1.16.2** · **29 December 2026**
 
-[Latest 1.16.1 source companion](releases/v1.16.1.md) · [1.16.0 source preview](releases/v1.16.0.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.16.2 source companion](releases/v1.16.2.md) · [1.16.1 source preview](releases/v1.16.1.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
-The Word/PDF manual edition is older: **1.15.0** · **9 November 2026**. The body below is an exact readable export of that edition, not a rewritten 1.16.1 Word manual. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
+The Word/PDF manual edition is older: **1.15.0** · **9 November 2026**. The body below is an exact readable export of that edition, not a rewritten 1.16.2 Word manual. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
 
-Current **1.16.1 source follow-up**:
+**1.16.2 homelab update · December 29, 2026**
+
+For the [video walkthrough](video-walkthrough.md), click **Breached**.
+Use **Timeline** or **Trace** to inspect the evidence. **SOAR Queue** and
+**Review file** select the case response rows. Review **Startup entries**
+manually. Select **Re-scan**, choose a local folder and start the scan.
+Confirm the status and finding count on the timeline. Check any incomplete
+coverage before reviewing the case. Lifting lockdown is a separate action.
+Reopen the record in **Defense → Forensics → After-action reports**.
+
+Open **Capability Center → Review all needing attention** to check for
+unavailable, offline or degraded workers. Pressing Enter in search focuses
+a result. It cannot turn on all modules. If you choose Full during an alert
+wake, selected AI workers resume after the scanner wake retires.
+
+USB inventory gaps preserve approval requirements. Wi-Fi approval requires
+a fresh observation from a connected interface. The model integrity reader
+rejects metadata deeper than 128 nested containers. For the rest of the
+changes see the [1.16.2 source notes](releases/v1.16.2.md).
+
+**1.16.1 source-session controls**
 
 The ordinary Windows desktop source app has separate source-session STOP
 coordination. Dashboard STOP and tray Quit share modeless confirmation controls.
@@ -34,7 +54,7 @@ The pre-bridge targeted cohort passed **682 tests with 2 skips**. The canonical
 launcher bridge correction, fresh checks after it, live-family STOP acceptance,
 and exact-commit GitHub publication remain pending. Earlier private native-token
 checks do not prove complete live-family shutdown or signed installed Protect.
-Read the [current companion](releases/v1.16.1.md) for revision-bound workflow,
+Read the [1.16.1 companion](releases/v1.16.1.md) for revision-bound workflow,
 validation and remaining limits. These source notes are maintained separately
 from the preserved **1.15.0 / 9 November Word/PDF edition**.
 

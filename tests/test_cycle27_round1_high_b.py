@@ -5,6 +5,7 @@ import io
 import os
 import threading
 from dataclasses import replace
+from pathlib import PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
@@ -248,6 +249,8 @@ def test_mobile_cli_nonzero_return_code_is_never_accepted(monkeypatch, signal_cl
 @pytest.mark.parametrize("lockout", [0.0, 30.0])
 def test_mobile_health_does_not_overwrite_a_send_failure(monkeypatch, auth_ready, lockout) -> None:
     bridge = _configured_bridge()
+    # Exercise the Windows-only trust check without changing process globals.
+    monkeypatch.setattr(mobile_module, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(bridge, "_mobile_auth_status", lambda: SimpleNamespace(
         ready=auth_ready, reason="synthetic authorization custody unavailable"))
     monkeypatch.setattr(bridge, "_lockout_remaining", lambda: lockout)
@@ -295,6 +298,7 @@ def test_mobile_launch_uses_secret_free_environment_and_bounded_custody(
 
     monkeypatch.setenv(mobile_module._PORTABLE_PIN_ENV, "4821")
     monkeypatch.setenv(mobile_module._PIN_ENV, "secret-blob")
+    monkeypatch.setattr(mobile_module, "Path", PureWindowsPath)
     monkeypatch.setattr(mobile_module.subprocess, "Popen", FakeProcess)
     import angerona.resilience._selftest_environment as selftest_environment
 

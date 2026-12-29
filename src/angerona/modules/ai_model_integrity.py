@@ -350,6 +350,30 @@ def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+# Decoder recursion behavior differs across Python builds. Reject implausibly
+# deep metadata before allocating a nested tree, including unrecognized fields.
+_MAX_DOCUMENT_DEPTH = 128
+_JSON_STRUCTURE = re.compile(r'\\.|["{}\[\]]')
+
+
+def _load_model_document(raw: bytes) -> Any:
+    text = raw.decode("utf-8")
+    if text.count("[") + text.count("{") > _MAX_DOCUMENT_DEPTH:
+        depth = 0
+        quoted = False
+        for match in _JSON_STRUCTURE.finditer(text):
+            token = match[0]
+            if token == '"':
+                quoted = not quoted
+            elif not quoted and token in ("[", "{"):
+                depth += 1
+                if depth > _MAX_DOCUMENT_DEPTH:
+                    raise RecursionError("model JSON nesting limit exceeded")
+            elif not quoted and token in ("]", "}"):
+                depth -= 1
+    return json.loads(text, object_pairs_hook=_strict_json_object)
+
+
 def verify_ollama_model_files(
     model_ref: str,
     expected_manifest_digest: str | None = None,
@@ -394,7 +418,7 @@ def verify_ollama_model_files(
     ):
         raise ModelIntegrityError("local Ollama manifest digest does not match the catalog")
     try:
-        document = json.loads(raw.decode("utf-8"), object_pairs_hook=_strict_json_object)
+        document = _load_model_document(raw)
     except ModelIntegrityError:
         raise
     except (UnicodeDecodeError, ValueError, RecursionError, OverflowError) as exc:
@@ -629,9 +653,7 @@ class AIModelIntegrityGuardModule(BaseModule):
         for relative, path in manifests.items():
             raw = _read_verified_file(path, root, maximum=_MAX_MANIFEST_BYTES)
             try:
-                document = json.loads(
-                    raw.decode("utf-8"), object_pairs_hook=_strict_json_object
-                )
+                document = _load_model_document(raw)
             except ModelIntegrityError:
                 raise
             except (UnicodeDecodeError, ValueError, RecursionError, OverflowError) as exc:
@@ -730,9 +752,7 @@ class AIModelIntegrityGuardModule(BaseModule):
         try:
             if not 1 <= len(raw) <= _MAX_BASELINE_BYTES:
                 raise ModelIntegrityError("baseline size is invalid")
-            document = json.loads(
-                raw.decode("utf-8"), object_pairs_hook=_strict_json_object
-            )
+            document = _load_model_document(raw)
             if not isinstance(document, dict) or set(document) != {
                 "schema",
                 "approved_at",

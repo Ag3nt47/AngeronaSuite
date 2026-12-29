@@ -31,7 +31,7 @@ import sys
 import time
 from dataclasses import dataclass, field, replace
 from itertools import islice
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Callable, Iterable, Mapping, Sequence
 
 from defusedxml import ElementTree as SafeET
@@ -976,8 +976,10 @@ def verify_windows_ssh_acl(
         import win32security  # type: ignore[import]
     except ImportError:
         return None
-    target = Path(path)
-    if not target.is_absolute():
+    # The ACL query and every ancestor in its chain use Windows path
+    # semantics even when the supplied security provider is an offline model.
+    target = PureWindowsPath(path)
+    if not target.is_absolute() or ".." in target.parts:
         return None
     try:
         allowed = {"S-1-5-18", "S-1-5-32-544"}
@@ -994,7 +996,7 @@ def verify_windows_ssh_acl(
                 account_sid = lookup(None, account)[0]
                 allowed.add(win32security.ConvertSidToStringSid(account_sid).upper())
 
-        chain: list[Path] = []
+        chain: list[PureWindowsPath] = []
         current = target
         for _index in range(64):
             chain.append(current)

@@ -229,6 +229,7 @@ def test_push_webhook_is_dpapi_routed_and_omitted_from_settings(
         return Path(root) / "secrets.dpapi"
 
     monkeypatch.setattr(secure_store, "write_secret_map", _write)
+    monkeypatch.setattr(secure_store, "read_secret_values", lambda *_args, **_kw: {})
     config = Config(data_dir=tmp_path)
     config.aria_push_url = "https://hooks.slack.com/services/T000/B000/secret-webhook"
     config.save()

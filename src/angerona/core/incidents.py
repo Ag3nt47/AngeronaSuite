@@ -160,6 +160,9 @@ class IncidentCorrelator:
 # registered built-in detector instance, and the group must satisfy every
 # threshold below. A case is evidence for review: it authorizes no host action.
 CASE_WINDOW_SECONDS = 120.0          # largest gap between consecutive leads
+# A fourth 60-second callback takes three minutes to observe. Allow up to
+# another minute for polling, for display on an existing case only.
+CASE_BEACON_CONTEXT_SECONDS = 240.0
 CASE_MIN_MODULES = 4                 # distinct detector modules
 CASE_MIN_STAGES = 3                  # distinct ATT&CK tactics / attack stages
 CASE_MIN_ACTIVE_MODULES = 3          # distinct modules whose leads are active alerts
@@ -414,6 +417,45 @@ def case_identity(leads) -> str:
     raw = json.dumps({"module": anchor.module, "signature": anchor.signature, "ts": anchor.ts},
                      sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return hashlib.sha256(b"angerona-multistage-case-v1\0" + raw).hexdigest()[:32]
+
+
+def late_beacon_matches(case: MultiStageCase, lead: CaseLead) -> bool:
+    """Match a freshly admitted beacon to an existing case for review only.
+
+    A later alert cannot open a case, bridge a gap in the grouping rule or
+    supply a response target via this path. Require the exact generation
+    already identified by a supporting LSASS handle request. Never round the
+    birth time or infer the process from the alert text.
+    """
+    if (lead.module != "C2 Beacon Detector" or lead.supporting
+            or lead.technique not in {"T1071", "T1071.001"}
+            or not 0 < len(case.leads) < CASE_MAX_LEADS
+            or lead.ts - max(row.ts for row in case.leads) <= CASE_WINDOW_SECONDS):
+        return False
+    details = lead.event.details
+    pid, born, name = (details.get(key) for key in ("pid", "process_create_time", "name"))
+    interval = details.get("interval_s")
+    if (details.get("detector_policy") != "cadence-plus-threat-intel"
+            or details.get("threat_intel_corroborated") is not True
+            or details.get("active_attack") is not True or not lead_remote_ips(details)
+            or type(interval) not in (float, int) or not 3 <= interval <= 3600
+            or type(pid) is not int or not 0 < pid <= 0xFFFFFFFF
+            or type(born) not in (float, int) or not 0 < born <= lead.ts
+            or type(name) is not str or name.strip() in {"", "?"}):
+        return False
+    for source in case.leads:
+        if (not source.supporting or source.module != "LSASS Credential-Access Guard"
+                or lead.ts - source.ts > CASE_BEACON_CONTEXT_SECONDS):
+            continue
+        observed = source.event.details
+        if (type(observed) is dict and observed.get("process_identity") == "exact"
+                and type(observed.get("pid")) is int and observed["pid"] == pid
+                and type(observed.get("process_create_time")) in (float, int)
+                and observed["process_create_time"] == born <= source.ts
+                and type(observed.get("name")) is str
+                and observed["name"].casefold() == name.casefold()):
+            return True
+    return False
 
 
 def _builtin_detector(modules, name):

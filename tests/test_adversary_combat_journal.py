@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from angerona.modules.adversary_combat import AdversaryCombat
 from test_breach_lockdown import installed_protect_for_inert_combat
 
 
-def _combat(tmp_path, **overrides) -> AdversaryCombat:
+def _combat(tmp_path, *, anchors=None, **overrides) -> AdversaryCombat:
     values = {
         "data_dir": tmp_path,
         "adversary_combat_enabled": True,
@@ -27,7 +28,9 @@ def _combat(tmp_path, **overrides) -> AdversaryCombat:
     }
     values.update(overrides)
     manager = SimpleNamespace(config=SimpleNamespace(**values), modules={})
-    module = AdversaryCombat(tmp_path)
+    # Keep the journal and its independent anchor together across simulated
+    # restarts, without touching an operator's platform secret service.
+    module = AdversaryCombat(tmp_path, rollback_anchor={} if anchors is None else anchors)
     module.bind(EventBus())
     module.bind_manager(manager)
     manager.modules[module.name] = module
@@ -60,6 +63,28 @@ def _quarantine(module: AdversaryCombat, path) -> dict:
     return next(
         item for item in module.list_actions() if item["action"] == "quarantine_file"
     )
+
+
+def test_unavailable_protected_store_cannot_be_reenrolled_as_empty(tmp_path, monkeypatch):
+    from angerona.core import secure_store
+
+    # Exercise the default production backend with an unreachable store. The
+    # in-memory test anchors used by the transaction cases are absent here.
+    module = AdversaryCombat(tmp_path)
+    reads = []
+
+    def offline(names, root, *, strict):
+        reads.append((names, root, strict))
+        raise OSError("test keyring unavailable")
+
+    monkeypatch.setattr(secure_store, "read_secret_values", offline)
+    monkeypatch.setattr(secure_store, "write_secret_map",
+                        lambda *args, **kwargs: pytest.fail("unexpected reenrollment"))
+    with pytest.raises(combat_module.JournalIntegrityError, match="rollback anchor is unavailable"):
+        module._read_journal(strict=True)
+    assert reads == [((module._recovery_anchor_name(),), tmp_path, True)]
+    assert not module.recovery_witness_path.exists()
+    assert not module.receipt_path.exists()
 
 
 def test_generic_high_event_is_default_deny_without_response_contract(tmp_path, monkeypatch):
@@ -228,8 +253,11 @@ def test_forced_source_swap_cannot_quarantine_attacker_selected_file(
     attacker.write_bytes(b"must not be quarantined")
     parked = tmp_path / "hostile-parked.bin"
     real_move = combat_module._PinnedFileMove.rename_to
+    attempted = False
 
     def force_swap(pinned, destination):
+        nonlocal attempted
+        attempted = True
         try:
             pinned.path.replace(parked)
             attacker.replace(pinned.path)
@@ -242,9 +270,27 @@ def test_forced_source_swap_cannot_quarantine_attacker_selected_file(
     monkeypatch.setattr(combat_module._PinnedFileMove, "rename_to", force_swap)
     module._handle(_event(path=str(artifact)))
 
-    assert not any(
-        item["action"] == "quarantine_file" for item in module.list_actions()
-    )
+    assert attempted
+    records, _ = module._read_journal(strict=True)
+    assert records[0]["record_type"] == "intent"
+    assert not any(record["record_type"] == "commit" for record in records)
+    visible = module.list_actions()
+    if os.name == "nt":
+        assert visible == []
+        assert artifact.read_bytes() == b"receipt-bound hostile"
+        assert attacker.read_bytes() == b"must not be quarantined"
+    else:
+        # An open POSIX descriptor permits external renames. The original no
+        # longer occupies its recorded path, so reconciliation must remain
+        # blocked with a visible recovery record instead of claiming success.
+        assert parked.read_bytes() == b"receipt-bound hostile"
+        assert artifact.read_bytes() == b"must not be quarantined"
+        assert module._mutation_blocked
+        assert len(visible) == 1
+        assert visible[0]["action"] == "quarantine_file"
+        assert visible[0]["status"] == "recovery_required"
+        assert visible[0]["integrity_status"] == "verified"
+        assert visible[0]["action_id"] == records[0]["action_id"]
     assert not any(
         path.read_bytes() == b"must not be quarantined"
         for path in module.quarantine_root.rglob("*")
@@ -283,7 +329,8 @@ def test_forced_quarantine_swap_cannot_plant_file_at_original_target(
 def test_commit_write_failure_is_immediately_rolled_back_and_recorded(
     tmp_path, monkeypatch
 ):
-    module = _combat(tmp_path)
+    anchors = {}
+    module = _combat(tmp_path, anchors=anchors)
     artifact = tmp_path / "hostile.bin"
     artifact.write_bytes(b"hostile")
     original_append = module._append_journal
@@ -302,7 +349,7 @@ def test_commit_write_failure_is_immediately_rolled_back_and_recorded(
         "intent", "orphan", "undo_intent", "undo_commit", "failure"
     ]
 
-    restarted = _combat(tmp_path)
+    restarted = _combat(tmp_path, anchors=anchors)
     restarted._reconcile_state()
 
     assert artifact.read_bytes() == b"hostile"
@@ -312,7 +359,8 @@ def test_commit_write_failure_is_immediately_rolled_back_and_recorded(
 def test_failed_immediate_orphan_rollback_is_retried_on_restart(
     tmp_path, monkeypatch
 ):
-    module = _combat(tmp_path)
+    anchors = {}
+    module = _combat(tmp_path, anchors=anchors)
     artifact = tmp_path / "hostile.bin"
     artifact.write_bytes(b"hostile")
     original_append = module._append_journal
@@ -336,7 +384,7 @@ def test_failed_immediate_orphan_rollback_is_retried_on_restart(
     assert records[-1]["record_type"] == "orphan"
     assert records[-1]["rollback_state"] == "retry_on_startup"
 
-    restarted = _combat(tmp_path)
+    restarted = _combat(tmp_path, anchors=anchors)
     assert restarted._reconcile_state() is True
     assert artifact.read_bytes() == b"hostile"
 
@@ -414,7 +462,8 @@ def test_nonreversible_commit_failure_opens_circuit_and_is_visible(
 def test_firewall_intent_precedes_mutation_and_orphan_is_removed_on_restart(
     tmp_path, monkeypatch
 ):
-    module = _combat(tmp_path, adversary_combat_block_network=True)
+    anchors = {}
+    module = _combat(tmp_path, anchors=anchors, adversary_combat_block_network=True)
     active: set[str] = set()
     journal_seen: list[str] = []
 
@@ -443,7 +492,7 @@ def test_firewall_intent_precedes_mutation_and_orphan_is_removed_on_restart(
     assert journal_seen == ["intent", "intent", "undo_intent", "undo_intent"]
     assert active == set()
 
-    restarted = _combat(tmp_path, adversary_combat_block_network=True)
+    restarted = _combat(tmp_path, anchors=anchors, adversary_combat_block_network=True)
 
     def restart_firewall(arguments):
         name = next(value[5:] for value in arguments if value.startswith("name="))
@@ -642,7 +691,8 @@ def test_undo_intent_failure_causes_no_restore_mutation(tmp_path, monkeypatch):
 
 
 def test_restart_finishes_orphaned_undo_commit_idempotently(tmp_path, monkeypatch):
-    module = _combat(tmp_path)
+    anchors = {}
+    module = _combat(tmp_path, anchors=anchors)
     artifact = tmp_path / "hostile.bin"
     artifact.write_bytes(b"hostile")
     action = _quarantine(module, artifact)
@@ -658,7 +708,7 @@ def test_restart_finishes_orphaned_undo_commit_idempotently(tmp_path, monkeypatc
     assert result["ok"] is False
     assert artifact.read_bytes() == b"hostile"
 
-    restarted = _combat(tmp_path)
+    restarted = _combat(tmp_path, anchors=anchors)
     restarted._reconcile_state()
 
     assert restarted.list_actions()[0]["undone"] is True

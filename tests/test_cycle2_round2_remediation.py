@@ -178,12 +178,14 @@ def test_research_read_has_zero_egress_and_browser_open_requires_confirmation() 
 
 
 def test_shutdown_ownership_predicate_is_boundary_and_entrypoint_aware() -> None:
-    powershell = shutil.which("powershell")
+    powershell = shutil.which("powershell") or shutil.which("pwsh")
     if powershell is None:
-        raise AssertionError("PowerShell is required for the Windows shutdown predicate")
+        import pytest
+        pytest.skip("Ownership predicate requires PowerShell or PowerShell Core")
     helper = ROOT / "tools" / "angerona_process_owner.ps1"
     root = str(ROOT)
     valid_script = str(ROOT / "src" / "angerona" / "__main__.py")
+    external_python = str(ROOT.parent / "Python" / "python.exe")
     repo_readme = str(ROOT / "README.md")
     suite_python = str(ROOT / "venv" / "Scripts" / "python.exe")
     sibling_python = str(ROOT) + "-copy\\venv\\Scripts\\python.exe"
@@ -192,7 +194,7 @@ def test_shutdown_ownership_predicate_is_boundary_and_entrypoint_aware() -> None
 $root = '{root}'
 $cases = @(
   @{{ Name='suite'; P=[pscustomobject]@{{ ExecutablePath='{suite_python}'; CommandLine='"{suite_python}" -m angerona'; ProcessId=10 }} }},
-  @{{ Name='script'; P=[pscustomobject]@{{ ExecutablePath='C:\\Python\\python.exe'; CommandLine='python.exe -u "{valid_script}"'; ProcessId=11 }} }},
+  @{{ Name='script'; P=[pscustomobject]@{{ ExecutablePath='{external_python}'; CommandLine='python.exe -u "{valid_script}"'; ProcessId=11 }} }},
   @{{ Name='sibling'; P=[pscustomobject]@{{ ExecutablePath='{sibling_python}'; CommandLine='"{sibling_python}" -m angerona'; ProcessId=12 }} }},
   @{{ Name='reader'; P=[pscustomobject]@{{ ExecutablePath='C:\\Python\\python.exe'; CommandLine='python.exe "C:\\work\\notebook.py" "{repo_readme}"'; ProcessId=13 }} }},
   @{{ Name='mixed'; P=[pscustomobject]@{{ ExecutablePath='{suite_python.upper()}'; CommandLine='python.exe'; ProcessId=14 }} }},
