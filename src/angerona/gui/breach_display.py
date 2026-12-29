@@ -840,19 +840,32 @@ class AfterActionReportDialog(QDialog):
         self._view = "investigate"
         self._display(self._report)
 
+    @staticmethod
+    def _trace_view(report):
+        """Trace projection: a case's lineage, else the evidence provenance."""
+        report = report if type(report) is dict else {}
+        lineage = report.get("trace")
+        if type(lineage) in (tuple, list) and lineage:
+            # A correlated case carries its own process lineage and network
+            # context, built by the review controller from the leads alone.
+            return dict(review="Process lineage and network context from the case leads; read-only — "
+                               "no process, file, host or network is contacted.",
+                        case_id=report.get("case_id", ""), containment=report.get("containment_state", ""),
+                        trace=lineage, timeline=report.get("timeline", ()))
+        selected = {key: report[key] for key in (
+            "case_id", "request_id", "tool", "version", "commit", "sha256", "report",
+            "provenance", "coverage", "references", "details",
+        ) if key in report}
+        return dict(review="Evidence and provenance trace; this does not contact a remote target.",
+                    trace=selected)
+
     def show_trace(self):
         if self.technical_details_button is not None:
             self.technical_details_button.setChecked(True)
             if self._view == "trace":
                 return
         self._view = "trace"
-        report = self._report if type(self._report) is dict else {}
-        selected = {key: report[key] for key in (
-            "case_id", "request_id", "tool", "version", "commit", "sha256", "report",
-            "provenance", "coverage", "references", "details",
-        ) if key in report}
-        self._display(dict(review="Evidence and provenance trace; this does not contact a remote target.",
-                           trace=selected))
+        self._display(self._trace_view(self._report))
 
     def update_report(self, report, availability=(), *, confirmed=False):
         from angerona.gui.component_heartbeat import _update_details_text
@@ -870,9 +883,7 @@ class AfterActionReportDialog(QDialog):
         # Render into a temporary plain string, then update the retained
         # document rather than resetting the reader's scroll and selection.
         if view == "trace":
-            selected = {key: selected_report[key] for key in ("case_id", "request_id", "tool", "version", "commit", "sha256", "report",
-                                                      "provenance", "coverage", "references", "details") if key in selected_report}
-            data = dict(review="Evidence and provenance trace; this does not contact a remote target.", trace=selected)
+            data = self._trace_view(selected_report)
         else:
             data = report
         rendered = _render_review_json(data)
@@ -911,6 +922,12 @@ def _valid_projection(snapshot):
     if any(type(row) is not tuple or len(row) != 2 or any(type(value) is not str or len(value) > 4096 for value in row)
            for row in snapshot.details):
         return False
+    for rows, bound in ((snapshot.timeline, 64), (snapshot.trace, 64)):
+        if type(rows) is not tuple or len(rows) > bound:
+            return False
+        if any(type(row) is not tuple or len(row) != 2 or any(type(value) is not str or len(value) > 4096 for value in row)
+               for row in rows):
+            return False
     if type(snapshot.actions) is not tuple or len(snapshot.actions) > 16:
         return False
     return all(type(item) is BreachActionAvailability and type(item.action) is str and type(item.enabled) is bool

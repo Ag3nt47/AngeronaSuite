@@ -638,7 +638,39 @@ _SOAR_APPROVED = "APPROVED — execution required"
 _SOAR_DISMISSED = "DISMISSED — no host action taken"
 _SOAR_SUBMITTED = "SUBMITTED — Adversary Combat receipt pending"
 _SOAR_EXECUTED = "EXECUTED — verified Adversary Combat receipt"
+# Breach-case response rows come from the breach review controller, which owns
+# their state. HELD means authority or evidence was refused and nothing changed.
+_SOAR_HELD = "HELD — "
+_SOAR_LIFTED = "LIFTED — verified managed-rule removal"
 _SOAR_RECEIPT_TIMEOUT_SECONDS = 120.0
+_SOAR_AUTHORITY_CAPTION = (
+    "Authority checks before any action: typed evidence and exact target identity · "
+    "saved policy and response capability · operator approval · installed Protect authority. "
+    "Source Observe sessions show these actions as HELD."
+)
+_CASE_ROW_PROMPTS = {
+    "kill_process": "End each exact process generation listed below (irreversible; one verified terminate per generation).",
+    "isolate_host": "Lock down host networking with Angerona-managed block rules on every interface (reversible with Lift Lockdown).",
+    "quarantine_file": "Move each listed file into quarantine only if its SHA-256 still equals the observed hash (reversible with Undo).",
+}
+
+
+def _case_response_rows(controller) -> list[dict]:
+    """Detached breach-case response rows; display data, never authority."""
+    reader = getattr(controller, "response_rows", None)
+    if not callable(reader):
+        return []
+    try:
+        rows = reader()
+    except Exception:
+        return []
+    out = []
+    for row in rows if isinstance(rows, (tuple, list)) else ():
+        if (isinstance(row, dict) and row.get("case_response") is True
+                and re.fullmatch(r"[0-9a-f]{32}", str(row.get("request_id", "")))
+                and isinstance(row.get("action"), dict) and isinstance(row.get("status"), str)):
+            out.append(copy.deepcopy(row))
+    return out[:128]
 
 
 def _event_record_identity(event, bus=None) -> str:
@@ -7098,6 +7130,14 @@ class SoarPanel(QFrame):
         )
         self._title.clicked.connect(self._open_overview)
         lay.addWidget(self._title)
+        self._case_refresh_timer = QTimer(self)
+        self._case_refresh_timer.setSingleShot(True)
+        self._case_refresh_timer.timeout.connect(self._force_queue_refresh)
+        self._authority_caption = QLabel(_SOAR_AUTHORITY_CAPTION)
+        self._authority_caption.setObjectName("soarAuthorityCaption")
+        self._authority_caption.setWordWrap(True)
+        self._authority_caption.setStyleSheet("color:#94a3b8; font-size:11px;")
+        lay.addWidget(self._authority_caption)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Time", "Source module", "Severity", "Message", "Status"])
@@ -7189,12 +7229,16 @@ class SoarPanel(QFrame):
 
     def _prepare_queue_snapshot(self):
         bus = self.bus
+        controller = getattr(self.manager, "_breach_state_controller", None)
 
         def read():
             items = _read_soar_queue(strict=True)
             if _reconcile_soar_submission_receipts(items, bus):
                 items = _read_soar_queue(strict=True)
             items = copy.deepcopy(items)
+            # Newest rows render first, so reverse each case's kill/isolate/
+            # quarantine order here to show it top-down in the table.
+            items.extend(reversed(_case_response_rows(controller)))
             fingerprint = hashlib.sha256(json.dumps(
                 items, sort_keys=True, default=str, separators=(",", ":"),
             ).encode("utf-8")).hexdigest()
@@ -7264,9 +7308,10 @@ class SoarPanel(QFrame):
                 st = self.table.item(r, 4)
                 status = str(rec.get("status", "")).upper()
                 color = (
-                    "#22c55e" if status.startswith("EXECUTED")
+                    "#22c55e" if status.startswith(("EXECUTED", "LIFTED"))
                     else "#ef4444" if status.startswith(("FAILED", "DISMISSED"))
                     else "#38bdf8" if status.startswith("APPROVED")
+                    else "#fb923c" if status.startswith("HELD")
                     else "#f59e0b"
                 )
                 if st.foreground().color() != QColor(color):
@@ -7299,6 +7344,7 @@ class SoarPanel(QFrame):
         self._sync_action_buttons()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        self._case_refresh_timer.stop()
         self._queue_reader.close()
         super().closeEvent(event)
 
@@ -7312,6 +7358,8 @@ class SoarPanel(QFrame):
         request_id = str(item.data(Qt.UserRole) or "") if item is not None else ""
         if not fresh:
             return self._queue_records.get(request_id)
+        if self._is_case_row(self._queue_records.get(request_id)):
+            return self._fresh_case_row(request_id)
         items = _read_soar_queue()
         return next(
             (record for record in items if _soar_record_id(record) == request_id),
@@ -7323,8 +7371,28 @@ class SoarPanel(QFrame):
         return self._record_for_row(row, fresh=fresh) if row >= 0 else None
 
     @staticmethod
+    def _is_case_row(record) -> bool:
+        return isinstance(record, dict) and record.get("case_response") is True
+
+    def _fresh_case_row(self, request_id: str) -> dict | None:
+        controller = getattr(self.manager, "_breach_state_controller", None)
+        return next(
+            (row for row in _case_response_rows(controller)
+             if row["request_id"] == request_id),
+            None,
+        )
+
+    @staticmethod
     def _terminal_record(record: dict) -> bool:
         status = str(record.get("status", "")).upper()
+        if SoarPanel._is_case_row(record):
+            details = record.get("details")
+            details = details if isinstance(details, dict) else {}
+            if details.get("case_resolved") is True or details.get("evidence_live") is not True:
+                return True
+            return status.startswith(
+                ("SUBMITTED", "EXECUTED", "DISMISSED", "FAILED", "LIFTED")
+            )
         return status.startswith(("SUBMITTED", "EXECUTED", "DISMISSED", "FAILED"))
 
     def _sync_action_buttons(self) -> None:
@@ -7332,6 +7400,20 @@ class SoarPanel(QFrame):
         selected = record is not None
         terminal = self._terminal_record(record) if record is not None else True
         request_id = _soar_record_id(record) if record is not None else ""
+        if self._is_case_row(record):
+            # The breach controller owns this row's same-session approval and
+            # revalidates it; the persisted/displayed status grants nothing.
+            approved = bool(not terminal and record.get("status") == _SOAR_APPROVED)
+            self._btn_review.setEnabled(True)
+            self._btn_approve.setEnabled(not terminal and not approved)
+            self._btn_dismiss.setEnabled(not terminal)
+            self._btn_execute.setEnabled(approved)
+            self._btn_execute.setToolTip(
+                "After approval, Adversary Combat re-verifies the case evidence, "
+                "installed Protect authority, saved policy and the exact target. "
+                "Source Observe sessions end as HELD with the reason."
+            )
+            return
         approved = bool(
             request_id in self._approved_requests
             and self._approved_requests[request_id]
@@ -7368,15 +7450,77 @@ class SoarPanel(QFrame):
         if record is None:
             self._status.setText("Select a SOAR item to review.")
             return
-        _update_soar_queue_record(
-            _soar_record_id(record), reviewed_at=time.time()
-        )
+        if not self._is_case_row(record):
+            _update_soar_queue_record(
+                _soar_record_id(record), reviewed_at=time.time()
+            )
         self._open_record(row, 0)
+
+    def _case_row_decision(self, record: dict, operation: str) -> None:
+        """Send one operator decision on a breach-case row to its controller."""
+        kind = str(record["action"].get("kind", ""))
+        targets = [str(value)[:300] for value in record["action"].get("targets", [])][:16]
+        if self._terminal_record(record):
+            self._status.setText("That case response is closed; open the case report for its state.")
+            return
+        if operation == "execute" and record.get("status") != _SOAR_APPROVED:
+            self._status.setText(
+                "Execute refused: approve this case response in the current session first."
+            )
+            return
+        title, question = {
+            "approve": ("Approve case response",
+                        "Approve this response for the current Angerona session?\n\n"
+                        "Approval alone does not change the host. Execute remains a "
+                        "separate, confirmed action."),
+            "execute": ("Execute approved case response",
+                        "Submit this approved response to Adversary Combat now?\n\n"
+                        "Combat re-verifies the signed case evidence, installed Protect "
+                        "authority, saved policy and each exact target, then journals a "
+                        "receipt. Without that authority the row ends as HELD."),
+            "dismiss": ("Reject / Dismiss case response",
+                        "Dismiss this response without changing the host? The case and "
+                        "its timeline remain."),
+        }[operation]
+        if QMessageBox.question(
+            self.window(),
+            title,
+            f"{record.get('origin_module', '')} · {kind}\n"
+            f"{_CASE_ROW_PROMPTS.get(kind, '')}\n\n"
+            + "\n".join(f"• {value}" for value in targets)
+            + f"\n\n{question}",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        controller = getattr(self.manager, "_breach_state_controller", None)
+        request = getattr(controller, "request_response", None)
+        queued = False
+        if callable(request):
+            try:
+                queued = request(record["request_id"], operation) is True
+            except Exception:
+                queued = False
+        self._force_queue_refresh()
+        # The review worker applies the decision within a fraction of a second.
+        self._case_refresh_timer.start(600)
+        self._status.setText(
+            {
+                "approve": "Approval recorded for this session. Select Execute to submit it.",
+                "execute": "Submitted. The row will show EXECUTED with its journal receipt, "
+                           "or HELD with the reason.",
+                "dismiss": "Case response dismissed; no host action was taken.",
+            }[operation] if queued
+            else "The breach review controller did not accept the request; no host action was taken."
+        )
 
     def _approve_selected(self) -> None:
         record = self._selected_record(fresh=True)
         if record is None:
             self._status.setText("Select a SOAR item to approve.")
+            return
+        if self._is_case_row(record):
+            self._case_row_decision(record, "approve")
             return
         if self._terminal_record(record):
             self._status.setText("That request is already closed and cannot be approved.")
@@ -7429,6 +7573,9 @@ class SoarPanel(QFrame):
         if record is None:
             self._status.setText("Select a SOAR item to dismiss.")
             return
+        if self._is_case_row(record):
+            self._case_row_decision(record, "dismiss")
+            return
         if self._terminal_record(record):
             self._status.setText("That request is already closed.")
             return
@@ -7455,6 +7602,9 @@ class SoarPanel(QFrame):
         record = self._selected_record(fresh=True)
         if record is None:
             self._status.setText("Select an approved SOAR item to execute.")
+            return
+        if self._is_case_row(record):
+            self._case_row_decision(record, "execute")
             return
         request_id = _soar_record_id(record)
         approved_digest = (

@@ -1119,6 +1119,15 @@ class _BreachCommand:
     event: Event | None
     automatic: bool
     reviewed_cases: tuple[str, ...] = ()
+    # Operator-approved correlated-case commands only. ``case`` is the retained
+    # signed lead evidence and ``target`` one exact target copied from it.
+    case: Any = None
+    target: tuple = ()
+    requested_at: float = 0.0
+
+    @property
+    def pending_key(self) -> tuple:
+        return (self.case_id, self.action, *self.target)
 
 
 @dataclass(frozen=True)
@@ -1338,7 +1347,7 @@ class AdversaryCombat(BaseModule):
         self._response_counts: dict[str, int] = {}
         self._last_response_decision = "waiting"
         self._breach_results: dict[str, dict[str, Any]] = {}
-        self._breach_pending: set[tuple[str, str]] = set()
+        self._breach_pending: set[tuple] = set()
         self._host_authority_reason = "Host response authority has not been sampled."
         self._host_authority_verified = False
         self._owned_process_hold_reason = "not-sampled"
@@ -1555,10 +1564,20 @@ class AdversaryCombat(BaseModule):
 
     def request_breach_action(self, event: Event | None, case_id: str, action: str,
                               request_id: str, *, automatic: bool = False,
-                              reviewed_cases: tuple[str, ...] = ()) -> bool:
-        """Admit a narrow command to this worker, never to a parallel engine."""
+                              reviewed_cases: tuple[str, ...] = (),
+                              case: Any = None, target: tuple = ()) -> bool:
+        """Admit a narrow command to this worker, never to a parallel engine.
+
+        ``case``/``target`` carry an operator-approved correlated-case request:
+        the retained signed leads and one exact target copied from them. Such
+        a request is never automatic and is verified again at execution.
+        """
         from angerona.core.breach_state import verified_breach
-        if (type(action) is not str or action not in {"isolate", "kill", "lift_lockdown"}
+        correlated = case is not None
+        if (type(action) is not str
+                or action not in ({"isolate", "kill", "quarantine"} if correlated
+                                  else {"isolate", "kill", "lift_lockdown"})
+                or type(target) is not tuple or (target and not correlated)
                 or type(case_id) is not str or not re.fullmatch(r"[0-9a-f]{32}", case_id)
                 or type(request_id) is not str or not re.fullmatch(r"[0-9a-f]{32}", request_id)
                 or type(automatic) is not bool or self.status != "running"
@@ -1567,15 +1586,25 @@ class AdversaryCombat(BaseModule):
                 or self.stopping or not self._response_initialized):
             return False
         proof = None
-        if action != "lift_lockdown":
-            proof = verified_breach(event, self._bus, getattr(self._manager, "modules", {}))
-            if proof is None or proof.case_id != case_id:
+        if correlated:
+            # Explicit operator requests only: no automatic or batched form.
+            if event is not None or automatic is not False or reviewed_cases:
                 return False
-        command = _BreachCommand(request_id, case_id, action, proof.event if proof else None, automatic, reviewed_cases)
+            case_proof = self._case_command_proof(case, case_id, action, target)
+            if case_proof is None:
+                return False
+            command = _BreachCommand(request_id, case_id, action, None, False, (),
+                                     case=case_proof.case, target=target, requested_at=time.time())
+        else:
+            if action != "lift_lockdown":
+                proof = verified_breach(event, self._bus, getattr(self._manager, "modules", {}))
+                if proof is None or proof.case_id != case_id:
+                    return False
+            command = _BreachCommand(request_id, case_id, action, proof.event if proof else None, automatic, reviewed_cases)
         with self._admission_lock:
             if self.stopping or self.status != "running" or not self._response_initialized:
                 return False
-            key = (case_id, action)
+            key = command.pending_key
             if key in self._breach_pending or len(self._breach_pending) >= 16:
                 return False
             if len(self._breach_results) >= 64:
@@ -1604,9 +1633,118 @@ class AdversaryCombat(BaseModule):
     def _finish_breach_command(self, command: _BreachCommand, state: str,
                                message: str, **metadata) -> None:
         with self._admission_lock:
-            self._breach_pending.discard((command.case_id, command.action))
+            self._breach_pending.discard(command.pending_key)
             self._breach_results[command.request_id] = dict(
                 state=state, message=message, **metadata)
+
+    def _case_command_proof(self, case: Any, case_id: str, action: str, target: tuple):
+        """Re-verify correlated evidence and that ``target`` is one of its own."""
+        from angerona.core.incidents import verify_case
+        proof = verify_case(case, self._bus, getattr(self._manager, "modules", {}))
+        if proof is None or proof.case_id != case_id or type(target) is not tuple:
+            return None
+        targets = proof.case.targets
+        if action == "isolate":
+            admitted = target == () and "isolate_host" in proof.authorized_actions
+        elif action == "kill":
+            admitted = (len(target) == 2 and type(target[0]) is int and type(target[1]) is float
+                        and any(row[0] == target[0] and row[1] == target[1] for row in targets.processes))
+        elif action == "quarantine":
+            admitted = (len(target) == 2 and all(type(value) is str for value in target)
+                        and target in targets.files)
+        else:
+            admitted = False
+        return proof if admitted else None
+
+    def _case_request_event(self, command: _BreachCommand) -> Event | None:
+        """Sign one operator-approved case request as this worker's own record.
+
+        Correlated leads may be older than the 30 second automatic-response
+        window, so they are never handed to a mutation as its response event.
+        The operator's request is instead recorded as a new bus-signed event
+        stamped with the request's admission time and carrying one exact typed
+        contract. Every existing freshness check then bounds the time from the
+        operator's request to the host effect, and every existing identity
+        check (live PID birth time, native custody, observed file hash,
+        firewall scope read-back) still decides whether anything happens.
+        Combat ignores its own events at admission, so this record can never
+        re-enter the standing automatic queue.
+        """
+        from angerona.core.response_contract import authorize_response
+        bus = self._bus
+        if bus is None or not getattr(bus, "integrity_enabled", False):
+            return None
+        if command.action == "kill":
+            pid, born = command.target
+            response = authorize_response(("terminate_process",), pid=pid, process_create_time=born)
+            subject = {"pid": pid, "process_create_time": born}
+            label = f"terminate_process pid {pid}"
+        elif command.action == "quarantine":
+            path, digest = command.target
+            response = authorize_response(("quarantine_file",), path=path)
+            subject = {"path": path, "observed_content_sha256": digest}
+            label = "quarantine_file by observed SHA-256"
+        elif command.action == "isolate":
+            response = authorize_response(("isolate_host",), local_host=True)
+            subject = {}
+            label = "isolate_host"
+        else:
+            return None
+        if not response:
+            return None
+        request = Event(self.name,
+            f"Operator-approved case response request: {label} (case {command.case_id}).",
+            Severity.HIGH, command.requested_at,
+            {"operator_approved": True, "breach_case_id": command.case_id,
+             "case_request_id": command.request_id,
+             "detector_policy": "operator-approved-correlated-case", **subject, **response})
+        captured: list[Event] = []
+
+        def capture(candidate: Event) -> None:
+            details = candidate.details if isinstance(candidate.details, dict) else {}
+            if (candidate.module == self.name and candidate.ts == command.requested_at
+                    and details.get("case_request_id") == command.request_id):
+                captured.append(candidate)
+
+        bus.subscribe(capture)
+        try:
+            self.publish_event(request)
+        finally:
+            bus.unsubscribe(capture)
+        signed = captured[0] if len(captured) == 1 else None
+        if (signed is None or not (signed.hmac_sig or signed.mesh_sig)
+                or signed.details != request.details or bus.verify(signed) is not True):
+            return None
+        return signed
+
+    @staticmethod
+    def _case_process_running(target: tuple) -> bool:
+        """Read-only: is this exact process generation still present?"""
+        if psutil is None:
+            return True     # Unknown; the transaction's own checks still decide.
+        try:
+            return abs(float(psutil.Process(target[0]).create_time()) - target[1]) <= 0.001
+        except psutil.NoSuchProcess:
+            return False
+        except Exception:
+            return True
+
+    def receipt_labels(self, action_ids) -> dict[str, str]:
+        """Short operator labels (``A-0001``) for verified committed receipts.
+
+        The number is the receipt's position among the signed commit records
+        in journal ``sequence`` order. The journal is append-only, so a label
+        never changes; the ``act-…`` id remains the authoritative identity.
+        """
+        wanted = {str(value) for value in action_ids}
+        commits = sorted(
+            (record for record in self.list_actions(limit=None)
+             if record.get("integrity_status") == "verified"
+             and record.get("record_type") == "commit" and type(record.get("sequence")) is int),
+            key=lambda record: record["sequence"])
+        return {str(record["action_id"]): f"A-{ordinal:04d}"
+                for ordinal, record in enumerate(commits, 1)
+                if str(record.get("action_id")) in wanted}
 
     def _breach_is_lifted(self, case_id: str) -> bool:
         values = getattr(getattr(self._manager, "config", None), "breach_lifted_cases", ())
@@ -1632,7 +1770,22 @@ class AdversaryCombat(BaseModule):
         if not authorized:
             self._finish_breach_command(command, "held", reason)
             return
-        proof = None if lifting else verified_breach(command.event, self._bus, getattr(self._manager, "modules", {}))
+        correlated = command.case is not None
+        response_event = command.event
+        if correlated:
+            # Operator-approved correlated case: authority was checked above.
+            # Verify the signed leads and the exact target again, then bind the
+            # request to a current signed record for the existing transactions.
+            proof = self._case_command_proof(command.case, command.case_id, command.action, command.target)
+            if proof is None or command.automatic:
+                self._finish_breach_command(command, "held", "Correlated case evidence, producer registration or the exact target no longer verifies.")
+                return
+            response_event = self._case_request_event(command)
+            if response_event is None:
+                self._finish_breach_command(command, "held", "The operator request could not be bound to a current signed record; nothing was changed.")
+                return
+        else:
+            proof = None if lifting else verified_breach(command.event, self._bus, getattr(self._manager, "modules", {}))
         if not lifting and (proof is None or proof.case_id != command.case_id):
             self._finish_breach_command(command, "held", "Native evidence, freshness or exact target verification failed.")
             return
@@ -1670,9 +1823,10 @@ class AdversaryCombat(BaseModule):
                 if self._host_isolated:
                     self._finish_breach_command(command, "held", "An existing host restriction needs its own verified receipt review.")
                     return
-                action = self._isolate_host(command.event, f"combat-{uuid.uuid4().hex[:12]}",
+                action = self._isolate_host(response_event, f"combat-{uuid.uuid4().hex[:12]}",
                                             breach_case_id=command.case_id, verify_scope=True,
-                                            operator_relock=not command.automatic)
+                                            operator_relock=not command.automatic,
+                                            case_proof=proof if correlated else None)
                 if action is None or action.details.get("lockdown_scope_verified") is not True:
                     self._finish_breach_command(command, "unknown" if self._mutation_blocked else "held",
                         self._lockdown_policy_reason or "All-interface host isolation could not be verified; review response receipts.")
@@ -1700,14 +1854,47 @@ class AdversaryCombat(BaseModule):
                 policy = replace(baseline_policy, mode="maximum", process_action="terminate",
                                  block_network=False, quarantine_files=False, isolate_host=False,
                                  activate_honeypots=False)
-                actions = self._act_on_process(command.event.details.get("pid"), policy, command.event,
+                if correlated and not self._case_process_running(command.target):
+                    self._finish_breach_command(command, "absent", "The exact process generation is no longer running; nothing was terminated.")
+                    return
+                actions = self._act_on_process(response_event.details.get("pid"), policy, response_event,
                                                f"combat-{uuid.uuid4().hex[:12]}",
                                                allowed_actions=frozenset({"terminate_process"}),
                                                expected_policy=baseline_policy) or []
-                applied = any(action.action == "terminate_process" and action.status == "applied"
-                              and action.details.get("postcondition_verified") is True for action in actions)
-                self._finish_breach_command(command, "applied" if applied else "held",
-                    "Exact native process retirement verified." if applied else "Exact process identity, policy or retirement could not verify.")
+                receipt = next((action for action in actions
+                                if action.action == "terminate_process" and action.status == "applied"
+                                and action.details.get("postcondition_verified") is True), None)
+                if receipt is not None:
+                    self._finish_breach_command(command, "applied", "Exact native process retirement verified.",
+                                                action_id=receipt.action_id)
+                else:
+                    self._finish_breach_command(command, "held", "Exact process identity, policy or retirement could not verify.")
+            elif command.action == "quarantine":
+                if not correlated or "quarantine_file" not in proof.authorized_actions:
+                    self._finish_breach_command(command, "held", "No exact observed file target is bound to this case.")
+                    return
+                if self.policy().quarantine_files is not True:
+                    self._finish_breach_command(command, "held", "File quarantine is disabled in the saved response policy.")
+                    return
+                path, digest = command.target
+                # The existing transaction refuses unless the pinned file's
+                # SHA-256 equals the observed digest carried by the request.
+                receipt = self._quarantine_file(path, response_event, f"combat-{uuid.uuid4().hex[:12]}")
+                if (receipt is not None and receipt.status == "applied"
+                        and receipt.details.get("postcondition_verified") is True
+                        and receipt.details.get("sha256") == digest):
+                    self._finish_breach_command(command, "applied", "Exact observed-hash file quarantine verified; Undo restores it from this receipt.",
+                                                action_id=receipt.action_id, undo_available=True)
+                elif self._mutation_blocked:
+                    self._finish_breach_command(command, "unknown", "File quarantine did not verify; review response receipts.")
+                else:
+                    try:
+                        present = os.path.lexists(path)
+                    except (OSError, ValueError):
+                        present = True
+                    self._finish_breach_command(command, "held" if present else "absent",
+                        "The file no longer matches its observed SHA-256, is protected, or quarantine could not verify; nothing was moved."
+                        if present else "The observed file is no longer at this path; nothing was moved.")
         except Exception as error:
             self._finish_breach_command(command, "unknown", f"Response or durable operator preference requires review ({type(error).__name__}).")
 
@@ -6814,17 +7001,26 @@ $policy=New-Object -ComObject HNetCfg.FwPolicy2
 
     def _isolate_host(self, event: Event, combat_id: str, *,
                       breach_case_id: str = "", verify_scope: bool = False,
-                      operator_relock: bool = False) -> CombatAction | None:
+                      operator_relock: bool = False, case_proof: Any = None) -> CombatAction | None:
         from angerona.core.breach_state import protect_authority, verified_breach
         if not self._host_mutation_allowed():
             return None
-        historical = verified_breach(event, self._bus, getattr(self._manager, "modules", {}), require_fresh=False)
-        # A lifted case remains suppressed when the ordinary Maximum queue
-        # encounters an older copy. Expiry must never downgrade it to the
-        # legacy isolation path and thereby bypass the operator's decision.
-        if historical is not None and self._breach_is_lifted(historical.case_id) and not operator_relock:
-            return None
-        proof = verified_breach(event, self._bus, getattr(self._manager, "modules", {}))
+        if case_proof is not None:
+            # A correlated case is isolated only by the explicit operator
+            # request its worker has just re-verified, never automatically.
+            from angerona.core.incidents import VerifiedCase
+            if (type(case_proof) is not VerifiedCase or operator_relock is not True
+                    or verify_scope is not True or case_proof.case_id != breach_case_id):
+                return None
+            historical = proof = case_proof
+        else:
+            historical = verified_breach(event, self._bus, getattr(self._manager, "modules", {}), require_fresh=False)
+            # A lifted case remains suppressed when the ordinary Maximum queue
+            # encounters an older copy. Expiry must never downgrade it to the
+            # legacy isolation path and thereby bypass the operator's decision.
+            if historical is not None and self._breach_is_lifted(historical.case_id) and not operator_relock:
+                return None
+            proof = verified_breach(event, self._bus, getattr(self._manager, "modules", {}))
         if historical is not None and proof is None:
             return None
         if proof is not None:

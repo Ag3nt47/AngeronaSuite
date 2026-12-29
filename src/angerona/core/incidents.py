@@ -18,6 +18,12 @@ a score or hold an incident open forever.
 """
 from __future__ import annotations
 
+import copy
+import hashlib
+import ipaddress
+import json
+import math
+import re
 import threading
 import time
 from collections import deque
@@ -143,6 +149,431 @@ class IncidentCorrelator:
             lines.append(f"    {time.strftime('%H:%M:%S', time.localtime(ts))} "
                          f"[{Severity(sev).label:<8}] {mod}: {msg}")
         return "\n".join(lines)
+
+
+# ── multi-stage case rule ────────────────────────────────────────────────────
+#
+# Time adjacency alone never creates a case. The burst correlator above only
+# groups alerts for an analyst's convenience. A *multi-stage case* is a much
+# stricter, separately verified object that the breach-review controller may
+# latch. Every lead must be a signed HIGH/CRITICAL active alert published by a
+# registered built-in detector instance, and the group must satisfy every
+# threshold below. A case is evidence for review: it authorizes no host action.
+CASE_WINDOW_SECONDS = 120.0          # largest gap between consecutive leads
+CASE_MIN_MODULES = 4                 # distinct detector modules
+CASE_MIN_STAGES = 3                  # distinct ATT&CK tactics / attack stages
+CASE_MIN_CRITICAL = 1                # either this many CRITICAL leads ...
+CASE_MIN_HIGH = 2                    # ... or this many HIGH-or-above leads
+CASE_LEAD_MIN_SEVERITY = Severity.HIGH
+CASE_LEAD_MAX_AGE_SECONDS = 30.0     # a lead must be fresh when it is admitted
+CASE_MAX_LEADS = 16                  # bounded evidence per case
+_CASE_TEXT_LIMIT = 400
+_CASE_ID = re.compile(r"[0-9a-f]{32}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_TECHNIQUE = re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?\Z")
+# Response and review layers summarize other detectors; they are never leads.
+_NON_LEAD_MODULES = frozenset({
+    "Adversary Combat", "Active Response SOAR", "SOAR Automation",
+    "Scan Center", "Automatic Scan",
+})
+# ATT&CK technique prefix -> tactic. A lead's own technique wins over the
+# producer default below; an unmapped lead has no stage and is not a lead.
+_TECHNIQUE_STAGE = {
+    "T1566": "initial-access",
+    "T1059": "execution", "T1203": "execution", "T1204": "execution", "T1047": "execution",
+    "T1037": "persistence", "T1053": "persistence", "T1543": "persistence",
+    "T1546": "persistence", "T1547": "persistence", "T1574": "persistence",
+    "T1027": "defense-evasion", "T1055": "defense-evasion", "T1070": "defense-evasion",
+    "T1218": "defense-evasion", "T1562": "defense-evasion",
+    "T1003": "credential-access", "T1552": "credential-access",
+    "T1555": "credential-access", "T1558": "credential-access",
+    "T1021": "lateral-movement", "T1091": "lateral-movement",
+    "T1071": "command-and-control", "T1090": "command-and-control",
+    "T1095": "command-and-control", "T1105": "command-and-control",
+    "T1568": "command-and-control", "T1572": "command-and-control",
+    "T1041": "exfiltration", "T1048": "exfiltration", "T1567": "exfiltration",
+    "T1485": "impact", "T1486": "impact", "T1490": "impact",
+}
+_MODULE_STAGE = {
+    "Process Monitor": "execution",
+    "ETW Real-Time Process Sensor": "execution",
+    "AMSI Bridge": "execution",
+    # Both observe the same dropped payload, so together they are one stage.
+    "File Integrity Monitor": "payload-delivery",
+    "YARA Scanner": "payload-delivery",
+    "Persistence Sweep": "persistence",
+    "Memory Injection Scanner": "defense-evasion",
+    "LSASS Credential-Access Guard": "credential-access",
+    "C2 Beacon Detector": "command-and-control",
+    "Ransomware Heuristics": "impact",
+    "Shadow-Copy / Recovery Tamper Guard": "impact",
+}
+_REMOTE_KEYS = ("remote_ip", "destination_ip", "dest_ip", "dst_ip", "remote", "ip", "raddr")
+_BIRTH_KEYS = ("process_create_time", "pid_create_time", "create_time", "process_start_time")
+_NAME_KEYS = ("name", "process_name")
+_IMAGE_KEYS = ("exe", "image", "process_path")
+
+
+def lead_technique(details) -> str:
+    """Return the lead's own ATT&CK technique id, or '' when it names none."""
+    if type(details) is not dict:
+        return ""
+    for key in ("mitre", "technique", "mitre_technique"):
+        value = details.get(key)
+        if type(value) is str and _TECHNIQUE.fullmatch(value.strip().upper()):
+            return value.strip().upper()
+    return ""
+
+
+def lead_stage(module: str, technique: str = "") -> str:
+    """Map one lead to an ATT&CK tactic / attack stage; '' means unmapped."""
+    if technique:
+        stage = _TECHNIQUE_STAGE.get(technique.split(".", 1)[0])
+        if stage:
+            return stage
+    return _MODULE_STAGE.get(module, "")
+
+
+@dataclass(frozen=True)
+class CaseLead:
+    """One verified alert. ``event`` is the detached signed original."""
+
+    module: str
+    severity: int
+    message: str
+    ts: float
+    technique: str
+    stage: str
+    signature: str
+    event: Event
+
+
+@dataclass(frozen=True)
+class CaseTargets:
+    """Typed targets copied only from the leads' own details.
+
+    ``processes`` are exact generations ``(pid, process_create_time, name)``,
+    ``files`` are ``(path, observed_content_sha256)`` and ``remote_ips`` are
+    literal addresses. Nothing is inferred from message text.
+    """
+
+    processes: tuple = ()
+    files: tuple = ()
+    remote_ips: tuple = ()
+
+
+@dataclass(frozen=True)
+class MultiStageCase:
+    case_id: str
+    opened_at: float
+    leads: tuple
+    targets: CaseTargets
+    modules: tuple
+    stages: tuple
+
+
+@dataclass(frozen=True)
+class VerifiedCase:
+    """A re-verified case and the exact actions an operator may request.
+
+    This is still not permission to mutate the host: operator approval,
+    installed Protect authority, saved policy and the exact live target are
+    checked again by the response worker.
+    """
+
+    case_id: str
+    case: MultiStageCase
+    authorized_actions: frozenset
+
+
+def _event_signature(event: Event) -> str:
+    return str(getattr(event, "hmac_sig", "") or getattr(event, "mesh_sig", "") or "")
+
+
+def _lead_birth(details: dict):
+    for key in _BIRTH_KEYS:
+        value = details.get(key)
+        if value in (None, ""):
+            continue
+        if type(value) in (int, float) and math.isfinite(value) and value > 0:
+            return float(value)
+        return None      # A malformed birth time is unknown, never a target.
+    return None
+
+
+def _lead_name(details: dict) -> str:
+    for key in _NAME_KEYS:
+        value = details.get(key)
+        if type(value) is str and value.strip():
+            return " ".join(value.split())[:120]
+    for key in _IMAGE_KEYS:
+        value = details.get(key)
+        if type(value) is str and value.strip():
+            return value.replace("\\", "/").rsplit("/", 1)[-1][:120]
+    return ""
+
+
+def lead_remote_ips(details) -> tuple:
+    """Literal peer addresses named by one lead (``host:port`` is accepted)."""
+    found = []
+    if type(details) is not dict:
+        return ()
+    for key in _REMOTE_KEYS:
+        raw = details.get(key)
+        if type(raw) is not str or not raw.strip():
+            continue
+        value = raw.strip()
+        candidates = [value.strip("[]")]
+        if value.startswith("[") and "]:" in value:
+            candidates.append(value[1:value.index("]:")])
+        elif value.count(":") == 1:
+            candidates.append(value.rsplit(":", 1)[0])
+        for candidate in candidates:
+            try:
+                address = str(ipaddress.ip_address(candidate))
+            except ValueError:
+                continue
+            if address not in found:
+                found.append(address)
+            break
+    return tuple(found)
+
+
+def harvest_targets(leads) -> CaseTargets:
+    """Collect exact response targets from the leads' own details only."""
+    processes, files, remotes, conflicted = [], [], [], set()
+    for lead in leads:
+        details = lead.event.details if type(lead.event.details) is dict else {}
+        pid = details.get("pid")
+        birth = _lead_birth(details)
+        if type(pid) is int and 0 < pid <= 0xFFFFFFFF and birth is not None:
+            if not any(row[0] == pid and abs(row[1] - birth) <= 0.001 for row in processes):
+                processes.append((pid, birth, _lead_name(details)))
+        path = details.get("path")
+        digest = details.get("observed_content_sha256")
+        if (type(path) is str and 0 < len(path) <= 1024 and "\x00" not in path
+                and type(digest) is str and _SHA256.fullmatch(digest)):
+            if path in conflicted:
+                pass
+            elif not any(row[0] == path for row in files):
+                files.append((path, digest))
+            elif (path, digest) not in files:
+                # Two leads disagree about one path's bytes: neither is exact.
+                conflicted.add(path)
+                files = [row for row in files if row[0] != path]
+        for address in lead_remote_ips(details):
+            if address not in remotes:
+                remotes.append(address)
+    return CaseTargets(tuple(processes[:16]), tuple(files[:16]), tuple(remotes[:16]))
+
+
+def case_qualifies(leads) -> tuple:
+    """Apply the documented thresholds. Returns ``(qualifies, reason)``."""
+    leads = tuple(leads)
+    if not leads or len(leads) > CASE_MAX_LEADS:
+        return False, "no bounded lead group"
+    ordered = sorted(lead.ts for lead in leads)
+    if any(later - earlier > CASE_WINDOW_SECONDS for earlier, later in zip(ordered, ordered[1:])):
+        return False, "leads are not within one correlation window"
+    if any(lead.severity < int(CASE_LEAD_MIN_SEVERITY) or not lead.stage for lead in leads):
+        return False, "a lead is below the severity floor or has no attack stage"
+    modules = {lead.module for lead in leads}
+    if len(modules) < CASE_MIN_MODULES:
+        return False, f"fewer than {CASE_MIN_MODULES} distinct detector modules"
+    critical = sum(1 for lead in leads if lead.severity >= int(Severity.CRITICAL))
+    high = sum(1 for lead in leads if lead.severity >= int(Severity.HIGH))
+    if critical < CASE_MIN_CRITICAL and high < CASE_MIN_HIGH:
+        return False, "severity threshold not met"
+    if len({lead.stage for lead in leads}) < CASE_MIN_STAGES:
+        return False, f"fewer than {CASE_MIN_STAGES} distinct attack stages"
+    return True, "multi-stage case"
+
+
+def case_identity(leads) -> str:
+    """Stable id: bound to the earliest lead, so later leads never rename it."""
+    anchor = leads[0]
+    raw = json.dumps({"module": anchor.module, "signature": anchor.signature, "ts": anchor.ts},
+                     sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(b"angerona-multistage-case-v1\0" + raw).hexdigest()[:32]
+
+
+def _builtin_detector(modules, name):
+    """Return the registered built-in detector instance for ``name``, or None."""
+    from angerona.core.module_base import BaseModule
+
+    producer = modules.get(name) if isinstance(modules, dict) else None
+    if (name in _NON_LEAD_MODULES or not isinstance(producer, BaseModule)
+            or producer.name != name
+            or not type(producer).__module__.startswith("angerona.modules.")
+            or type(producer).__module__ == "angerona.modules.adversary_combat"
+            or getattr(producer, "_angerona_origin", None) != "builtin"):
+        return None
+    return producer
+
+
+def _detector_receipt_ok(producer, event) -> bool:
+    """Consult the detector's own retained-observation verifier, if it has one.
+
+    A bus signature identifies a ledger entry, not the code path that produced
+    it. Detectors that retain per-observation receipts (for example the YARA
+    scanner) must still vouch for the exact event; a generic ``emit`` from the
+    same module, or a receipt from an earlier detector generation, is refused.
+    """
+    verifier = getattr(producer, "verify_detection_event", None)
+    if not callable(verifier):
+        return True
+    try:
+        return verifier(event) is True
+    except Exception:
+        return False
+
+
+def _lead_content_ok(event) -> bool:
+    from angerona.core.eventbus import is_remote_observe_only
+    from angerona.core.threat import event_disposition
+
+    if (type(event) is not Event or type(event.severity) is not Severity
+            or event.severity < CASE_LEAD_MIN_SEVERITY or type(event.module) is not str
+            or type(event.message) is not str or type(event.details) is not dict
+            or type(event.ts) not in (int, float) or not math.isfinite(event.ts)
+            or not _event_signature(event)):
+        return False
+    details = event.details
+    if is_remote_observe_only(event) or details.get("observation_only") is True:
+        return False
+    if any(details.get(key) for key in ("practice", "training", "simulated", "synthetic", "imported")):
+        return False
+    return event_disposition(event) == "active"
+
+
+def make_lead(event: Event) -> CaseLead | None:
+    """Project one signed event into a lead, or None when it has no stage."""
+    if not _lead_content_ok(event):
+        return None
+    technique = lead_technique(event.details)
+    stage = lead_stage(event.module, technique)
+    if not stage:
+        return None
+    return CaseLead(event.module, int(event.severity), " ".join(event.message.split())[:_CASE_TEXT_LIMIT],
+                    float(event.ts), technique, stage, _event_signature(event), copy.deepcopy(event))
+
+
+def verified_case_lead(bus, manager, revision: int, event: Event, *, now=None) -> CaseLead | None:
+    """Admit one fresh priority-lane publication from a live built-in detector.
+
+    ``revision`` is the bus's own priority-lane revision for this exact event
+    object. Provenance comes from the bus (the publishing module instance or a
+    live mesh receipt), never from the module name written in the event.
+    """
+    try:
+        lead = make_lead(event)
+        if lead is None or not getattr(bus, "integrity_enabled", False):
+            return None
+        age = (time.time() if now is None else now) - event.ts
+        if not -1 <= age <= CASE_LEAD_MAX_AGE_SECONDS:
+            return None
+        producer = _builtin_detector(getattr(manager, "modules", None), event.module)
+        if (producer is None or getattr(producer, "_bus", None) is not bus
+                or getattr(producer, "status", "") != "running"):
+            return None
+        if (bus.verified_local_alert(revision, event, producer) is not True
+                or not _detector_receipt_ok(producer, event)):
+            return None
+        return lead
+    except Exception:
+        return None      # Unverifiable evidence is simply not a lead.
+
+
+def verify_case(case, bus, modules) -> VerifiedCase | None:
+    """Re-verify a retained case before any operator-requested response.
+
+    Every lead's signature is checked again on the live bus, every producer
+    must still be a registered built-in detector, and the rule, identity and
+    targets are recomputed from the signed originals. Age is deliberately not
+    a criterion here: the caller must re-validate each exact live target.
+    """
+    try:
+        if (type(case) is not MultiStageCase or type(case.leads) is not tuple
+                or not 0 < len(case.leads) <= CASE_MAX_LEADS
+                or type(case.case_id) is not str or not _CASE_ID.fullmatch(case.case_id)
+                or not getattr(bus, "integrity_enabled", False)):
+            return None
+        rebuilt = []
+        for lead in case.leads:
+            if type(lead) is not CaseLead or bus.verify(lead.event) is not True:
+                return None
+            current = make_lead(lead.event)
+            producer = _builtin_detector(modules, lead.module)
+            if (current is None or producer is None or not _detector_receipt_ok(producer, lead.event)
+                    or (current.module, current.severity, current.ts, current.signature, current.stage)
+                    != (lead.module, lead.severity, lead.ts, lead.signature, lead.stage)):
+                return None
+            rebuilt.append(current)
+        if (len({lead.signature for lead in rebuilt}) != len(rebuilt)
+                or not case_qualifies(rebuilt)[0] or case_identity(rebuilt) != case.case_id):
+            return None
+        targets = harvest_targets(rebuilt)
+        if targets != case.targets:
+            return None
+        actions = {"isolate_host"}
+        if targets.processes:
+            actions.add("terminate_process")
+        if targets.files:
+            actions.add("quarantine_file")
+        return VerifiedCase(case.case_id, case, frozenset(actions))
+    except Exception:
+        return None
+
+
+class MultiStageCaseBuilder:
+    """Group already-verified leads; emit a case only when the rule is met.
+
+    The caller owns provenance (:func:`verified_case_lead`). This class owns
+    only the documented grouping rule and bounded memory, and performs no I/O.
+    """
+
+    def __init__(self) -> None:
+        self._recent: Deque[CaseLead] = deque(maxlen=CASE_MAX_LEADS * 4)
+        self._open: Optional[MultiStageCase] = None
+        self._seen: Deque[str] = deque(maxlen=256)
+
+    def add(self, lead: CaseLead) -> Optional[MultiStageCase]:
+        """Record one lead. Returns the new or extended case, else None."""
+        if type(lead) is not CaseLead or lead.signature in self._seen:
+            return None
+        self._seen.append(lead.signature)
+        current = self._open
+        if current is not None:
+            if abs(lead.ts - current.leads[-1].ts) <= CASE_WINDOW_SECONDS:
+                if len(current.leads) >= CASE_MAX_LEADS:
+                    return None
+                leads = (*current.leads, lead)
+                self._open = MultiStageCase(
+                    current.case_id, current.opened_at, leads, harvest_targets(leads),
+                    tuple(sorted({item.module for item in leads})),
+                    tuple(sorted({item.stage for item in leads})))
+                return self._open
+            self._open = None
+        while self._recent and lead.ts - self._recent[0].ts > CASE_WINDOW_SECONDS * CASE_MAX_LEADS:
+            self._recent.popleft()
+        self._recent.append(lead)
+        # Keep only the trailing run whose consecutive gaps fit the window.
+        ordered = sorted(self._recent, key=lambda item: item.ts)
+        run = [ordered[-1]]
+        for earlier in reversed(ordered[:-1]):
+            if run[0].ts - earlier.ts > CASE_WINDOW_SECONDS:
+                break
+            run.insert(0, earlier)
+        run = run[-CASE_MAX_LEADS:]
+        if not case_qualifies(run)[0]:
+            return None
+        leads = tuple(run)
+        self._recent.clear()
+        self._open = MultiStageCase(
+            case_identity(leads), lead.ts, leads, harvest_targets(leads),
+            tuple(sorted({item.module for item in leads})),
+            tuple(sorted({item.stage for item in leads})))
+        return self._open
 
 
 # ── process-wide singleton (app.py subscribes it; console/GUI read it) ───────
