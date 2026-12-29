@@ -2,13 +2,28 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.16.4** · **29 December 2026**
+Current source maintenance **1.17.0** · **29 December 2026**
 
-[Latest 1.16.4 source companion](releases/v1.16.4.md) · [1.16.3 source preview](releases/v1.16.3.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.17.0 source companion](releases/v1.17.0.md) · [1.16.4 source preview](releases/v1.16.4.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
-The Word/PDF manual edition is older: **1.15.0** · **9 November 2026**. The body below is an exact readable export of that edition, not a rewritten 1.16.4 Word manual. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
+The Word/PDF manual covers **1.15.0** · **9 November 2026**. The readable export of that edition follows the source notes below. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
+
+**1.17.0 homelab update · December 29, 2026**
+
+Open **Flow** to compare a one-second burst with the ten-second average.
+Both rates count EventBus publications even after older events leave the
+recent history. A recorder rejection means the recorder refused a delivery.
+Other subscribers may still have received it.
+
+Hover over the droplet in the dashboard status bar to check the current
+engine. Click the droplet and select **Use experimental Blood** to switch
+it on for this session. A filled red droplet means the Blood WebAssembly
+module is handling Flow counts. If an amber warning appears, Python has
+taken over. Hover to read the reason. Clear the check mark to return to
+the default outlined droplet and Python. See the
+[setup and comparison results](releases/v1.17.0.md).
 
 **1.16.4 homelab update · December 29, 2026**
 

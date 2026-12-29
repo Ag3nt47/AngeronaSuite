@@ -1898,6 +1898,19 @@ class AsyncFlightRecorder:
                 return False
             return self._start_missing_workers_locked()
 
+    def flow_snapshot(self) -> dict[str, int] | None:
+        """Sample only in-memory admission counters, without probing the spool."""
+        if not self._metrics_lock.acquire(blocking=False):
+            return None
+        try:
+            return {
+                "queue_depth": self._queue.qsize(),
+                "overflow_queue_depth": self._overflow_queue.qsize(),
+                "admission_rejected": self._admission_rejected,
+            }
+        finally:
+            self._metrics_lock.release()
+
     def recovery_snapshot(self) -> dict:
         """Read worker availability and cumulative failures without disk I/O."""
         with self._state_lock:

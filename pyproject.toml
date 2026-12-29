@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "angerona"
-version = "1.16.4"
+version = "1.17.0"
 description = "Local-first endpoint security suite for Windows, macOS, and Linux."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -103,6 +103,7 @@ where = ["src"]
 include = ["angerona*"]
 
 [tool.setuptools.package-data]
+"angerona.core" = ["flow_counts.wasm"]
 "angerona.core._source_tomli" = ["LICENSE"]
 
 [tool.ruff]

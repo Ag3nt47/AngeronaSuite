@@ -1,3 +1,18 @@
+**1.17.0 homelab update · December 29, 2026**
+
+Open **Flow** to compare a one-second burst with the ten-second average.
+Both rates count EventBus publications even after older events leave the
+recent history. A recorder rejection means the recorder refused a delivery.
+Other subscribers may still have received it.
+
+Hover over the droplet in the dashboard status bar to check the current
+engine. Click the droplet and select **Use experimental Blood** to switch
+it on for this session. A filled red droplet means the Blood WebAssembly
+module is handling Flow counts. If an amber warning appears, Python has
+taken over. Hover to read the reason. Clear the check mark to return to
+the default outlined droplet and Python. See the
+[setup and comparison results](releases/v1.17.0.md).
+
 **1.16.4 homelab update · December 29, 2026**
 
 [Ollama startup](releases/v1.16.4.md) now checks registered installation

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.17.0 — Flow rates and experimental Blood telemetry (2026-12-29)
+
+- Count EventBus publications over one and ten seconds independently of
+  retained event history. This removes the 40 events/second display ceiling.
+- Show recorder queue and rejection counters when available. Retire the
+  estimated pipeline delays and synthetic drop counter.
+- Offer an optional Blood WebAssembly counter for Flow. Hover over the status
+  bar droplet for its state or click to change engines for the session.
+  Python remains the default and fallback. Protection decisions stay in Python.
+- See [setup and validation](docs/releases/v1.17.0.md).
+
 ## 1.16.4 — Ollama startup compatibility (2026-12-29)
 
 - Check registered Ollama directory names with the Windows path API on

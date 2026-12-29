@@ -58,11 +58,33 @@ class _AuditCount:
 _audit_cache: _AuditCount | None = None
 _audit_lock = threading.Lock()
 
-# ── Pipeline telemetry — persistent across refreshes ─────────────────────────
-# Events are shed (sampled) once the 10-s EPS exceeds this threshold.
-# MTM absorbs >80 % of duplicates so effective load is usually well below it.
-_DROP_EPS_THRESHOLD: float = 80.0
-_dropped_events: int       = 0   # cumulative dropped/sampled events since startup
+# Numeric projections only. Missing samples stay distinct from observed zeros.
+_RECORDER_COUNTS = ("queue_depth", "overflow_queue_depth", "admission_rejected")
+_MAX_SAFE_INTEGER = (1 << 53) - 1  # Also representable on the web canvas.
+
+
+def _valid_count(value: object) -> bool:
+    return type(value) is int and 0 <= value <= _MAX_SAFE_INTEGER
+
+
+def _pipeline(manager, bus) -> dict[str, int | None]:
+    """Measure intake independently of history eviction or the refresh cadence."""
+    try:
+        ten, one, priority = bus.flow_counts()
+        if (not all(_valid_count(n) for n in (ten, one, priority))
+                or one > ten or priority > ten):
+            raise ValueError("invalid publication counters")
+    except Exception:
+        ten = one = priority = None
+    sample = {"events_10s": ten, "events_1s": one, "priority_10s": priority}
+    try:
+        view = manager.flow_recorder_status()
+        recorder = {name: view[name] for name in _RECORDER_COUNTS}
+        if not all(_valid_count(n) for n in recorder.values()):
+            raise ValueError("invalid recorder counters")
+    except Exception:
+        recorder = dict.fromkeys(_RECORDER_COUNTS)
+    return {**sample, **recorder}
 
 
 def _audit_line_count(path) -> int:
@@ -150,24 +172,15 @@ def _running(manager, names) -> tuple[int, int]:
 
 
 def build_metrics(manager, bus, config) -> dict:
-    """Return live metrics keyed to the six-step flowchart nodes.
+    """Return the six display nodes and independent bus and recorder counts."""
+    now = time.time()
+    pipeline = _pipeline(manager, bus)
+    ten, one, priority = (pipeline[k] for k in ("events_10s", "events_1s", "priority_10s"))
 
-    The returned dict also carries a ``pipeline`` key with per-edge latency and
-    queue-depth data consumed by FlowWindow to update edge labels in real time.
-    """
-    global _dropped_events
-
-    now    = time.time()
-    recent = bus.recent(400)
-
-    # 10-second EPS — baseline throughput
-    eps    = round(len([e for e in recent if now - e.ts <= 10]) / 10.0, 1)
-    # 1-second EPS — burst / spike detection (GIL-bound queue reality)
-    eps_1s = round(len([e for e in recent if now - e.ts <= 1])  /  1.0, 1)
-
+    # Recent event details are used only for the existing threat label.
     try:
         from angerona.core.threat import threat_label
-        threat, _ = threat_label(recent)
+        threat, _ = threat_label(bus.recent(400))
     except Exception:
         threat = "?"
     hw = _hw()
@@ -191,49 +204,26 @@ def build_metrics(manager, bus, config) -> dict:
     except Exception:
         pass
 
-    # ── Pipeline backpressure model ──────────────────────────────────────────
-    # burst_excess: events/s arriving above the sustained baseline — these pile
-    # up in the EventBus ring before MTM de-duplicates them (~80 % token cut).
-    burst_excess = max(0.0, eps_1s - eps)
-    queue_depth  = int(burst_excess * 0.5)   # rough pending-event accumulation
-
-    # Per-edge end-to-end latency (ms): base processing cost + GIL queue penalty.
-    #   CAPTURE→DETECT  8 ms base  (+1.5 ms per queued event)
-    #   DETECT→TRIAGE  15 ms base  (+3.0 ms per queued event — Ollama pre-warm)
-    cap_det_ms = round(8.0  + queue_depth * 1.5, 1)
-    det_tri_ms = round(15.0 + queue_depth * 3.0, 1)
-
-    # Accumulate sampled/dropped events when sustained EPS exceeds saturation.
-    # BL-11 resilience: the pipeline sheds events rather than blocking the bus.
-    if eps > _DROP_EPS_THRESHOLD:
-        _dropped_events += int(eps - _DROP_EPS_THRESHOLD)
-
     def node(state, metrics):
         return {"state": "err" if state else "ok", "metrics": metrics}
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at_epoch": now,
         "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
         "live":      True,
-        # ── Per-edge pipeline telemetry ─────────────────────────────────────
-        # Consumed by FlowWindow._refresh() to update edge label text in-place.
-        "pipeline": {
-            "cap_det": {"queue": queue_depth,           "latency_ms": cap_det_ms},
-            "det_tri": {"queue": max(0, queue_depth // 2), "latency_ms": det_tri_ms},
-            "dropped": _dropped_events,
-        },
+        "pipeline": pipeline,
         "nodes": {
             # ① CAPTURE
             "capture": node(s_up == 0, {
-                "Events/sec": eps,
-                "Queue depth": queue_depth,
+                "Events/sec": ten / 10 if ten is not None else "unavailable",
+                "Last second": one if one is not None else "unavailable",
                 "Sensors up":  f"{s_up}/{s_tot}",
             }),
             # ② DETECT
             "detect": node(False, {
                 "Detectors up": f"{d_up}/{d_tot}",
-                "Queue depth":  max(0, queue_depth // 2),
+                "High/critical per sec": priority / 10 if priority is not None else "unavailable",
                 "Modules total": run_total,
             }),
             # ③ AI TRIAGE

@@ -1,11 +1,28 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.16.4
+Version: 1.17.0
 Date: 2026-12-29
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.16.4 — Ollama startup compatibility)
+## LATEST (v1.17.0 — Flow counters and experimental Blood)
+
+- Read docs/releases/v1.17.0.md. The status bar drop enables Blood for the
+  current session only. Python is the default and handles the same snapshot
+  after a failure. Only fixed-size numeric counters enter the WebAssembly
+  module in src/angerona/core/flow_counts.wasm. Rebuild it from native/blood
+  and verify the pinned digest when changing the implementation.
+- Keep signing, admission, evidence, alerts, policy and response in Python.
+  Never load a user-supplied DLL or install a compiler from the toggle.
+  Windows uses the same portable guest when the runtime is supported.
+- EventBus.flow_counts uses monotonic 10 ms publication buckets independent
+  of recent history. Report recorder rejections separately from publication
+  counts. Unknown queue or rejection metrics must remain unknown.
+- Run tools/benchmark_blood_flow.py for local comparisons. Report both
+  reducer and signed publish costs. Do not infer endpoint protection or
+  production capacity from a synthetic run.
+
+## PREVIOUS (v1.16.4 — Ollama startup compatibility)
 
 - Read docs/releases/v1.16.4.md. Validate registered installation components
   with Windows path semantics on every host. Keep package and publisher

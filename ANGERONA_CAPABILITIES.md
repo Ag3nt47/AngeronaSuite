@@ -1,11 +1,17 @@
 # Angerona Capabilities
 
-Current development version: **v1.16.4**. This is a present-tense capability and boundary
+Current development version: **v1.17.0**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+The [1.17.0 Flow update](docs/releases/v1.17.0.md) tracks one-second and
+ten-second publication rates independently of event history. Recorder
+rejections refer to that subscriber alone. The status bar droplet lets
+you try the Blood WebAssembly counter for the current session. Python
+remains available for counting and retains all protection decisions.
 
 The [1.16.1 source-session STOP update](docs/releases/v1.16.1.md) separates
 ordinary-user Windows shutdown from protected installed-service authority. The

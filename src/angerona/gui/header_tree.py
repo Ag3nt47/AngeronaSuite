@@ -453,6 +453,10 @@ class HeaderTreePanel(QFrame):
     def caption(self) -> str:
         return self._caption.text() if self._caption is not None else ""
 
+    def set_caption(self, text: str) -> None:
+        if self._caption is not None:
+            self._caption.setText(text)
+
     def height_for(self, width: int) -> int:
         """The panel's height at ``width``; fixes the wrapped caption to it."""
         if self._caption is not None:
@@ -587,6 +591,16 @@ class HeaderTreeMenu(QObject):
 
     def is_pinned(self) -> bool:
         return self._open is not None and self._pinned
+
+    def refresh_caption(self, trigger, text: str) -> None:
+        """Keep a live status description current even while the tree is pinned."""
+        panel = self._panels[trigger]
+        panel.set_caption(text)
+        if self._open is trigger:
+            panel.sync(self._attention)
+            width = panel.width()
+            panel.resize(width, panel.height_for(width))
+            panel.move(self._origin(trigger, panel, width))
 
     # ── attention ───────────────────────────────────────────────────────────
     def set_attention(self, source: QObject, text: str = "") -> None:
@@ -847,6 +861,10 @@ class ButtonTreeMenu(QObject):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt signature
         if event.type() == QEvent.Show:
             self.menu()
+        elif event.type() == QEvent.ToolTipChange and self._menu is not None:
+            from angerona.gui.netrunner_tip import plain_description
+
+            self._menu.refresh_caption(self._button, plain_description(self._button.toolTip()))
         return False
 
 

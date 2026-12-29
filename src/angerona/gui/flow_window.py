@@ -13,6 +13,7 @@ Pan by dragging, zoom with the mouse wheel.
 """
 from __future__ import annotations
 
+from angerona.gui.async_snapshot import AsyncSnapshot
 from angerona.gui.presentation_timer import PresentationTimer
 
 import math
@@ -106,7 +107,7 @@ _GROUP = {
     "harden":  "#166534",   # green-800   — self-hardening
 }
 
-# Short annotation shown mid-edge
+# Short annotation shown when hovering an arrow
 _EDGE_LABELS: dict[tuple[str, str], str] = {
     ("capture", "detect"):  "events",
     ("detect",  "triage"):  "alerts",
@@ -133,8 +134,9 @@ class _NodeItem(QGraphicsRectItem):
         title_text = parts[0]
         sub_text = parts[1] if len(parts) > 1 else ""
 
-        # Title — step number + name, bold white
-        t = QGraphicsTextItem(title_text, self)
+        # Keep the Python wrappers alive alongside the badge. PySide may
+        # otherwise collect the two text items while the node is still visible.
+        self._title = t = QGraphicsTextItem(title_text, self)
         t.setDefaultTextColor(QColor("#ffffff"))
         t.setFont(QFont("Segoe UI", 12, QFont.Bold))
         t.setTextWidth(_NW - 10)
@@ -142,7 +144,7 @@ class _NodeItem(QGraphicsRectItem):
 
         # Subtitle — module list, visible on body area
         if sub_text:
-            s = QGraphicsTextItem(sub_text, self)
+            self._subtitle = s = QGraphicsTextItem(sub_text, self)
             s.setDefaultTextColor(QColor("#cbd5e1"))
             s.setFont(QFont("Segoe UI", 8))
             s.setTextWidth(_NW - 10)
@@ -248,6 +250,11 @@ class FlowWindow(QDialog):
         row.addWidget(tele_toggle); row.addWidget(sentinel); row.addWidget(fit); row.addWidget(close)
         root.addLayout(row)
 
+        self._metrics_reader = AsyncSnapshot(
+            self, self._prepare_metrics, self._apply_metrics, name="FlowViewMetrics",
+            status=self._metrics_status,
+        )
+        self._refresh_counts({})
         self._timer = PresentationTimer(self)
         self._timer.timeout.connect(self._refresh)
         self._timer.start(2000)
@@ -315,28 +322,26 @@ class FlowWindow(QDialog):
         _scene_text("Run · Verify · Attack · Defend · Self-Harden  (live)",
                     8, False, "#64748b", 0, -38)
 
-        # edges first (under nodes); store label items so _refresh() can update them
-        self._edge_label_items: dict[tuple[str, str], QGraphicsTextItem | None] = {}
         for e in _EDGES:
             a, b = e[0], e[1]
             dashed = len(e) > 2 and e[2]
-            lbl = _EDGE_LABELS.get((a, b), "")
-            self._edge_label_items[(a, b)] = self._draw_edge(pos[a], pos[b], dashed, lbl)
+            self._draw_edge(pos[a], pos[b], dashed, _EDGE_LABELS.get((a, b), ""))
 
-        # ── Red "Dropped/Sampled" counter on the dashed loopback edge ────────
-        # Placed in the vertical gap (y ≈ 120–195) between SELF-HARDEN and CAPTURE.
-        # Both nodes sit at x=0, so the edge centre is at x = _NW/2, y = mid-gap.
-        harden_cy  = pos["harden"].y()  + _NH / 2   # 195 + 60 = 255
-        capture_cy = pos["capture"].y() + _NH / 2   #   0 + 60 =  60
-        edge_cx    = pos["harden"].x()  + _NW / 2   # 0 + 120 = 120
-        drop_my    = (harden_cy + capture_cy) / 2   # 157.5
-        self._drop_label = QGraphicsTextItem("Dropped/Sampled: 0")
-        self._drop_label.setDefaultTextColor(QColor("#ef4444"))
-        self._drop_label.setFont(QFont("Segoe UI", 8))
-        # Offset left of the edge line so it sits in the gap without overlapping
-        self._drop_label.setPos(edge_cx - 65, drop_my + 8)
-        self._drop_label.setZValue(3)
-        self.scene.addItem(self._drop_label)
+        # Intake and recorder counters have different scopes. Keep both out
+        # of the narrow inter-node arrows, where long labels obscure the flow.
+        self._intake = QGraphicsTextItem()
+        self._recorder = QGraphicsTextItem()
+        for label, y in ((self._intake, 132), (self._recorder, 156)):
+            label.setFont(QFont("Segoe UI", 9))
+            label.setDefaultTextColor(QColor("#cbd5e1"))
+            label.setZValue(3)
+            label.setPos(156, y)
+            self.scene.addItem(label)
+        self._intake.setToolTip("All bus publications. Priority includes HIGH and CRITICAL events.")
+        self._recorder.setToolTip(
+            "Queue sizes are current. Rejections count recorder admissions refused this session. "
+            "Other subscribers may still have received those events."
+        )
 
         # nodes on top
         for n in _NODES:
@@ -364,10 +369,8 @@ class FlowWindow(QDialog):
     def _draw_edge(
         self, a: QPointF, b: QPointF, dashed: bool,
         label: str = "", color: str = "#475569",
-    ) -> QGraphicsTextItem | None:
-        """Draw a bezier edge from node-centre a to node-centre b with an
-        arrowhead at the target boundary and an optional mid-edge label.
-        Returns the label QGraphicsTextItem so callers can update it live."""
+    ) -> None:
+        """Draw a curved arrow with its connection label on hover."""
         a0 = QPointF(a.x() + _NW / 2, a.y() + _NH / 2)
         b0 = QPointF(b.x() + _NW / 2, b.y() + _NH / 2)
 
@@ -417,31 +420,35 @@ class FlowWindow(QDialog):
             ah.setBrush(QBrush(QColor(color)))
             ah.setPen(QPen(Qt.NoPen))
             ah.setZValue(1)
+            ah.setToolTip(label)
             self.scene.addItem(ah)
 
-        # ── optional mid-edge label ───────────────────────────────────────
-        lbl_item: QGraphicsTextItem | None = None
-        if label:
-            mx = (a0.x() + b0.x()) / 2
-            my = (a0.y() + b0.y()) / 2
-            lbl_item = QGraphicsTextItem(label)
-            lbl_item.setDefaultTextColor(QColor("#94a3b8"))
-            lbl_item.setFont(QFont("Segoe UI", 8))
-            lbl_item.setPos(mx - 20, my - 10)
-            lbl_item.setZValue(3)
-            self.scene.addItem(lbl_item)
-        return lbl_item
+        # The grid has only 30 px between adjacent boxes. Show the
+        # connection's meaning on hover without covering the arrowheads.
+        edge_item.setToolTip(label)
 
     # ── live update ──────────────────────────────────────────────────────────
-    def _metrics(self) -> dict:
-        try:
+    def _prepare_metrics(self):
+        # Audit history and watchdog metadata may require disk reads. Keep
+        # the bounded reader independent from Qt, just like the canvas writer.
+        manager, bus, config = self.manager, self.bus, self.config
+
+        def read():
             from angerona.core import flow_metrics
-            return flow_metrics.build_metrics(self.manager, self.bus, self.config)
-        except Exception:
-            return {"nodes": {}}
+            return flow_metrics.build_metrics(manager, bus, config)
+
+        return read
+
+    def _metrics_status(self, state: str) -> None:
+        if state == "unavailable":
+            self._apply_metrics({})
+            self.status.setText("Flow metrics unavailable")
 
     def _refresh(self):
-        data = self._metrics()
+        self._metrics_reader.request()
+        self._refresh_tele_fast()
+
+    def _apply_metrics(self, data: dict):
         nodes = data.get("nodes", {})
         errs = 0
         for nid, item in self._items.items():
@@ -454,7 +461,9 @@ class FlowWindow(QDialog):
             if metrics:
                 k, v = next(iter(metrics.items()))
                 badge_col = "#ef4444" if state == "err" else "#4ade80"
-                item.set_metric(f"{k}: {v}", badge_col)
+                item.set_metric(f"{k}: {v}", "#94a3b8" if v == "unavailable" else badge_col)
+            else:
+                item.set_metric("unavailable", "#94a3b8")
         self._last = nodes
         self.status.setText(
             f"{len(self._items)} steps · {errs} in error · "
@@ -462,29 +471,33 @@ class FlowWindow(QDialog):
         if self._selected:
             self._render_detail(self._selected)
 
-        # ── Live pipeline metrics on edges ───────────────────────────────────
-        # pipeline key is added by flow_metrics.build_metrics(); absent on error.
-        pipeline = data.get("pipeline", {})
-        if pipeline and hasattr(self, "_edge_label_items"):
-            cap_det = pipeline.get("cap_det", {})
-            det_tri = pipeline.get("det_tri", {})
-            lbl_cd  = self._edge_label_items.get(("capture", "detect"))
-            lbl_dt  = self._edge_label_items.get(("detect",  "triage"))
-            if lbl_cd is not None:
-                q, ms = cap_det.get("queue", 0), cap_det.get("latency_ms", 0)
-                lbl_cd.setPlainText(f"events  Q:{q}  {ms}ms")
-            if lbl_dt is not None:
-                q, ms = det_tri.get("queue", 0), det_tri.get("latency_ms", 0)
-                lbl_dt.setPlainText(f"alerts  Q:{q}  {ms}ms")
-        if hasattr(self, "_drop_label"):
-            dropped = pipeline.get("dropped", 0) if pipeline else 0
-            self._drop_label.setPlainText(f"Dropped/Sampled: {dropped:,}")
+        self._refresh_counts(data.get("pipeline", {}))
 
-        self._refresh_tele_fast()
+    def _refresh_counts(self, pipeline: dict) -> None:
+        def display(key: str, *, rate: bool = False) -> str:
+            value = pipeline.get(key)
+            if value is None:
+                return "—"
+            return f"{value / 10:,.1f}" if rate else f"{value:,}"
+
+        self._intake.setPlainText(
+            f"Bus    {display('events_10s', rate=True)}/s (10 s)    ·    "
+            f"Last second  {display('events_1s')}    ·    "
+            f"Priority  {display('priority_10s', rate=True)}/s (10 s)"
+        )
+        self._recorder.setPlainText(
+            f"Recorder    Queue  {display('queue_depth')}    ·    "
+            f"Overflow  {display('overflow_queue_depth')}    ·    "
+            f"Rejected  {display('admission_rejected')}"
+        )
+        self._recorder.setDefaultTextColor(
+            QColor("#fca5a5" if pipeline.get("admission_rejected") else "#cbd5e1")
+        )
 
     def closeEvent(self, event):
         """Stop background threads before the dialog is destroyed."""
         self._closing = True
+        self._metrics_reader.close()
         self._timer.stop()
         if hasattr(self, "_ollama_timer"):
             self._ollama_timer.stop()
@@ -506,7 +519,7 @@ class FlowWindow(QDialog):
         lines = [meta.get("label", nid).replace("\n", " — "), ""]
         lines.append(meta.get("desc", ""))
         lines.append("")
-        lines.append("STATE: " + ("ERROR" if nd.get("state") == "err" else "ok"))
+        lines.append("State  " + nd.get("state", "unavailable").upper())
         for k, v in (nd.get("metrics") or {}).items():
             lines.append(f"  {k}: {v}")
         self.detail.setPlainText("\n".join(lines))
@@ -582,16 +595,23 @@ class FlowWindow(QDialog):
             self._tele_matrix.setText(f"err: {exc}")
         # 2 · EPS / blinding
         try:
-            evt_count = getattr(self.bus, "event_count", lambda: 0)()
-            e = self._wv_engine.eps_gauge(evt_count)
+            # The gauge needs a cumulative count. Start at the first observed
+            # revision so opening the view cannot report older events as a burst.
+            revision = self.bus.revision()
+            if not hasattr(self, "_first_revision"):
+                self._first_revision = revision
+                self._wv_engine.eps_gauge(0)
+                self._tele_eps.setText("Measuring bus activity…")
+                return
+            e = self._wv_engine.eps_gauge(revision - self._first_revision)
             col = "#ef4444" if e.get("alarm") else (
                   "#f59e0b" if e.get("blinding_suspected") else "#22c55e")
             self._tele_eps.setText(
                 f"<b style='color:{col}'>{e['internal_eps']:.1f} EPS</b> internal · "
                 f"host ctx-switch {e['host_ctx_switch_rate']:.0f}/s · "
                 f"host active: {e['host_active']}")
-        except Exception as exc:
-            self._tele_eps.setText(f"err: {exc}")
+        except Exception:
+            self._tele_eps.setText("Bus activity unavailable")
 
     def _kick_ollama(self) -> None:
         """Fire the Ollama worker if one isn't already running."""

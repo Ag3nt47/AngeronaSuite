@@ -11,3 +11,6 @@ installer/windows-install-contract.json text eol=lf
 tools/publication_git_runtime_profile.json text eol=lf
 # The readable Word export is compared byte-for-byte with its deterministic exporter.
 docs/master-manual.md text eol=lf
+
+# Keep the pinned portable Flow module byte-identical on Windows.
+*.wasm binary

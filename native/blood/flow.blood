@@ -1,0 +1,42 @@
+namespace flow
+
+// Each row is three u64s (monotonic 10 ms tick, admitted publications,
+// HIGH or CRITICAL publications). Only counters cross this boundary.
+@export("flow_counts")
+pub fn flow_counts(rows: [u64], now: u64, mut result: [u64]) -> u32 {
+    if rows.len() % 3 != 0 || rows.len() > 3000 || result.len() != 3 {
+        return 0
+    }
+    let total = 0u64
+    let burst = 0u64
+    let priority = 0u64
+    let i = 0u64
+    while i < rows.len() {
+        let tick = rows[i]
+        if tick <= now && now - tick < 1000 {
+            let count = rows[i + 1]
+            total += count
+            priority += rows[i + 2]
+            if now - tick < 100 { burst += count }
+        }
+        i += 3
+    }
+    result[0] = total
+    result[1] = burst
+    result[2] = priority
+    1
+}
+
+test "cutoffs, future timestamps and high priority" {
+    let result = [0u64, 0, 0]
+    let rows = [0u64, 90, 9, 1, 4, 1, 900, 6, 1, 901, 3, 0, 1000, 7, 2, 1001, 80, 0]
+    assert flow_counts(rows, 1000, mut result) == 1
+    assert result[0] == 20
+    assert result[1] == 10
+    assert result[2] == 4
+}
+
+test "reject incomplete rows" {
+    let result = [0u64, 0, 0]
+    assert flow_counts([5u64], 10, mut result) == 0
+}

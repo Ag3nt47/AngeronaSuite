@@ -254,6 +254,7 @@ def _run_headless_graph(*, resources, high_water_provider, runtime_control, forc
         recorder=storage,
         high_water_provider=high_water_provider,
     )
+    manager.flow_recorder_status = getattr(recorder_worker, "flow_snapshot", None)
     from angerona.core.recorder_integrity_runtime import RecorderIntegrityRuntime
     integrity = resources.recorder_integrity = RecorderIntegrityRuntime(config, bus, high_water_provider)
     manager.recorder_integrity_runtime = integrity

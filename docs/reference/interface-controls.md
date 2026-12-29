@@ -2,7 +2,7 @@
 
 This source index lists declared buttons, actions, checkboxes, radio buttons, tabs and menus in every GUI source file. Generated labels and context-dependent controls are identified by their declaration and handler instead of guessing their current contents. Shared builders can create several runtime controls from one declaration.
 
-Declared control sites: **776**.
+Declared control sites: **777**.
 
 The linked source gives the exact handler. The master manual explains supported workflows and authority; a visible control does not imply that a provider is configured or that an action is authorized.
 
@@ -143,6 +143,12 @@ The linked source gives the exact handler. The master manual explains supported 
 | 🛡  Coverage | Tab | `AttackHeatmapWindow.__init__` | [src/angerona/gui/attack_heatmap.py:392](../../src/angerona/gui/attack_heatmap.py#L392) |
 | 📊  Top Techniques | Tab | `AttackHeatmapWindow.__init__` | [src/angerona/gui/attack_heatmap.py:393](../../src/angerona/gui/attack_heatmap.py#L393) |
 | Close | QPushButton | `AttackHeatmapWindow._show_posture` | `self._posture_dlg.close` · [src/angerona/gui/attack_heatmap.py:813](../../src/angerona/gui/attack_heatmap.py#L813) |
+
+## Blood indicator
+
+| Control | Kind | Owning function | Handler or source |
+| --- | --- | --- | --- |
+| Use experimental Blood | QAction | `BloodIndicator.__init__` | `self._toggle_engine` · [src/angerona/gui/blood_indicator.py:29](../../src/angerona/gui/blood_indicator.py#L29) |
 
 ## Breach display
 
@@ -323,10 +329,10 @@ The linked source gives the exact handler. The master manual explains supported 
 
 | Control | Kind | Owning function | Handler or source |
 | --- | --- | --- | --- |
-| Host telemetry ▲ | QPushButton | `FlowWindow.__init__` | `self._toggle_tele_panel`, `lambda on: tele_toggle.setText('Host telemetry ▲' if on else 'Host telemetry ▼')` · [src/angerona/gui/flow_window.py:231](../../src/angerona/gui/flow_window.py#L231) |
-| SentinelLens | QPushButton | `FlowWindow.__init__` | `self._open_sentinel_lens` · [src/angerona/gui/flow_window.py:237](../../src/angerona/gui/flow_window.py#L237) |
-| Fit | QPushButton | `FlowWindow.__init__` | `self._fit_scene` · [src/angerona/gui/flow_window.py:244](../../src/angerona/gui/flow_window.py#L244) |
-| Close | QPushButton | `FlowWindow.__init__` | `self.close` · [src/angerona/gui/flow_window.py:246](../../src/angerona/gui/flow_window.py#L246) |
+| Host telemetry ▲ | QPushButton | `FlowWindow.__init__` | `self._toggle_tele_panel`, `lambda on: tele_toggle.setText('Host telemetry ▲' if on else 'Host telemetry ▼')` · [src/angerona/gui/flow_window.py:233](../../src/angerona/gui/flow_window.py#L233) |
+| SentinelLens | QPushButton | `FlowWindow.__init__` | `self._open_sentinel_lens` · [src/angerona/gui/flow_window.py:239](../../src/angerona/gui/flow_window.py#L239) |
+| Fit | QPushButton | `FlowWindow.__init__` | `self._fit_scene` · [src/angerona/gui/flow_window.py:246](../../src/angerona/gui/flow_window.py#L246) |
+| Close | QPushButton | `FlowWindow.__init__` | `self.close` · [src/angerona/gui/flow_window.py:248](../../src/angerona/gui/flow_window.py#L248) |
 
 ## Github tools
 
@@ -394,16 +400,16 @@ The linked source gives the exact handler. The master manual explains supported 
 | 🛡 Scan Center | Tab | `MainWindow.__init__` | [src/angerona/gui/main_window.py:789](../../src/angerona/gui/main_window.py#L789) |
 | UGCAP | Tab | `MainWindow.__init__` | [src/angerona/gui/main_window.py:790](../../src/angerona/gui/main_window.py#L790) |
 | Workspace | Tab | `MainWindow.__init__` | [src/angerona/gui/main_window.py:886](../../src/angerona/gui/main_window.py#L886) |
-| Updates | Menu | `MainWindow.__init__` | [src/angerona/gui/main_window.py:1100](../../src/angerona/gui/main_window.py#L1100) |
-| Orbital overview | Tab | `MainWindow._apply_dashboard_display` | [src/angerona/gui/main_window.py:1444](../../src/angerona/gui/main_window.py#L1444) |
-| Close | QPushButton | `MainWindow._open_usb_scan_review.create` | `dialog.close` · [src/angerona/gui/main_window.py:2033](../../src/angerona/gui/main_window.py#L2033) |
-| Generated label | Tab | `MainWindow._open_help` | [src/angerona/gui/main_window.py:6161](../../src/angerona/gui/main_window.py#L6161) |
-| ▶  Take the interactive tour | QPushButton | `MainWindow._open_help` | `lambda: (dlg.accept(), self._start_tour())` · [src/angerona/gui/main_window.py:6171](../../src/angerona/gui/main_window.py#L6171) |
-| Close | QPushButton | `MainWindow._open_help` | `dlg.close` · [src/angerona/gui/main_window.py:6173](../../src/angerona/gui/main_window.py#L6173) |
-| Open | QPushButton | `MainWindow._open_forensics_hub` | `_make(cb)` · [src/angerona/gui/main_window.py:6363](../../src/angerona/gui/main_window.py#L6363) |
-| Close | QPushButton | `MainWindow._open_forensics_hub` | `dlg.close` · [src/angerona/gui/main_window.py:6371](../../src/angerona/gui/main_window.py#L6371) |
-| Open Angerona | QAction | `MainWindow._build_tray` | `self._restore_from_background` · [src/angerona/gui/main_window.py:7389](../../src/angerona/gui/main_window.py#L7389) |
-| Quit | QAction | `MainWindow._build_tray` | `self._quit` · [src/angerona/gui/main_window.py:7391](../../src/angerona/gui/main_window.py#L7391) |
+| Updates | Menu | `MainWindow.__init__` | [src/angerona/gui/main_window.py:1104](../../src/angerona/gui/main_window.py#L1104) |
+| Orbital overview | Tab | `MainWindow._apply_dashboard_display` | [src/angerona/gui/main_window.py:1448](../../src/angerona/gui/main_window.py#L1448) |
+| Close | QPushButton | `MainWindow._open_usb_scan_review.create` | `dialog.close` · [src/angerona/gui/main_window.py:2037](../../src/angerona/gui/main_window.py#L2037) |
+| Generated label | Tab | `MainWindow._open_help` | [src/angerona/gui/main_window.py:6165](../../src/angerona/gui/main_window.py#L6165) |
+| ▶  Take the interactive tour | QPushButton | `MainWindow._open_help` | `lambda: (dlg.accept(), self._start_tour())` · [src/angerona/gui/main_window.py:6175](../../src/angerona/gui/main_window.py#L6175) |
+| Close | QPushButton | `MainWindow._open_help` | `dlg.close` · [src/angerona/gui/main_window.py:6177](../../src/angerona/gui/main_window.py#L6177) |
+| Open | QPushButton | `MainWindow._open_forensics_hub` | `_make(cb)` · [src/angerona/gui/main_window.py:6367](../../src/angerona/gui/main_window.py#L6367) |
+| Close | QPushButton | `MainWindow._open_forensics_hub` | `dlg.close` · [src/angerona/gui/main_window.py:6375](../../src/angerona/gui/main_window.py#L6375) |
+| Open Angerona | QAction | `MainWindow._build_tray` | `self._restore_from_background` · [src/angerona/gui/main_window.py:7394](../../src/angerona/gui/main_window.py#L7394) |
+| Quit | QAction | `MainWindow._build_tray` | `self._quit` · [src/angerona/gui/main_window.py:7396](../../src/angerona/gui/main_window.py#L7396) |
 
 ## Mini scanner
 

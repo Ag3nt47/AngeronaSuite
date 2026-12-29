@@ -256,6 +256,7 @@ class AngeronaApp:
             high_water_provider=high_water_provider,
         )
         self.manager.live_debug_service = self.live_debug_service
+        self.manager.flow_recorder_status = getattr(self.flight_recorder_worker, "flow_snapshot", None)
         # Mutator workers observe the complete retained native ownership scope.
         # Display readers retain the separate memory-only cached getter.
         self.manager.owned_process_identities = self._owned_process_identities_for_response

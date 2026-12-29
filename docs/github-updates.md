@@ -1,8 +1,15 @@
 # GitHub update checks and preserving custom code
 
-Current development version: **v1.16.4**. Source updates have separate checks,
+Current development version: **v1.17.0**. Source updates have separate checks,
 candidate preparation, review and activation decisions. Downloading or preparing
 a candidate does not authorize applying it or stopping the running suite.
+
+The [experimental Blood counter](releases/v1.17.0.md) runs only when
+you select it for the session and its optional WebAssembly runtime is
+available. Source updates leave that runtime alone. For an existing
+source installation, use `python -m pip install -r native/blood/wasmtime.txt`
+in the project virtual environment to opt in. The normal Python counter
+works without this package.
 
 The separate **Check maintained GitHub tools once a day** preference checks the
 fixed repository list described in the [1.16.0 notes](releases/v1.16.0.md).

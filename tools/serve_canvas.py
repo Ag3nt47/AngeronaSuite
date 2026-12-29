@@ -57,6 +57,17 @@ _NODE_METRICS = {
 }
 
 
+_NODE_METRICS_V2 = {
+    **_NODE_METRICS,
+    "capture": frozenset({"Events/sec", "Last second", "Sensors up"}),
+    "detect": frozenset({"Detectors up", "High/critical per sec", "Modules total"}),
+}
+_FLOW_COUNTS = frozenset({
+    "events_10s", "events_1s", "priority_10s",
+    "queue_depth", "overflow_queue_depth", "admission_rejected",
+})
+
+
 def _has_reparse_attribute(metadata: os.stat_result) -> bool:
     return bool(
         getattr(metadata, "st_file_attributes", 0)
@@ -180,7 +191,7 @@ def _valid_metrics(payload: bytes, *, now: float | None = None) -> bool:
             return False
         if (
             type(document["schema_version"]) is not int
-            or document["schema_version"] != 1
+            or document["schema_version"] not in (1, 2)
             or document["live"] is not True
             or not isinstance(document["generated"], str)
             or not 1 <= len(document["generated"]) <= 40
@@ -188,25 +199,34 @@ def _valid_metrics(payload: bytes, *, now: float | None = None) -> bool:
             return False
 
         pipeline = document["pipeline"]
-        if not isinstance(pipeline, dict) or set(pipeline) != {
-            "cap_det", "det_tri", "dropped"
-        }:
-            return False
-        for edge_name in ("cap_det", "det_tri"):
-            edge = pipeline[edge_name]
-            if (
-                not isinstance(edge, dict)
-                or set(edge) != {"queue", "latency_ms"}
-                or not all(_safe_primitive(value) for value in edge.values())
-            ):
+        node_metrics = _NODE_METRICS
+        if document["schema_version"] == 2:
+            node_metrics = _NODE_METRICS_V2
+            if not isinstance(pipeline, dict) or set(pipeline) != _FLOW_COUNTS:
                 return False
-        if not _safe_primitive(pipeline["dropped"]):
-            return False
+            if any(value is not None and (type(value) is not int or not 0 <= value < 2**53)
+                   for value in pipeline.values()):
+                return False
+        else:
+            if not isinstance(pipeline, dict) or set(pipeline) != {
+                "cap_det", "det_tri", "dropped"
+            }:
+                return False
+            for edge_name in ("cap_det", "det_tri"):
+                edge = pipeline[edge_name]
+                if (
+                    not isinstance(edge, dict)
+                    or set(edge) != {"queue", "latency_ms"}
+                    or not all(_safe_primitive(value) for value in edge.values())
+                ):
+                    return False
+            if not _safe_primitive(pipeline["dropped"]):
+                return False
 
         nodes = document["nodes"]
-        if not isinstance(nodes, dict) or set(nodes) != set(_NODE_METRICS):
+        if not isinstance(nodes, dict) or set(nodes) != set(node_metrics):
             return False
-        for node_id, expected_metrics in _NODE_METRICS.items():
+        for node_id, expected_metrics in node_metrics.items():
             node = nodes[node_id]
             if not isinstance(node, dict) or set(node) != {"state", "metrics"}:
                 return False
@@ -220,7 +240,7 @@ def _valid_metrics(payload: bytes, *, now: float | None = None) -> bool:
             ):
                 return False
         return True
-    except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError, OverflowError):
         return False
 
 

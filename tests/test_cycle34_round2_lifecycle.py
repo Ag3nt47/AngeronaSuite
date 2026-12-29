@@ -402,7 +402,7 @@ def test_flow_metrics_emits_versioned_fresh_contract(monkeypatch) -> None:
     document = flow_metrics.build_metrics(
         manager, bus, SimpleNamespace(ollama_model="local")
     )
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == 2
     assert time.time() - document["generated_at_epoch"] < 2
     assert serve_canvas._valid_metrics(json.dumps(document).encode("utf-8"))  # noqa: SLF001
 

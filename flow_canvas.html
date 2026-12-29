@@ -26,6 +26,7 @@
     border-top:1px solid var(--line);transition:bottom .28s ease;z-index:6;padding:16px 22px;
     box-shadow:0 -12px 40px rgba(0,0,0,.5)}
   #panel.open{bottom:0}
+  #panel{overflow-y:auto}
   #panel h2{margin:0 0 4px;font-size:18px}
   #panel .tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;
     background:#0e7490;color:#fff;margin-left:8px;vertical-align:middle}
@@ -65,7 +66,7 @@ const NODES = [
    desc:"User-mode telemetry sources: ETW 4688 process-creation, packet sniffer (NDR), File-Integrity Monitor (incl. System32\\drivers), Process Monitor. Publish events onto the bus.",
    metrics:{"Events/sec":"~140","Sensors up":"4/4","State":"running"}},
   {id:"bus", label:"TELEMETRY BUS\n(EventBus + FlightRecorder)", group:"core",
-   desc:"Thread-safe pub/sub ring. Every event is persisted to the SQLite flight recorder. Modules never import each other — they only meet here.",
+   desc:"Publication rates include every event admitted to the bus. Recorder rejections are counted separately for this session. A rejection does not mean other subscribers missed the event.",
    metrics:{"Ring depth":"512","Persisted":"SQLite","Subscribers":"26"}},
   {id:"patch", label:"DYNAMIC PATCH ENGINE\n(core/hw_profile.py)", group:"engine",
    desc:"Profiles GPU VRAM (pynvml) at runtime and picks a tiered execution config. 6 GB / GTX 1060 → gemma:2b, batch 4096, ctx 4096, explicit pool clear; scales to llama3:8b on bigger cards.",
@@ -169,9 +170,15 @@ const LIVE_NODE_METRICS = Object.freeze({
   attack:["Red-team up","Mode","Trigger"],
   harden:["Threat level","Harden mods","Watchdog"],
 });
+const LIVE_NODE_METRICS_V2 = Object.freeze({
+  ...LIVE_NODE_METRICS,
+  capture:["Events/sec","Last second","Sensors up"],
+  detect:["Detectors up","High/critical per sec","Modules total"],
+});
 function exactKeys(value, expected){
   return value!==null && typeof value==="object" && !Array.isArray(value) &&
-    Object.keys(value).sort().join("\u0000") === [...expected].sort().join("\u0000");
+    Object.keys(value).length===expected.length &&
+    expected.every(key=>Object.prototype.hasOwnProperty.call(value,key));
 }
 function safePrimitive(value){
   if(typeof value==="string") return value.length<=128;
@@ -180,17 +187,24 @@ function safePrimitive(value){
 }
 function validLiveFeed(data){
   if(!exactKeys(data,["schema_version","generated_at_epoch","generated","live","pipeline","nodes"])) return false;
-  if(data.schema_version!==1 || data.live!==true || typeof data.generated!=="string" || data.generated.length<1 || data.generated.length>40) return false;
+  if(![1,2].includes(data.schema_version) || data.live!==true || typeof data.generated!=="string" || data.generated.length<1 || data.generated.length>40) return false;
   if(typeof data.generated_at_epoch!=="number" || !Number.isFinite(data.generated_at_epoch)) return false;
   const age=Date.now()/1000-data.generated_at_epoch;
   if(age>120 || age< -10) return false;
-  if(!exactKeys(data.pipeline,["cap_det","det_tri","dropped"]) || !safePrimitive(data.pipeline.dropped)) return false;
-  for(const edgeName of ["cap_det","det_tri"]){
-    const edge=data.pipeline[edgeName];
-    if(!exactKeys(edge,["queue","latency_ms"]) || !Object.values(edge).every(safePrimitive)) return false;
+  const measured=data.schema_version===2;
+  const keys=measured ? LIVE_NODE_METRICS_V2 : LIVE_NODE_METRICS;
+  if(measured){
+    if(!exactKeys(data.pipeline,["events_10s","events_1s","priority_10s","queue_depth","overflow_queue_depth","admission_rejected"])) return false;
+    if(!Object.values(data.pipeline).every(n=>n===null || (Number.isSafeInteger(n) && n>=0))) return false;
+  }else{
+    if(!exactKeys(data.pipeline,["cap_det","det_tri","dropped"]) || !safePrimitive(data.pipeline.dropped)) return false;
+    for(const edgeName of ["cap_det","det_tri"]){
+      const edge=data.pipeline[edgeName];
+      if(!exactKeys(edge,["queue","latency_ms"]) || !Object.values(edge).every(safePrimitive)) return false;
+    }
   }
-  if(!exactKeys(data.nodes,Object.keys(LIVE_NODE_METRICS))) return false;
-  for(const [nodeId,metricKeys] of Object.entries(LIVE_NODE_METRICS)){
+  if(!exactKeys(data.nodes,Object.keys(keys))) return false;
+  for(const [nodeId,metricKeys] of Object.entries(keys)){
     const node=data.nodes[nodeId];
     if(!exactKeys(node,["state","metrics"]) || !["ok","err"].includes(node.state)) return false;
     if(!exactKeys(node.metrics,metricKeys) || !Object.values(node.metrics).every(safePrimitive)) return false;
@@ -200,10 +214,25 @@ function validLiveFeed(data){
 
 function applyLive(data){
   if(!validLiveFeed(data)) return;
-  for(const [id, nd] of Object.entries(data.nodes)){
-    const n = NODES.find(x=>x.id===id); if(!n) continue;
-    if(nd.metrics) n.metrics = nd.metrics;
-    setError(id, nd.state === "err");
+  // Sensor and bus IDs differ from the native diagram's six stages.
+  const {capture,detect,harden}=data.nodes;
+  const p=data.pipeline;
+  const bus=NODES.find(n=>n.id==="bus");
+  NODES.find(n=>n.id==="sensors").metrics={"Sensors up":capture.metrics["Sensors up"]};
+  setError("sensors",capture.state==="err");
+  NODES.find(n=>n.id==="harden").metrics=harden.metrics;
+  setError("harden",harden.state==="err");
+  if(data.schema_version===2){
+    bus.metrics={
+      "Events/sec (10 s)":capture.metrics["Events/sec"],
+      "Last second":p.events_1s ?? "unavailable",
+      "High/critical per sec":detect.metrics["High/critical per sec"],
+      "Recorder queue":p.queue_depth ?? "unavailable",
+      "Overflow queue":p.overflow_queue_depth ?? "unavailable",
+      "Recorder rejections":p.admission_rejected ?? "unavailable",
+    };
+  }else{
+    bus.metrics={"Legacy sample/sec":capture.metrics["Events/sec"]};
   }
   if(openNodeId){                     // refresh the open detail panel in place
     const cur = openNodeId;
@@ -214,7 +243,7 @@ function applyLive(data){
       renderMetrics(document.getElementById("p-metrics"), n.metrics);
     }
   }
-  liveBadge.textContent = "● LIVE  " + (data.generated||"");
+  liveBadge.textContent = "● LIVE sensors, bus and hardening · " + (data.generated||"");
   liveBadge.style.background = "#065f46"; liveBadge.style.color = "#a7f3d0";
 }
 

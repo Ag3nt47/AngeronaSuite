@@ -46,6 +46,8 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Callable, Deque, List, Optional
 
+from angerona.core import blood_telemetry
+
 
 class Severity(IntEnum):
     INFO = 0
@@ -276,6 +278,7 @@ class EventBus:
         # merely to discover that no event arrived since the previous cycle.
         self._revision: int = 0
         self._priority_revision: int = 0
+        self._flow: blood_telemetry.FlowCounters | None = blood_telemetry.FlowCounters()
         self._subscriber_stats: dict[int, dict[str, object]] = {}
         # No Event, payload, callable or publisher identity is retained here.
         # Concurrent/reentrant publications have separate bounded observations.
@@ -501,7 +504,15 @@ class EventBus:
                     self._mesh_receipts.popitem(last=False)
             self._ring.append(event)
             self._revision += 1
-            if event.severity >= Severity.HIGH:
+            priority = event.severity >= Severity.HIGH
+            if self._flow is not None:
+                try:
+                    self._flow.record(priority)
+                except Exception:
+                    # An incomplete display window must never suppress an
+                    # alert, disrupt ordering, or be reported as a quiet bus.
+                    self._flow = None
+            if priority:
                 self._priority_revision += 1
                 self._priority_origins.pop(self._priority_revision - self._priority_ring.maxlen, None)
                 if module_source is not None:
@@ -554,6 +565,18 @@ class EventBus:
                         stats["total_delivery_ms"] = float(stats["total_delivery_ms"]) + elapsed_ms
                         if elapsed_ms > float(stats["delivery_budget_ms"]):
                             stats["budget_violations"] = int(stats["budget_violations"]) + 1
+
+    def flow_counts(self) -> tuple[int, int, int]:
+        """Published over 10 s, 1 s, and HIGH/CRITICAL over 10 s (10 ms bins).
+
+        Count local admission time, independently of producer clocks, history
+        eviction or recorder outcomes. Never run a reducer under the bus lock.
+        """
+        with self._lock:
+            if self._flow is None:
+                raise RuntimeError("publication counters unavailable")
+            snapshot = self._flow.snapshot()
+        return blood_telemetry.reduce_counts(*snapshot)
 
     def subscriber_metrics(self) -> tuple[SubscriberMetrics, ...]:
         """Return bounded inline-delivery SLO evidence for diagnostics/UI."""
