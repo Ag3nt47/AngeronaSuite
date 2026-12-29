@@ -1,6 +1,6 @@
 # Angerona Capabilities
 
-Current development version: **v1.16.2**. This is a present-tense capability and boundary
+Current development version: **v1.16.3**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in

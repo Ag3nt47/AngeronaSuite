@@ -31,10 +31,12 @@ interactive tour**. The menu names below use the compact header.
    the reported key and value. Any removal is manual. Choose **Re-scan**,
    select a local folder in Scan Center, then click **Scan selected folder /
    drive**. Return to **Breached → Timeline** to check the outcome and finding
-   count. Only that new scan contributes a summary. A cancelled, partial or
-   failed scan leaves a gap. A completed scan covers the selected scope only.
+   count. Only that new scan contributes a summary. Scan Center and the
+   timeline show the same outcome. A cancelled, partial or failed scan
+   leaves a gap. A completed scan covers the selected scope only.
 4. **Recover · 3:01.** Verify any pending receipts and use **Lift Lockdown**
-   if appropriate. Check the result before choosing **Mark reviewed / resolved**.
+   if appropriate. After a restart, wait for the signed journal to verify
+   containment. Check the result before choosing **Mark reviewed / resolved**.
    Reviewing the case closes the alert and makes no claim about eradication.
    In **Defense → Forensics → After-action reports**, select a reviewed case
    to read its history or export its retained JSON. The case store holds up
@@ -52,6 +54,12 @@ processes signalled are disposable children of the test.
 a temporary folder. [Receipt tests](../tests/test_walkthrough_recovery_evidence.py)
 cover partial results, undo and restart. These Linux runs cannot verify
 installed Windows policy, Sysmon collection or the native firewall.
+
+[Temporary file tests](../tests/test_walkthrough_temp_coverage.py) pass an inert
+marker from File Integrity Monitor to YARA and exercise recovery from a missing
+feed. Check module health for unreadable entries, expired reports and files
+that disappeared before inspection. A later healthy cycle cannot tell you
+what was in an earlier missing file.
 
 ## What happens, in order
 

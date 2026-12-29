@@ -388,6 +388,7 @@ def scan_temp_executables(
                               and not _excluded(entry.path)):
                             files.append(entry.path)
                     except OSError:
+                        gaps["unreadable-entry"] = gaps.get("unreadable-entry", 0) + 1
                         continue
         except OSError:
             gaps["unreadable-directory"] = gaps.get("unreadable-directory", 0) + 1
@@ -1577,21 +1578,28 @@ class FileIntegrityModule(BaseModule):
             self.emit(
                 "Temp executable watch is partial: " + signature,
                 Severity.INFO, event_type="temp_executable_watch_coverage",
-                complete=False, gaps=dict(gaps), **details,
+                complete=False, gaps=dict(gaps), disposition="health",
+                active_attack=False, response_authorized=False, **details,
             )
+        # The name sweep can run while full scans are backing off. Propagate
+        # both a new gap and its recovery without waiting for another full scan.
+        changed = signature != self._temp_gap_notice
         self._temp_gap_notice = signature
+        if emit and changed:
+            self._set_coverage_health()
 
     def _sweep_temp_once(self, emit: bool, notice: dict[str, object]) -> dict[str, int] | None:
-        """Run one pass; return its coverage gaps, or ``None`` when off/stopped."""
+        """Run one pass; return its coverage gaps, or ``None`` when stopped."""
         roots = temp_drop_roots()
         if not roots:
             self._temp_seen = None
-            self._temp_watch_receipt = {
-                "enabled": False,
-                "reason": "explicit watch scope" if os.environ.get(
-                    "ANGERONA_FIM_WATCH_ONLY", "").strip() else "no temp directory resolved",
-            }
-            return None
+            if os.environ.get("ANGERONA_FIM_WATCH_ONLY", "").strip():
+                self._temp_watch_receipt = {"enabled": False, "reason": "explicit watch scope"}
+                return {}
+            gaps = {"root-unavailable": 1}
+            self._temp_watch_receipt = {"enabled": True, "complete": False,
+                                        "reason": "no temp directory resolved", "gaps": gaps}
+            return gaps
         stop_event = self.generation_stop_event()
         found, gaps = scan_temp_executables(
             roots, excluded=watch_roots(),
@@ -1613,7 +1621,10 @@ class FileIntegrityModule(BaseModule):
             try:
                 info = os.lstat(path)
             except OSError:
-                withdrawn.add(path)  # gone again before it could be described
+                # A vanished or unreadable new file was never handed to YARA.
+                # Keep it eligible for a retry if it is visible next time.
+                gaps["metadata-unavailable"] = gaps.get("metadata-unavailable", 0) + 1
+                withdrawn.add(path)
                 continue
             if not stat.S_ISREG(info.st_mode):
                 continue
@@ -1666,22 +1677,30 @@ class FileIntegrityModule(BaseModule):
 
     def _set_coverage_health(self) -> None:
         receipt = self._last_scan_receipt
+        temp = self._temp_watch_receipt
+        temp_note = ""
+        if temp.get("enabled") and temp.get("complete") is not True:
+            gaps = ", ".join(sorted(temp.get("gaps", {}))) or "unknown"
+            temp_note = "; temp executable watch partial: " + gaps
         if not bool(receipt.get("complete")):
             self.set_health(
                 35,
                 "FIM coverage incomplete: " + str(receipt.get("reason", "unknown"))
                 + (f"; full-scan retry in {self._scan_retry_floor:g}s; driver checks remain active"
-                   if self._scan_retry_floor else ""),
+                   if self._scan_retry_floor else "") + temp_note,
             )
             return
         if not self._driver_collection_ok:
-            self.set_health(55, "file scan complete; driver inventory unavailable")
+            self.set_health(55, "file scan complete; driver inventory unavailable" + temp_note)
             return
         if self._baseline_status != "approved":
             self.set_health(
                 45,
-                f"complete candidate captured; reviewed baseline {self._baseline_status}",
+                f"complete candidate captured; reviewed baseline {self._baseline_status}" + temp_note,
             )
+            return
+        if temp_note:
+            self.set_health(60, "approved baseline" + temp_note)
             return
         self.set_health(
             100,

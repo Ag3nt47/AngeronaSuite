@@ -22,6 +22,53 @@ def test_dashboard_tour_and_nested_review_destinations(tmp_path):
     assert b"tour routes verified" in result.stdout
 
 
+def test_tour_tracks_resizes_and_releases_each_overlay():
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QWidget
+    from shiboken6 import isValid
+
+    from angerona.gui.main_window import MainWindow
+    from angerona.gui.theme import build_qss
+    from angerona.gui.tour import CoachMarks
+
+    app = QApplication.instance() or QApplication([])
+    host = QWidget()
+    host.setStyleSheet(build_qss(scale=1.35))
+    host.resize(1920, 1050)
+    host.show()
+    try:
+        MainWindow._start_tour(host)
+        tour = host._tour
+        assert not tour._back.isEnabled()
+        tour._next.click()
+        second = tour._title.text()
+        for width, height in ((900, 580), (640, 440), (1240, 720)):
+            host.resize(width, height)
+            app.processEvents()
+            assert tour.geometry() == host.rect()
+            assert host.rect().contains(tour._callout.geometry())
+            assert tour._title.text() == second
+            for button in (tour._back, tour._skip, tour._next):
+                assert button.isVisible() and host.rect().contains(button.mapTo(host, button.rect().center()))
+        MainWindow._start_tour(host)
+        assert host._tour is tour and host.findChildren(CoachMarks) == [tour]
+        tour._back.click()
+        assert not tour._back.isEnabled() and tour._title.text() != second
+        QTest.keyClick(tour._next, Qt.Key.Key_Escape)
+        assert not tour.isVisible()
+        for _ in range(4):
+            MainWindow._start_tour(host)
+            host._tour._skip.click()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            assert not host.findChildren(CoachMarks)
+        assert not isValid(tour)
+    finally:
+        host.close()
+        host.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def _walk_dashboard():
     import socket
     import threading

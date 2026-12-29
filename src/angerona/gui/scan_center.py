@@ -102,12 +102,30 @@ def _case_scan_summary(data) -> tuple[str, int]:
     return status, min(count, 1_000_000)
 
 
+def _manual_scan_report(data, *, cancelled: bool) -> tuple[dict, int]:
+    """Settle one outcome for the screen, export and any linked case."""
+    status, count = _case_scan_summary(data)
+    if cancelled:
+        status = "cancelled"
+    report = dict(data) if type(data) is dict else {}
+    if "status" in report and report["status"] != status:
+        # Preserve provider evidence, including each component's own outcome.
+        report["scanner_status"] = report["status"]
+        summary = report.get("summary")
+        if type(summary) is dict and "aggregate_status" in summary:
+            report["summary"] = {**summary, "aggregate_status": status}
+    report["status"] = status
+    if type(report.get("findings")) is tuple:
+        report["findings"] = list(report["findings"])
+    return report, count
+
+
 class ScanCenterPanel(QFrame):
     """Run bounded scans off the GUI thread and render redacted findings."""
 
     result_ready = Signal(object)
     progress_ready = Signal(object)
-    error_ready = Signal(str)
+    error_ready = Signal(str, str)
     auto_started = Signal(object)
     auto_finished = Signal(object, object)
     _case_scan_finished = Signal(object, bool)
@@ -815,7 +833,7 @@ class ScanCenterPanel(QFrame):
             local_result = service.scan_path(
                 target, cancellation=cancellation, progress=progress
             )
-            if use_defender:
+            if use_defender and not cancellation.cancelled:
                 defender_result = service.run_microsoft_defender_scan(
                     target,
                     execute=True,
@@ -973,16 +991,18 @@ class ScanCenterPanel(QFrame):
             try:
                 result = operation(self._service(), cancellation, progress)
                 data = result.to_dict() if hasattr(result, "to_dict") else result
-                if case_request is not None:
-                    status, count = _case_scan_summary(data)
-                _emit_if_accepting(self, "result_ready", data)
+                report, count = _manual_scan_report(data, cancelled=cancellation.cancelled)
+                status = report["status"]
             except Exception as exc:
+                status = "cancelled" if cancellation.cancelled else "failed"
                 _emit_if_accepting(
-                    self, "error_ready", f"{type(exc).__name__}: {exc}"
+                    self, "error_ready", f"{type(exc).__name__}: {exc}", status
                 )
+            else:
+                _emit_if_accepting(self, "result_ready", report)
             finally:
                 if case_request is not None:
-                    self._record_case_scan(case_request, "cancelled" if cancellation.cancelled else status, count)
+                    self._record_case_scan(case_request, status, count)
 
         try:
             self._worker_thread = threading.Thread(
@@ -1078,10 +1098,10 @@ class ScanCenterPanel(QFrame):
         result_status = str(data.get("status", "unknown")).casefold()
         self.last_attempt_state = result_status
         if result_status == "cancelled":
-            self.status.setText("Cancelled · scan stopped")
+            self.status.setText("Cancelled · coverage incomplete")
             self.progress.setFormat("Cancelled")
         elif result_status in {
-            "error", "limited", "partial", "rejected", "unsupported"
+            "error", "failed", "limited", "partial", "rejected", "unsupported"
         }:
             self.status.setText(
                 "Coverage incomplete · review scan details"
@@ -1119,21 +1139,22 @@ class ScanCenterPanel(QFrame):
             detail,
         )
 
-    def _apply_error(self, message: str) -> None:
+    def _apply_error(self, message: str, status: str = "failed") -> None:
         if not self._accept_async_results:
             return
         self._busy = False
         self._result = None
         self.findings.setRowCount(0)
-        self.last_attempt_state = "failed"
+        self.last_attempt_state = status
         finish_loading(self._loading_token)
         self._loading_token = None
         self._cancellation = None
         self.stop_button.setEnabled(False)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.progress.setFormat("Failed")
-        self.status.setText("Scan failed or was refused")
+        self.progress.setFormat(status.title())
+        self.status.setText("Cancelled · coverage incomplete" if status == "cancelled"
+                            else "Scan failed or was refused")
         self.log.setPlainText(message)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt signature

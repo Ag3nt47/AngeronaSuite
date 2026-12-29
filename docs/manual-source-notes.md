@@ -1,3 +1,12 @@
+**1.16.3 homelab update · December 29, 2026**
+
+The [interactive tour](video-walkthrough.md) keeps its controls visible
+as the window changes size. Choose **Back** to revisit a step or press
+**Escape** to leave. A stopped or incomplete folder scan now has the same
+status in Scan Center, the exported result and the linked case. After a
+restart, wait for the signed journal before relying on a lockdown status.
+Check File Integrity Monitor and YARA for gaps in temporary file coverage.
+
 **1.16.2 homelab update · December 29, 2026**
 
 For the [video walkthrough](video-walkthrough.md), click **Breached**.

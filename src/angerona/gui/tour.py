@@ -76,7 +76,7 @@ def self_test() -> "tuple[bool, str]":
 
 # ── Qt overlay (import-guarded) ───────────────────────────────────────────────
 try:
-    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtCore import QEvent, QRect, Qt
     from PySide6.QtGui import QColor, QPainter, QPen
     from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                                    QScrollArea, QVBoxLayout, QWidget)
@@ -96,13 +96,16 @@ if _HAVE_QT:
             self._steps = [s for s in steps if isinstance(s, TourStep)]
             self._i = 0
             self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+            self.setAttribute(Qt.WA_DeleteOnClose)
             self.setGeometry(host.rect())
 
             self._callout = QFrame(self)
-            self._callout.setObjectName("Panel")
+            self._callout.setObjectName("TourCard")
             self._callout.setStyleSheet(
-                "background:#0f141c; border:2px solid #1f9cff; border-radius:10px;")
+                "QFrame#TourCard { background:#0f141c; border:2px solid #1f9cff; border-radius:10px; }")
             cl = QVBoxLayout(self._callout)
+            cl.setContentsMargins(16, 14, 16, 14)
+            cl.setSpacing(10)
             self._title = QLabel("")
             self._title.setWordWrap(True)
             self._title.setStyleSheet("font-size:15px; font-weight:800; color:#e8f4ff;")
@@ -116,7 +119,6 @@ if _HAVE_QT:
             self._scroll.setWidgetResizable(True)
             self._scroll.setFrameShape(QFrame.NoFrame)
             self._scroll.setWidget(self._body)
-            self._scroll.setMaximumHeight(300)
             self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self._scroll.setStyleSheet("background:transparent; border:none;")
             cl.addWidget(self._title)
@@ -125,30 +127,56 @@ if _HAVE_QT:
             self._step_lbl = QLabel("")
             self._step_lbl.setStyleSheet("color:#94a3b8; font-size:11px;")
             self._skip = QPushButton("Skip tour")
+            self._back = QPushButton("Back")
             self._next = QPushButton("Next →")
             self._skip.clicked.connect(self.close)
+            self._back.clicked.connect(self._previous)
             self._next.clicked.connect(self._advance)
             row.addWidget(self._step_lbl)
             row.addStretch()
             row.addWidget(self._skip)
+            row.addWidget(self._back)
             row.addWidget(self._next)
             cl.addLayout(row)
-            self._callout.setFixedWidth(400)
-            self._callout.setMaximumHeight(440)
 
         # ── lifecycle ────────────────────────────────────────────────────────
         def start(self) -> None:
             if not self._steps:
-                self.close(); return
+                self.close()
+                return
+            self._host.installEventFilter(self)
             self.setGeometry(self._host.rect())
+            self._render()
             self.show()
             self.raise_()
-            self._render()
+            self._next.setFocus()
+
+        def eventFilter(self, watched, event):
+            if watched is self._host and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+                self.setGeometry(self._host.rect())
+                self._place()
+            return super().eventFilter(watched, event)
+
+        def closeEvent(self, event):
+            self._host.removeEventFilter(self)
+            super().closeEvent(event)
+
+        def keyPressEvent(self, event):
+            if event.key() == Qt.Key.Key_Escape:
+                self.close()
+                return
+            super().keyPressEvent(event)
+
+        def _previous(self):
+            if self._i:
+                self._i -= 1
+                self._render()
 
         def _advance(self) -> None:
+            if self._i + 1 >= len(self._steps):
+                self.close()
+                return
             self._i += 1
-            if self._i >= len(self._steps):
-                self.close(); return
             self._render()
 
         def _target_rect(self) -> "Optional[QRect]":
@@ -171,7 +199,18 @@ if _HAVE_QT:
             self._title.setText(step.title)
             self._body.setText(step.text)
             self._step_lbl.setText(f"{self._i + 1} / {len(self._steps)}")
+            self._back.setEnabled(self._i > 0)
             self._next.setText("Done ✓" if self._i == len(self._steps) - 1 else "Next →")
+            self._place()
+            self._scroll.verticalScrollBar().setValue(0)
+
+        def _place(self):
+            # The dashboard can move between screens mid-tour. Preserve the
+            # current page and only scroll prose that cannot fit the work area.
+            width = min(440, max(1, self.width() - 28))
+            self._callout.setFixedWidth(width)
+            body_height = self._body.heightForWidth(max(1, width - 44)) + 6
+            self._scroll.setFixedHeight(max(44, min(264, body_height, self.height() - 180)))
             self._callout.adjustSize()
             tr = self._target_rect()
             hw, hh = self.width(), self.height()
@@ -220,7 +259,7 @@ def build_default_steps(mw) -> "list[TourStep]":
     return [
         TourStep("Welcome to Angerona",
                  "Follow a finding from the dashboard to the evidence behind it. "
-                 "Choose Next to continue or Skip tour to leave. This walkthrough "
+                 "Use Next or Back to move between steps. Press Escape to leave. This walkthrough "
                  "starts no scans, simulations or changes."),
         TourStep("Current assessment",
                  "Start with the banner below the Angerona name. Select it to review "

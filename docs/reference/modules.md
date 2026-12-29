@@ -44,9 +44,9 @@ Individual test: [src/angerona/modules/adversary_combat.py:1485](../../src/anger
 
 Cryptographically attests local LLM weights (Ollama blobs) against a pinned baseline; flags tampering/poisoning before load.
 
-Category: AI Defense. Source: [src/angerona/modules/ai_model_integrity.py:447](../../src/angerona/modules/ai_model_integrity.py#L447).
+Category: AI Defense. Source: [src/angerona/modules/ai_model_integrity.py:471](../../src/angerona/modules/ai_model_integrity.py#L471).
 
-Individual test: [src/angerona/modules/ai_model_integrity.py:981](../../src/angerona/modules/ai_model_integrity.py#L981). Offline: prove the hasher detects a single-byte change, and report whether any local models were discovered.
+Individual test: [src/angerona/modules/ai_model_integrity.py:1001](../../src/angerona/modules/ai_model_integrity.py#L1001). Offline: prove the hasher detects a single-byte change, and report whether any local models were discovered.
 
 ## AI Triage (Ollama)
 
@@ -248,9 +248,9 @@ Individual test: [src/angerona/modules/exposure_graph_guard.py:349](../../src/an
 
 Detects unauthorized creation, modification, or deletion of watched files.
 
-Category: Integrity. Source: [src/angerona/modules/file_integrity.py:590](../../src/angerona/modules/file_integrity.py#L590).
+Category: Integrity. Source: [src/angerona/modules/file_integrity.py:591](../../src/angerona/modules/file_integrity.py#L591).
 
-Individual test: [src/angerona/modules/file_integrity.py:2003](../../src/angerona/modules/file_integrity.py#L2003). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/file_integrity.py:2022](../../src/angerona/modules/file_integrity.py#L2022). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## FleetHealthMonitorModule
 
@@ -442,9 +442,9 @@ Individual test: [src/angerona/modules/peripheral_dma_guard.py:156](../../src/an
 
 Baselines and monitors autorun/persistence surfaces (Run keys, services, scheduled tasks, WMI subscriptions, startup folders); flags new and suspicious entries.
 
-Category: Persistence. Source: [src/angerona/modules/persistence_sweep.py:227](../../src/angerona/modules/persistence_sweep.py#L227).
+Category: Persistence. Source: [src/angerona/modules/persistence_sweep.py:228](../../src/angerona/modules/persistence_sweep.py#L228).
 
-Individual test: [src/angerona/modules/persistence_sweep.py:738](../../src/angerona/modules/persistence_sweep.py#L738). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/persistence_sweep.py:739](../../src/angerona/modules/persistence_sweep.py#L739). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Platform Attestation Guard
 
@@ -520,7 +520,7 @@ Individual test: [src/angerona/modules/remote_bridge.py:1125](../../src/angerona
 
 ## Removable-Media / USB Monitor
 
-Reports newly observed media and requires PIN approval before Angerona scans a volume. An incomplete inventory pauses automatic review. On Windows, check the policy status to see whether Angerona verified the AutoRun and AutoPlay restrictions. The PIN governs Angerona workflows only.
+Alerts on removable media, keeps it untrusted until a protected-store PIN approves Angerona scanning, and disables Windows AutoRun/AutoPlay. Reviews a bounded file sample after verified Windows volume approval.
 
 Category: Detection. Source: [src/angerona/modules/usb_monitor.py:420](../../src/angerona/modules/usb_monitor.py#L420).
 
@@ -676,7 +676,7 @@ Individual test: [src/angerona/modules/intel_sync.py:715](../../src/angerona/mod
 
 ## Watchdog Monitor
 
-Checks worker progress and requests bounded recovery for a confirmed fault. If a worker cannot report its status, the watchdog records the gap and continues checking the others.
+Self-healing supervisor: detects crashed/hung modules and restarts them (throttled).
 
 Category: Resilience. Source: [src/angerona/modules/watchdog_monitor.py:53](../../src/angerona/modules/watchdog_monitor.py#L53).
 
@@ -688,11 +688,11 @@ WFP-aware containment planner plus full-tuple IP Helper ownership snapshots; hea
 
 Category: Network. Source: [src/angerona/modules/wfp_controller.py:627](../../src/angerona/modules/wfp_controller.py#L627).
 
-Individual test: [src/angerona/modules/wfp_controller.py:765](../../src/angerona/modules/wfp_controller.py#L765). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/wfp_controller.py:767](../../src/angerona/modules/wfp_controller.py#L767). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## WLAN Monitor
 
-Compares the first connected Windows Wi-Fi interface with the approved network name, access point, authentication and cipher. Missing information prevents approval. Review access point changes before updating the baseline.
+Detects Evil Twin / rogue AP attacks by monitoring SSID and BSSID changes on the active wireless interface via netsh.
 
 Category: Network. Source: [src/angerona/modules/wlan_monitor.py:152](../../src/angerona/modules/wlan_monitor.py#L152).
 
@@ -704,7 +704,7 @@ Scans Downloads and the isolated drill sandbox with in-process YARA.
 
 Category: Signatures. Source: [src/angerona/modules/yara_scanner.py:177](../../src/angerona/modules/yara_scanner.py#L177).
 
-Individual test: [src/angerona/modules/yara_scanner.py:1163](../../src/angerona/modules/yara_scanner.py#L1163). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/yara_scanner.py:1171](../../src/angerona/modules/yara_scanner.py#L1171). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Zero-Trust Local IPC Guard
 

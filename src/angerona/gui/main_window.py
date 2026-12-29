@@ -6245,6 +6245,10 @@ class MainWindow(QMainWindow):
         """Launch the interactive coach-marks tour of the dashboard."""
         try:
             from angerona.gui.tour import CoachMarks, build_default_steps
+            previous = getattr(self, "_tour", None)
+            if previous is not None and isValid(previous) and previous.isVisible():
+                previous.raise_()
+                return
             self._tour = CoachMarks(self, build_default_steps(self))
             self._tour.start()
         except Exception as exc:

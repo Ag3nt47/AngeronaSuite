@@ -802,6 +802,21 @@ class BreachStateController:
         if self._clock() - self._last_sync < 2:
             return
         self._last_sync = self._clock()
+        try:
+            self._reconcile_receipts()
+        finally:
+            # A recovered case can change containment without a new response
+            # or timeline event. Reconcile the detached queue once per pass,
+            # including early returns, only if it still shows the old state.
+            with self._lock:
+                published = self._rows_snapshot
+            for row in published:
+                case = self._cases.get(row["case_id"])
+                if case is not None and row["details"]["containment"] != case["containment"]:
+                    self._refresh_rows()
+                    break
+
+    def _reconcile_receipts(self):
         combat = self._combat()
         if combat is None:
             for case in tuple(self._cases.values()):
@@ -1509,7 +1524,7 @@ class BreachStateController:
                              for entry in saved["timeline"][-_TIMELINE_LIMIT:]]}
         if containment in {"requested", "locked-down", "unknown"}:
             # Only a signed journal receipt can confirm a saved restriction.
-            case.update(containment="unknown", awaiting_journal=True, receipt_available=True)
+            case.update(containment="unknown", awaiting_journal=True, receipt_available=False)
         return case
 
     @staticmethod

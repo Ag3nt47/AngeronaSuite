@@ -2,13 +2,22 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.16.2** · **29 December 2026**
+Current source maintenance **1.16.3** · **29 December 2026**
 
-[Latest 1.16.2 source companion](releases/v1.16.2.md) · [1.16.1 source preview](releases/v1.16.1.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.16.3 source companion](releases/v1.16.3.md) · [1.16.2 source preview](releases/v1.16.2.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
-The Word/PDF manual edition is older: **1.15.0** · **9 November 2026**. The body below is an exact readable export of that edition, not a rewritten 1.16.2 Word manual. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
+The Word/PDF manual edition is older: **1.15.0** · **9 November 2026**. The body below is an exact readable export of that edition, not a rewritten 1.16.3 Word manual. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
+
+**1.16.3 homelab update · December 29, 2026**
+
+The [interactive tour](video-walkthrough.md) keeps its controls visible
+as the window changes size. Choose **Back** to revisit a step or press
+**Escape** to leave. A stopped or incomplete folder scan now has the same
+status in Scan Center, the exported result and the linked case. After a
+restart, wait for the signed journal before relying on a lockdown status.
+Check File Integrity Monitor and YARA for gaps in temporary file coverage.
 
 **1.16.2 homelab update · December 29, 2026**
 

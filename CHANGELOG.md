@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.3 — scan and recovery fixes (2026-12-29)
+
+- Reconcile restored containment across the queue and report. Wait for a
+  signed receipt before offering to lift lockdown.
+- Carry partial and cancelled scans consistently through the UI, export
+  and case. Skip optional Defender work after a local cancellation.
+- Report temporary file inventory and inspection gaps in module health.
+  Preserve the last YARA feed cursor for retry.
+- Keep tour navigation accessible when resizing, support Back and Escape
+  and release closed tours. Refresh the operator references.
+
 ## 1.16.2 — homelab maintenance (2026-12-29)
 
 - Link the breach report to the correct SOAR row, startup entry and fresh

@@ -1,11 +1,18 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.16.2
+Version: 1.16.3
 Date: 2026-12-29
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.16.2 — worker recovery, device coverage and homelab patches)
+## LATEST (v1.16.3 — scan outcomes, temp coverage and restart recovery)
+
+- Read docs/releases/v1.16.3.md and docs/video-walkthrough.md. After restart,
+  require signed journal confirmation before lifting a restriction. A gap in
+  temp file coverage carries no response authority. Preserve scanner evidence
+  separately from the settled outcome shown in Scan Center and case history.
+
+## PREVIOUS (v1.16.2 — worker recovery, device coverage and homelab patches)
 
 - Read docs/releases/v1.16.2.md and analysis/patch-validation-1.16.2.md for
   changes and scope. Keep unknown coverage explicit. Native credentials and

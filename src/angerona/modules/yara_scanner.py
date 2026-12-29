@@ -218,6 +218,8 @@ class YaraScannerModule(BaseModule):
         self._temp_drops_pending: OrderedDict[str, int] = OrderedDict()
         self._temp_drop_paths: OrderedDict[str, bool] = OrderedDict()
         self._temp_drops_vanished = 0
+        self._temp_reports_expired = 0
+        self._temp_reports_unavailable = False
 
     def _repo_root(self) -> Path:
         return resource_root()
@@ -1119,11 +1121,16 @@ class YaraScannerModule(BaseModule):
         that no longer exists is counted in ``_temp_drops_vanished``.
         """
         self._temp_drops_vanished = 0
+        self._temp_reports_expired = 0
         try:
             from angerona.modules.file_integrity import temp_drops_since
             latest, reported, missed = temp_drops_since(self._temp_drop_sequence)
         except Exception:
+            # A failed read gives no evidence of an empty report feed. Keep
+            # the last cursor and any pending retries until a successful read.
+            self._temp_reports_unavailable = True
             return 0, 0, 0
+        self._temp_reports_unavailable = False
         self._temp_drop_sequence = latest
         skipped = missed  # aged out of the bounded history before being read
         for path in reported:
@@ -1135,6 +1142,7 @@ class YaraScannerModule(BaseModule):
         while len(self._temp_drops_pending) > MAX_TEMP_DROPS_PENDING:
             self._temp_drops_pending.popitem(last=False)
             skipped += 1
+        self._temp_reports_expired = skipped
         while len(self._temp_drop_paths) > 4 * MAX_TEMP_DROPS_PENDING:
             self._temp_drop_paths.popitem(last=False)
         scanned = failed = 0
@@ -1384,15 +1392,18 @@ class YaraScannerModule(BaseModule):
                         f"YARA fair rotation incomplete in {incomplete_roots} root(s): "
                         f"scanned {scanned}, skipped {skipped}; durable cursor will resume"
                     )
-                elif skipped:
+                elif skipped > self._temp_reports_expired:
                     health = 85
                     note = (
-                        f"YARA traversal complete but {skipped} bounded/reparse file(s) "
+                        f"YARA traversal complete but {skipped - self._temp_reports_expired} bounded/reparse file(s) "
                         f"were not content-scanned; scanned {scanned}"
                     )
                 elif existing_roots == 0:
                     health = 50
                     note = "no configured YARA scan root currently exists"
+                elif self._temp_reports_unavailable or self._temp_drops_vanished or self._temp_reports_expired:
+                    health = 60
+                    note = f"YARA coverage partial: scanned {scanned}, roots {existing_roots}"
                 else:
                     health = 100
                     note = (
@@ -1402,18 +1413,30 @@ class YaraScannerModule(BaseModule):
                 if community_warning:
                     health = min(health, 55)
                     note += "; community rule coverage unavailable"
+                if self._temp_reports_unavailable:
+                    health = min(health, 60)
+                    note += "; File Integrity Monitor temp reports unavailable, retry pending"
+                if self._temp_reports_expired:
+                    health = min(health, 60)
+                    note += f"; {self._temp_reports_expired} temp report(s) expired before inspection"
                 if self._temp_drops_vanished:
+                    health = min(health, 60)
                     note += (f"; {self._temp_drops_vanished} reported temp file(s) "
                              "were gone before signature inspection")
                 self.set_health(health, note)
-                alert_key = f"{health}:{truncated_roots}:{traversal_errors}:{failed}"
+                alert_key = (f"{health}:{truncated_roots}:{traversal_errors}:{failed}"
+                             f":{self._temp_reports_unavailable}:{bool(self._temp_drops_vanished)}"
+                             f":{bool(self._temp_reports_expired)}")
                 if health < 70 and alert_key != self._last_coverage_alert:
                     self._last_coverage_alert = alert_key
                     self.emit(
                         note,
                         Severity.HIGH if health <= 35 else Severity.MEDIUM,
                         finding_code="yara.coverage.incomplete",
-                        response_authorized=False,
+                        disposition="health", active_attack=False, response_authorized=False,
+                        temp_reports_unavailable=self._temp_reports_unavailable,
+                        temp_reports_expired=self._temp_reports_expired,
+                        temp_files_vanished=self._temp_drops_vanished,
                         coverage=cycle_coverage,
                     )
                 elif health >= 70:

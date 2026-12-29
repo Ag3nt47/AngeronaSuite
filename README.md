@@ -20,13 +20,13 @@ explain evidence and propose next steps.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Current source preview: 1.16.2** · [Maintenance release notes](docs/releases/v1.16.2.md)
+**Current source preview: 1.16.3** · [Maintenance release notes](docs/releases/v1.16.3.md)
 
-**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1162)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1162)**
+**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1163)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1163)**
 
 [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
 
-**Homelab patch 1.16.2** · [Patch validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
+**Homelab patch 1.16.3** · [Validation](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
 
 ## See Angerona in action
 
@@ -46,7 +46,7 @@ Use **Timeline** to check the leads, **SOAR Queue** to review containment and
 location for manual review. **Re-scan** opens Scan Center so you can choose
 the folder and start the check. The case stays open until you review it.
 Find closed cases in **Defense → Forensics → After-action reports**.
-lists what every stage needs and where the application differs from the animation.
+The [walkthrough](docs/video-walkthrough.md) lists prerequisites for each step.
 
 [![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
 
@@ -204,19 +204,32 @@ and separate installation staging require additional space.
 | macOS source setup | 0.50–0.75 GB | 1.5–3 GB |
 | Linux source setup | 0.30–0.50 GB | 1–2 GB |
 
-## Current development: v1.16.2
+## Current development: v1.16.3
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.16.2.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.16.3.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.16.2.md) and
+The [current source companion](docs/releases/v1.16.3.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
-## What's new in 1.16.2
+## What's new in 1.16.3
+
+- **Scan Center** shows the same result as the case timeline and export.
+  Stopping the local scan also skips the optional Defender step.
+- **Lockdown recovery** keeps the queue and case in sync after a restart.
+  Lift stays unavailable until the signed journal confirms the restriction.
+- **File Integrity Monitor and YARA** flag incomplete temporary file
+  coverage, including files that disappear before inspection.
+- **Interactive tour** keeps navigation in view when you resize the window.
+  Use **Back** to revisit a step or **Escape** to close the tour.
+
+[1.16.3 release notes and checks](docs/releases/v1.16.3.md)
+
+## Previous source preview: 1.16.2
 
 - **Breach review.** Follow Detect, Stop, Remove and Recover from one case.
   A late beacon can add evidence about the same process. Each confirmed
