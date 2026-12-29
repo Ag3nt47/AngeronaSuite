@@ -53,6 +53,14 @@ _RUNTIME_ROOTS: set[Path] = set()
 _RUNTIME_ROOTS_LOCK = threading.Lock()
 _CONTROL_NATIVE_VERSION = "1.19.0"
 _CONTROL_SOURCE_LIMIT = 1024 * 1024
+# The one inert payload the bundled ``demo_loader_stub`` rule is meant for. A
+# file is the reviewed demo artifact only when its whole content is these
+# bytes (trailing whitespace aside, as for the standard EICAR file).
+DEMO_LOADER_STUB_MARKER = b"ANGERONA-DEMO-LOADER-STUB-BENIGN-MARKER"
+DEMO_LOADER_STUB_PAYLOAD = (
+    DEMO_LOADER_STUB_MARKER + b" :: inert Angerona demo payload, not executable code")
+MAX_TEMP_DROPS_PENDING = 256
+MAX_TEMP_DROP_ATTEMPTS = 5
 
 
 class _YaraControlEnrollment:
@@ -204,6 +212,12 @@ class YaraScannerModule(BaseModule):
         self._coverage_snapshot: dict[str, dict[str, object]] = {}
         self._last_coverage_alert = ""
         self._reload_failure = None
+        # New temp executables reported by File Integrity Monitor: read after
+        # this point only, each inspected once (a failed read is retried).
+        self._temp_drop_sequence = self._temp_drop_origin()
+        self._temp_drops_pending: OrderedDict[str, int] = OrderedDict()
+        self._temp_drop_paths: OrderedDict[str, bool] = OrderedDict()
+        self._temp_drops_vanished = 0
 
     def _repo_root(self) -> Path:
         return resource_root()
@@ -809,6 +823,15 @@ class YaraScannerModule(BaseModule):
             standard = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}" + b"$" + marker + b"!$H+H*"
             if payload[:68] == standard and not payload[68:].strip(b" \t\r\n\x1a"):
                 return "standard-antimalware-test"
+        if DEMO_LOADER_STUB_MARKER in payload:
+            # Exact inert demo payload only, and only as the whole observed
+            # file: the digest check keeps an archive member, or the marker
+            # among other bytes, from borrowing this authority.
+            size = len(DEMO_LOADER_STUB_PAYLOAD)
+            if (payload[:size] == DEMO_LOADER_STUB_PAYLOAD
+                    and not payload[size:].strip(b" \t\r\n\x1a")
+                    and hashlib.sha256(payload).hexdigest() == observed_content_sha256):
+                return "standard-demo-loader-stub"
         if payload.startswith(b"MZ") and b"PE\x00\x00" in payload[:4096]:
             lowered = payload.lower()
             if all(token in lowered for token in
@@ -861,6 +884,10 @@ class YaraScannerModule(BaseModule):
             details["response_withheld_reason"] = "heuristic signature requires corroboration"
         if control_details is not None:
             details.update(control_details)
+        if os.path.normcase(str(path)) in getattr(self, "_temp_drop_paths", ()):
+            # Tagged only for a file File Integrity Monitor reported as a new
+            # temp executable/script in this session (Ingress Tool Transfer).
+            details["mitre"] = "T1105"
         return Event(self.name, f"YARA match: {rule} {path}",
                      self._severity_for(rule), time.time(), details)
 
@@ -1072,6 +1099,67 @@ class YaraScannerModule(BaseModule):
             results = None
             match = None
 
+    @staticmethod
+    def _temp_drop_origin() -> int:
+        try:
+            from angerona.modules.file_integrity import temp_drop_sequence
+            return temp_drop_sequence()
+        except Exception:
+            return 0
+
+    def _scan_temp_drops(self, scanner) -> tuple[int, int, int]:
+        """Inspect new temp executables File Integrity Monitor has reported.
+
+        Returns ``(scanned, failed, skipped)``. The scanner never lists a temp
+        directory itself; it reads the monitor's bounded report history, so a
+        match always follows that monitor's own alert. Each file goes through
+        the ordinary ``_scan_file`` path (identity checks, size bound, cache
+        and receipts). A read that fails is retried on later cycles, then
+        counted as a failure rather than dropped silently. A reported file
+        that no longer exists is counted in ``_temp_drops_vanished``.
+        """
+        self._temp_drops_vanished = 0
+        try:
+            from angerona.modules.file_integrity import temp_drops_since
+            latest, reported, missed = temp_drops_since(self._temp_drop_sequence)
+        except Exception:
+            return 0, 0, 0
+        self._temp_drop_sequence = latest
+        skipped = missed  # aged out of the bounded history before being read
+        for path in reported:
+            # Keep the operating-system spelling for evidence; only the tag
+            # lookup uses the case-normalized form.
+            key = os.path.abspath(path)
+            self._temp_drops_pending.setdefault(key, 0)
+            self._temp_drop_paths[os.path.normcase(key)] = True
+        while len(self._temp_drops_pending) > MAX_TEMP_DROPS_PENDING:
+            self._temp_drops_pending.popitem(last=False)
+            skipped += 1
+        while len(self._temp_drop_paths) > 4 * MAX_TEMP_DROPS_PENDING:
+            self._temp_drop_paths.popitem(last=False)
+        scanned = failed = 0
+        for index, (key, attempts) in enumerate(tuple(self._temp_drops_pending.items())):
+            if not self.background_checkpoint(index, batch_size=8) or self.stopping:
+                break
+            if not os.path.lexists(key):
+                # Removed (cleaned up or quarantined) before it could be read.
+                del self._temp_drops_pending[key]
+                self._temp_drops_vanished += 1
+                continue
+            outcome = self._scan_file(scanner, Path(key))
+            if outcome == "failed" and attempts + 1 < MAX_TEMP_DROP_ATTEMPTS:
+                self._temp_drops_pending[key] = attempts + 1
+                failed += 1
+                continue
+            del self._temp_drops_pending[key]
+            if outcome == "scanned":
+                scanned += 1
+            elif outcome == "failed":
+                failed += 1
+            else:
+                skipped += 1
+        return scanned, failed, skipped
+
     def self_test(self) -> tuple[bool, str]:
         marker = "EICAR-STANDARD-ANTIVIRUS-TEST-FILE"
         try:
@@ -1102,6 +1190,8 @@ class YaraScannerModule(BaseModule):
 
     def run(self) -> None:
         self._reload_failure = None
+        self._temp_drop_sequence = self._temp_drop_origin()
+        self._temp_drops_pending.clear()
         replacement = None
         control_scanner = None
         control_capability = None
@@ -1261,6 +1351,12 @@ class YaraScannerModule(BaseModule):
                     }
                 if self.stopping:
                     break
+                temp_scanned, temp_failed, temp_skipped = self._scan_temp_drops(normal_scanner)
+                if self.stopping:
+                    break
+                scanned += temp_scanned
+                failed += temp_failed
+                skipped += temp_skipped
                 self._coverage_snapshot = cycle_coverage
                 state_saved = self._save_cursor_state()
 
@@ -1306,6 +1402,9 @@ class YaraScannerModule(BaseModule):
                 if community_warning:
                     health = min(health, 55)
                     note += "; community rule coverage unavailable"
+                if self._temp_drops_vanished:
+                    note += (f"; {self._temp_drops_vanished} reported temp file(s) "
+                             "were gone before signature inspection")
                 self.set_health(health, note)
                 alert_key = f"{health}:{truncated_roots}:{traversal_errors}:{failed}"
                 if health < 70 and alert_key != self._last_coverage_alert:

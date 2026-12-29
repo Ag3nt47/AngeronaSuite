@@ -13,8 +13,10 @@ import os
 import stat
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
@@ -251,6 +253,176 @@ _MAX_SCAN_SECONDS = 300.0  # Cooperative; a blocked filesystem call is unbounded
 _FSCTL_READ_FILE_USN_DATA = 0x000900EB
 _WINDOWS_USN_OUTPUT_BYTES = 1024
 
+# ── Temp-directory executable drops ───────────────────────────────────────────
+# A temp directory churns constantly, so it is never a hashed watch root and
+# never joins the reviewed baseline. Only executable/script files that newly
+# appear there are reported, inside fixed per-pass bounds. Modified and deleted
+# temp files are deliberately not reported.
+TEMP_EXECUTABLE_EXTENSIONS = frozenset({
+    ".exe", ".dll", ".scr", ".com", ".msi", ".ps1", ".bat", ".cmd",
+    ".vbs", ".js", ".jse", ".wsf", ".hta", ".lnk",
+})
+_TEMP_MAX_DEPTH = 2             # the temp directory plus two directory levels
+_TEMP_MAX_ENTRIES = 20_000      # directory entries examined per pass
+_TEMP_MAX_TRACKED = 65_536      # remembered candidate paths
+_TEMP_MAX_ALERTS_PER_PASS = 8   # individual alerts; the rest are summarized
+_TEMP_MAX_HASH_BYTES = 64 * 1024 * 1024
+_TEMP_DROP_HISTORY = 256        # reported drops retained for the YARA scanner
+_TEMP_DROPS: deque[tuple[int, str]] = deque(maxlen=_TEMP_DROP_HISTORY)
+_TEMP_DROP_SEQUENCE = 0
+_TEMP_DROP_LOCK = threading.Lock()
+
+
+def temp_drop_roots() -> list[str]:
+    """Return the temp directories of the account running Angerona.
+
+    Resolution follows the operating system: ``TMP``/``TEMP`` on Windows (the
+    order ``GetTempPath`` consults) and ``TMPDIR``/``TEMP``/``TMP`` elsewhere,
+    with the platform default only when none is set. An explicit
+    ``ANGERONA_FIM_WATCH_ONLY`` session names the only paths it wants observed,
+    so this supplemental watch stays off there.
+    """
+    if os.environ.get("ANGERONA_FIM_WATCH_ONLY", "").strip():
+        return []
+    names = ("TMP", "TEMP") if os.name == "nt" else ("TMPDIR", "TEMP", "TMP")
+    candidates = [os.environ.get(name, "").strip() for name in names]
+    if not any(candidates):
+        if os.name == "nt":
+            local = os.environ.get("LOCALAPPDATA", "").strip() or os.path.join(
+                os.environ.get("USERPROFILE", str(Path.home())), "AppData", "Local")
+            candidates = [os.path.join(local, "Temp")]
+        else:
+            candidates = ["/tmp"]
+    roots, seen = [], set()
+    for candidate in candidates:
+        if not candidate or len(candidate) > 1024 or any(ch in candidate for ch in "*?\x00"):
+            continue
+        root = os.path.abspath(os.path.expandvars(candidate))
+        key = os.path.normcase(root)
+        if os.path.isabs(root) and key not in seen:
+            roots.append(root)
+            seen.add(key)
+    return roots
+
+
+def scan_temp_executables(
+    roots, *, excluded=(), max_entries: int | None = None,
+    max_depth: int | None = None, checkpoint=None,
+) -> tuple[list[str], dict[str, int]]:
+    """List executable/script files under temp roots, breadth first and bounded.
+
+    Returns ``(paths, gaps)``. ``gaps`` counts what this pass could not observe
+    (``root-unavailable``, ``unreadable-directory``, ``entry-budget``); an empty
+    mapping means every directory within ``max_depth`` was listed. The top
+    level is always listed before any subdirectory, links and reparse points
+    are never followed, and anything inside ``excluded`` belongs to another
+    watch and is left to it. Names only: no file is opened here.
+    """
+    max_entries = _TEMP_MAX_ENTRIES if max_entries is None else max_entries
+    max_depth = _TEMP_MAX_DEPTH if max_depth is None else max_depth
+    blocked = []
+    for item in excluded:
+        try:
+            blocked.append(os.path.normcase(os.path.abspath(str(item))))
+        except (OSError, TypeError, ValueError):
+            continue
+
+    def _excluded(path: str) -> bool:
+        candidate = os.path.normcase(path)
+        for root in blocked:
+            try:
+                if os.path.commonpath((candidate, root)) == root:
+                    return True
+            except ValueError:
+                continue
+        return False
+
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    paths: list[str] = []
+    gaps: dict[str, int] = {}
+    examined = 0
+    pending: deque[tuple[str, int]] = deque()
+    for root in roots:
+        root = os.path.abspath(str(root))
+        if _excluded(root):
+            continue
+        try:
+            info = os.lstat(root)
+            usable = (stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+                      and not getattr(info, "st_file_attributes", 0) & reparse)
+        except OSError:
+            usable = False
+        if usable:
+            pending.append((root, 0))
+        else:
+            gaps["root-unavailable"] = gaps.get("root-unavailable", 0) + 1
+    while pending:
+        directory, depth = pending.popleft()
+        if examined >= max_entries:
+            # Directories left unlisted (this one and any still queued).
+            gaps["entry-budget"] = gaps.get("entry-budget", 0) + 1 + len(pending)
+            break
+        files: list[str] = []
+        children: list[str] = []
+        try:
+            with os.scandir(directory) as iterator:
+                for entry in iterator:
+                    if examined >= max_entries:
+                        gaps["entry-budget"] = gaps.get("entry-budget", 0) + 1
+                        break
+                    examined += 1
+                    if checkpoint is not None and not checkpoint(examined):
+                        gaps["stopped"] = 1
+                        return paths, gaps
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if os.name == "nt" and entry.stat(
+                                follow_symlinks=False).st_file_attributes & reparse:
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            if depth < max_depth and not _excluded(entry.path):
+                                children.append(entry.path)
+                        elif (os.path.splitext(entry.name)[1].lower() in TEMP_EXECUTABLE_EXTENSIONS
+                              and entry.is_file(follow_symlinks=False)
+                              and not _excluded(entry.path)):
+                            files.append(entry.path)
+                    except OSError:
+                        continue
+        except OSError:
+            gaps["unreadable-directory"] = gaps.get("unreadable-directory", 0) + 1
+            continue
+        paths.extend(sorted(files, key=lambda item: (item.casefold(), item)))
+        pending.extend((child, depth + 1) for child in sorted(children))
+    return paths, gaps
+
+
+def temp_drops_since(sequence: int) -> tuple[int, tuple[str, ...], int]:
+    """Return ``(latest sequence, paths reported after sequence, missed count)``.
+
+    The YARA scanner reads this to inspect exactly the files this monitor
+    reported as new temp executables, after the report. The history is bounded;
+    ``missed`` counts reports that aged out before the caller read them.
+    """
+    with _TEMP_DROP_LOCK:
+        latest = _TEMP_DROP_SEQUENCE
+        rows = [row for row in _TEMP_DROPS if row[0] > sequence]
+    missed = max(0, latest - max(0, int(sequence)) - len(rows))
+    return latest, tuple(path for _number, path in rows), missed
+
+
+def temp_drop_sequence() -> int:
+    """Return the sequence of the latest reported temp drop (0 when none)."""
+    with _TEMP_DROP_LOCK:
+        return _TEMP_DROP_SEQUENCE
+
+
+def _record_temp_drop(path: str) -> None:
+    global _TEMP_DROP_SEQUENCE
+    with _TEMP_DROP_LOCK:
+        _TEMP_DROP_SEQUENCE += 1
+        _TEMP_DROPS.append((_TEMP_DROP_SEQUENCE, path))
+
 
 @lru_cache(maxsize=1)
 def _windows_reader_api():
@@ -455,6 +627,13 @@ class FileIntegrityModule(BaseModule):
         self._coverage_notice_digest = ""
         self._coverage_notice_at = 0.0
         self._coverage_suppressed = 0
+        # Temp executable watch: names seen so far (None until the first pass
+        # adopts what already exists), kept apart from the reviewed baseline.
+        self._temp_seen: set[str] | None = None
+        self._temp_watch_started = 0.0
+        self._temp_prior_truncated = False
+        self._temp_gap_notice = ""
+        self._temp_watch_receipt: dict[str, object] = {"enabled": False, "reason": "not swept"}
 
     def bind_assurance_receipt_issuer(self, issuer: DetectorReceiptIssuer) -> None:
         self._assurance_issuer = issuer
@@ -1343,6 +1522,148 @@ class FileIntegrityModule(BaseModule):
             )
         self._driver_baseline = cur_drivers
 
+    # ── Temp directory: newly dropped executables/scripts only ───────────────
+    def _hash_temp_candidate(self, path: str) -> str:
+        """SHA-256 one bounded temp file; empty when oversize, moving or unreadable."""
+        for _attempt in range(2):
+            try:
+                digest = hashlib.sha256()
+                with os.fdopen(_open_read_descriptor(path), "rb") as handle:
+                    opened = os.fstat(handle.fileno())
+                    if (not stat.S_ISREG(opened.st_mode)
+                            or opened.st_size > _TEMP_MAX_HASH_BYTES):
+                        return ""
+                    total = chunks = 0
+                    while True:
+                        if not self.background_checkpoint(chunks, batch_size=128):
+                            return ""
+                        chunk = handle.read(65536)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > _TEMP_MAX_HASH_BYTES:
+                            return ""
+                        digest.update(chunk)
+                        chunks += 1
+                    after = os.fstat(handle.fileno())
+                    if (total == opened.st_size
+                            and self._file_identity(after) == self._file_identity(opened)):
+                        return digest.hexdigest()
+            except OSError:
+                return ""
+        return ""
+
+    def _sweep_temp_executables(self, *, emit: bool = True) -> None:
+        """Report executable/script files that newly appeared in a temp directory.
+
+        The first pass of a run only adopts what is already there. Later passes
+        report a name not seen before; nothing is reported for a temp file that
+        changed or disappeared. Detection evidence only: no response authority.
+        """
+        details: dict[str, object] = {}
+        try:
+            gaps = self._sweep_temp_once(emit, details)
+        except Exception as exc:
+            # This supplemental watch must never stop the reviewed-baseline
+            # loop, and a pass that failed is a gap, never a clean result.
+            gaps = {"sweep-error": 1}
+            details = {"error": type(exc).__name__}
+            self._temp_watch_receipt = {
+                "enabled": True, "complete": False, "gaps": dict(gaps), **details}
+        if gaps is None:
+            return
+        signature = ",".join(sorted(gaps))
+        if signature and signature != self._temp_gap_notice:
+            self.emit(
+                "Temp executable watch is partial: " + signature,
+                Severity.INFO, event_type="temp_executable_watch_coverage",
+                complete=False, gaps=dict(gaps), **details,
+            )
+        self._temp_gap_notice = signature
+
+    def _sweep_temp_once(self, emit: bool, notice: dict[str, object]) -> dict[str, int] | None:
+        """Run one pass; return its coverage gaps, or ``None`` when off/stopped."""
+        roots = temp_drop_roots()
+        if not roots:
+            self._temp_seen = None
+            self._temp_watch_receipt = {
+                "enabled": False,
+                "reason": "explicit watch scope" if os.environ.get(
+                    "ANGERONA_FIM_WATCH_ONLY", "").strip() else "no temp directory resolved",
+            }
+            return None
+        stop_event = self.generation_stop_event()
+        found, gaps = scan_temp_executables(
+            roots, excluded=watch_roots(),
+            checkpoint=lambda count: self.background_checkpoint(count, batch_size=256),
+        )
+        if stop_event.is_set() or "stopped" in gaps:
+            return None
+        notice.update(roots=list(roots), entry_limit=_TEMP_MAX_ENTRIES,
+                      depth_limit=_TEMP_MAX_DEPTH)
+        previous = self._temp_seen
+        if previous is None:
+            self._temp_watch_started = time.time()
+        fresh = [path for path in found if path not in previous] if (
+            emit and previous is not None) else []
+        reported: list[str] = []
+        overflow: list[str] = []
+        withdrawn: set[str] = set()
+        for path in fresh:
+            try:
+                info = os.lstat(path)
+            except OSError:
+                withdrawn.add(path)  # gone again before it could be described
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            if self._temp_prior_truncated and max(
+                    info.st_mtime, info.st_ctime) < self._temp_watch_started - 2.0:
+                # The previous pass ran out of listing budget, and this file's
+                # own times predate the watch: it was out of view, not dropped.
+                continue
+            if len(reported) >= _TEMP_MAX_ALERTS_PER_PASS:
+                overflow.append(path)
+                continue
+            details: dict[str, object] = {
+                "path": path, "event_type": "temp_executable_created",
+                "mitre": "T1105", "size": int(info.st_size),
+            }
+            digest = self._hash_temp_candidate(path)
+            if stop_event.is_set():
+                return None
+            if digest:
+                details["sha256"] = digest
+            else:
+                details["hash_unavailable"] = (
+                    "file exceeds the temp hash bound" if info.st_size > _TEMP_MAX_HASH_BYTES
+                    else "content was unreadable or still changing")
+            self.emit(f"New executable in temp directory: {path}", Severity.MEDIUM, **details)
+            reported.append(path)
+        if overflow:
+            self.emit(
+                f"{len(overflow)} more new executable/script file(s) in temp directory "
+                "were not reported individually",
+                Severity.MEDIUM, event_type="temp_executable_overflow", mitre="T1105",
+                count=len(overflow), examples=overflow[:16],
+                per_pass_limit=_TEMP_MAX_ALERTS_PER_PASS,
+            )
+        for path in (*reported, *overflow):
+            _record_temp_drop(path)
+
+        current = set(found) - withdrawn
+        if gaps and previous is not None:
+            # An unlisted name is not a deleted one: keep what was seen before.
+            current |= set(islice(previous - current, max(0, _TEMP_MAX_TRACKED - len(current))))
+        self._temp_seen = current
+        self._temp_prior_truncated = "entry-budget" in gaps
+        self._temp_watch_receipt = {
+            "enabled": True, "roots": list(roots), "tracked": len(current),
+            "complete": not gaps, "gaps": dict(gaps),
+            "new_reported": len(reported), "new_summarized": len(overflow),
+        }
+        return gaps
+
     def _set_coverage_health(self) -> None:
         receipt = self._last_scan_receipt
         if not bool(receipt.get("complete")):
@@ -1714,6 +2035,14 @@ class FileIntegrityModule(BaseModule):
             self._baseline = {}
             self._driver_baseline = set()
 
+        # Adopt the temp executables that already exist before the long first
+        # scan, so a drop during that scan is still new on the next pass.
+        self._temp_seen = None
+        self._temp_prior_truncated = False
+        self._temp_gap_notice = ""
+        self._sweep_temp_executables(emit=False)
+        temp_elapsed = 0.0
+
         current = self._scan()
         if self.stopping:
             return
@@ -1758,6 +2087,9 @@ class FileIntegrityModule(BaseModule):
 
         while not self.stopping:
             _DRIVER_INTERVAL, _FILE_INTERVAL = _combat_intervals()
+            # The temp name sweep keeps the file cadence (and its Chill pacing)
+            # even while an incomplete full scan is backing off.
+            _TEMP_INTERVAL = self.background_interval(_FILE_INTERVAL)
             _FILE_INTERVAL = self.background_interval(max(_FILE_INTERVAL, self._scan_retry_floor))
             # Sweep the (cheap, name-only) driver pool every _DRIVER_INTERVAL for a
             # fast BYOVD catch, while the full file-integrity scan runs every
@@ -1766,9 +2098,13 @@ class FileIntegrityModule(BaseModule):
             while slept < _FILE_INTERVAL and not self.stopping:
                 self.sleep(_DRIVER_INTERVAL)
                 slept += _DRIVER_INTERVAL
+                temp_elapsed += _DRIVER_INTERVAL
                 if not self.stopping:
                     self._sweep_drivers()
                     self._publish_assurance_receipts()
+                    if temp_elapsed >= _TEMP_INTERVAL:
+                        temp_elapsed = 0.0
+                        self._sweep_temp_executables()
             if self.stopping:
                 break
             current = self._scan()

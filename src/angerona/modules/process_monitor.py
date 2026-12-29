@@ -19,6 +19,20 @@ from angerona.telemetry.sensors import ProcessSnapshot, process_snapshot
 SUSPICIOUS_CHILDREN = {"powershell.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe"}
 OFFICE_PARENTS = {"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe"}
 RISKY_PATH_TOKENS = ("\\temp\\", "\\downloads\\", "\\appdata\\local\\temp\\")
+# ATT&CK labels for the Office-parent finding. They describe the observed
+# parent/child relation only; a label is not a verdict and grants no response
+# authority. ``wscript``/``cscript`` default to Visual Basic and switch to
+# JavaScript only when the observed command line names a JScript file.
+OFFICE_ORIGIN_TECHNIQUE = "T1566.001"
+CHILD_TECHNIQUES = {
+    "powershell.exe": "T1059.001",
+    "cmd.exe": "T1059.003",
+    "wscript.exe": "T1059.005",
+    "cscript.exe": "T1059.005",
+    "mshta.exe": "T1218.005",
+}
+_MAX_ALERT_COMMAND_CHARS = 2048
+_MAX_ALERT_ARGUMENT_CHARS = 120
 _MAX_PARTIAL_IDENTITIES = 16_384
 _CYCLE_STAGES = (
     "unobserved", "startup", "waiting", "collection", "normalization",
@@ -35,6 +49,45 @@ def _combat_enabled() -> bool:
 def _snapshot_max_age() -> float | None:
     """Make the shared process cache fresher than Combat's one-second loop."""
     return 0.5 if _combat_enabled() else None
+
+
+def _printable(text: str) -> str:
+    """Collapse control characters and runs of whitespace for one alert line."""
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in text).split())
+
+
+def _command_for_alert(raw: object) -> tuple[str, str]:
+    """Return bounded ``(command line, arguments)`` text for an alert.
+
+    The image token is dropped from the argument summary so the operator sees
+    what the child was asked to do. Both values are display evidence only.
+    """
+    if isinstance(raw, (list, tuple)):
+        parts = [str(part) for part in islice(raw, 64)]
+        command = " ".join(parts)
+        arguments = " ".join(parts[1:])
+    else:
+        command = str(raw or "")
+        rest = command.lstrip()
+        if rest.startswith('"'):
+            closing = rest.find('"', 1)
+            arguments = rest[closing + 1:] if closing > 0 else ""
+        else:
+            arguments = rest.partition(" ")[2]
+    command = _printable(command[:_MAX_ALERT_COMMAND_CHARS * 2])[:_MAX_ALERT_COMMAND_CHARS]
+    arguments = _printable(arguments[:_MAX_ALERT_ARGUMENT_CHARS * 4])
+    if len(arguments) > _MAX_ALERT_ARGUMENT_CHARS:
+        arguments = arguments[:_MAX_ALERT_ARGUMENT_CHARS - 1].rstrip() + "…"
+    return command, arguments
+
+
+def _child_technique(name: str, command: str) -> str:
+    technique = CHILD_TECHNIQUES.get(name, "T1059")
+    if name in {"wscript.exe", "cscript.exe"}:
+        tokens = command.lower().replace('"', " ").split()
+        if any(token.endswith((".js", ".jse")) for token in tokens):
+            return "T1059.007"
+    return technique
 
 
 def _process_identity(process: dict) -> tuple[tuple[int, str, str] | None, bool]:
@@ -998,13 +1051,22 @@ class ProcessMonitorModule(BaseModule):
         if name in SUSPICIOUS_CHILDREN and parent in OFFICE_PARENTS:
             pid = p.get("pid")
             created = p.get("create_time")
+            command, arguments = _command_for_alert(p.get("cmdline"))
+            # Origin first, then execution: the order the chain happened in.
+            techniques = [OFFICE_ORIGIN_TECHNIQUE, _child_technique(name, command)]
+            shown = f"{name} {arguments}" if arguments else name
             self.emit(
-                f"Office app '{parent}' spawned '{name}' (pid {pid}) — possible macro abuse.",
+                f"Office app '{parent}' spawned '{shown}' (pid {pid}) — possible macro abuse.",
                 Severity.CRITICAL,
                 pid=pid,
                 parent=parent,
                 exe=p.get("exe"),
                 process_create_time=created,
+                cmdline=command,
+                # ``mitre`` keeps the slash-separated form existing consumers
+                # split; ``mitre_tags`` is the same pair for list readers.
+                mitre="/".join(techniques),
+                mitre_tags=techniques,
             )
             return
         if exe and any(tok in exe for tok in RISKY_PATH_TOKENS):

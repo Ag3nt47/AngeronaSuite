@@ -26,6 +26,17 @@ rule Angerona_BYOVD_Probe
         $probe
 }
 
+rule demo_loader_stub
+{
+    meta:
+        description = "Inert Angerona demo loader-stub marker for reproducing the product walkthrough; not a malware signature"
+        severity = "high"
+    strings:
+        $marker = "ANGERONA-DEMO-LOADER-STUB-BENIGN-MARKER"
+    condition:
+        $marker
+}
+
 rule Suspicious_PowerShell_Downloader
 {
     meta:
