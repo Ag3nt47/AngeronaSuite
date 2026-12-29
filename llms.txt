@@ -29,6 +29,25 @@ Repository: https://github.com/Ag3nt47/AngeronaSuite
 
 - Not a published version. See docs/releases/unreleased.md. Validated on Linux
   with offscreen Qt only; no Windows run and no live source activation.
+- Walkthrough parity (docs/video-walkthrough.md). `core/incidents.py` holds the
+  multi-stage case rule (`case_qualifies`, `verified_case_lead`); thresholds
+  are the named `CASE_*` constants. Leads are signed HIGH/CRITICAL active
+  alerts from registered built-in detectors. `_SUPPORTING_POLICIES` lists the
+  only alert-only observation that may complete a group (the LSASS handle
+  request); it never anchors a case. Do not widen that set, lower a threshold
+  or relax lead provenance to make a scenario pass.
+- `core/breach_state.py` latches a case without the mesh, never acts
+  automatically and persists it in HMAC-authenticated `breach_cases.json`.
+  Case response rows go through `AdversaryCombat.request_breach_action(None,
+  case_id, action, request_id, case=..., target=...)`: explicit operator
+  approval, then the unchanged lifecycle, policy and `protect_authority()`
+  gates, then the existing terminate, isolate and quarantine transactions.
+  Source and Observe sessions end rows as HELD.
+- `tests/test_video_parity_end_to_end.py` replays the walkthrough through the
+  real detector classes on one signed bus. Windows runtime is unverified.
+- File Integrity Monitor's temp watch feeds YARA through
+  `file_integrity.temp_drops_since`; the scanner never lists temp itself.
+  `rules.yar` `demo_loader_stub` matches an inert marker only.
 - `github_auto_update_enabled` and `github_auto_install_enabled` (both default
   False; install requires update) automate the existing reviewed source-update
   phases. `updater/auto_update.py` is the Qt-free policy and candidate ledger;

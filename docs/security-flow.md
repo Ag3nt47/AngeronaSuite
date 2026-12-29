@@ -300,6 +300,17 @@ can request containment again. Lifting restrictions does not erase the breach
 evidence or resolve the red review state. **Review resolved** remains separate.
 STOP does not automatically remove persistent lockdown rules.
 
+A second, separate route can open the red review state on a default
+installation: the multi-stage case rule. It needs signed High or Critical leads
+from registered built-in detectors across at least four modules and three
+attack stages, no more than 120 seconds apart, anchored by active alerts from
+at least three modules. A case runs no automatic action and is saved until
+reviewed. Its **SOAR Queue** rows (`kill_process`, `isolate_host`,
+`quarantine_file`) each need Approve and then Execute, and use the same
+Adversary Combat transactions, authority gates and receipts described above.
+Source and Observe sessions end those rows as HELD. See the
+[walkthrough guide](video-walkthrough.md).
+
 If isolation removes remote access, use the local console or an approved
 out-of-band administration route. Prefer the report's **Lift Lockdown** control.
 If Angerona cannot open, review Windows Defender Firewall with Advanced Security

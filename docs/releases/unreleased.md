@@ -25,6 +25,43 @@ against a live source activation.
 See the [operator guide](../operator-review.md) for setup, limitations and
 synthetic examples.
 
+## Walkthrough parity: detection, cases and approved response
+
+The application now performs each step of the simulated breach in the
+[promotional video](../media/promo/angerona-promo.mp4), in the same order. The
+[step-by-step guide](../video-walkthrough.md) lists what each step needs and
+where the application differs from the animation.
+
+- Process Monitor names the command line of an Office-launched script host and
+  tags the alert T1566.001 and T1059.001. It remains Critical.
+- File Integrity Monitor reports new executables and scripts in the temp
+  directory (Medium, T1105), bounded per sweep, and YARA Scanner inspects each
+  reported file. The bundled `demo_loader_stub` rule matches only an inert
+  marker; the exact demo payload gains a hash-bound quarantine contract.
+- Persistence Sweep re-reads registry autorun keys every 5 seconds. Other
+  surfaces keep their previous cadence. It still only reports.
+- LSASS Credential-Access Guard reports memory-read handle requests to
+  `lsass.exe` from Sysmon process-access events, as an alert-only observation,
+  and states plainly when that coverage is unavailable.
+- C2 Beacon Detector records the ports it counted and tags web-port cadence
+  T1071.001. Its four-callback rule and address filtering are unchanged.
+- The ATT&CK heatmap reads the technique tags detectors attach to alerts, and
+  SentinelLens graphs show technique nodes.
+- A multi-stage case rule opens one case from signed High or Critical leads
+  across at least four modules and three stages. The dashboard turns red
+  without the UGCAP mesh, runs no automatic action, and stays red across a
+  restart until reviewed.
+- The SOAR Queue shows `kill_process`, `isolate_host` and `quarantine_file`
+  rows for a case. Each needs Approve and then Execute, and runs through
+  Adversary Combat's existing transactions with journaled receipts. Source and
+  Observe sessions end every approved row as HELD and change nothing.
+- The after-action report keeps a timeline that is saved with the case, and
+  Trace shows process lineage, file and network context from the case leads.
+
+Not verified: none of this has run on Windows. On Linux the detectors were
+driven with supplied rows and records, and host actions used a fake firewall,
+temp files and disposable child processes.
+
 ## Automatic updates (opt-in)
 
 - Two settings, both off by default: check GitHub every 30 minutes and prepare a

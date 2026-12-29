@@ -35,7 +35,8 @@ explain evidence and propose next steps.
 (7.4 MiB GIF) · [English captions](docs/media/promo/angerona-promo.en.srt) · [title animation](assets/angerona-intro.gif).
 The breach in the video is a simulation built from synthetic data; no real system
 is attacked, scanned or changed, and simulation outcomes do not establish
-real-world detection coverage.
+real-world detection coverage. [What the application does at each step](docs/video-walkthrough.md)
+lists what every stage needs and where the application differs from the animation.
 
 [![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
 
@@ -514,6 +515,9 @@ is active. [Recovery guide](docs/safe-startup-recovery.md).
   security flow, all built-in source entries and recovery decisions.
 - [Safe Startup](docs/safe-startup-recovery.md): alternatives, diagnostics,
   preserved edits, optional GitHub egress and honest storage limits.
+- [Video walkthrough, step by step](docs/video-walkthrough.md): the simulated
+  breach mapped to detectors, the multi-stage case rule, approval-gated
+  response and the differences from the animation.
 - [Live AI Review](docs/live-debug-harness.md): opt-in bounded read-only diagnosis;
   [interaction map](analysis/live-debug-2026-10-22/interaction-map.md).
 - [UGCAP and Enclave Mesh](docs/ugcap-enclave-mesh.md): explicit known-clean

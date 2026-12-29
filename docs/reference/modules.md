@@ -8,11 +8,11 @@ Declared modules: **86**.
 
 ## Active Deception
 
-Plants canaries/honeytokens, detects file mutation/deletion, and dynamically re-stages traps; audited reads need an external OS source.
+Monitors admitted canaries for file mutation/deletion; Windows new deployment is held. Audited reads need an external OS source.
 
-Category: Deception. Source: [src/angerona/modules/deception.py:72](../../src/angerona/modules/deception.py#L72).
+Category: Deception. Source: [src/angerona/modules/deception.py:61](../../src/angerona/modules/deception.py#L61).
 
-Individual test: [src/angerona/modules/deception.py:173](../../src/angerona/modules/deception.py#L173). Exercise real planting on an unstarted disposable instance only.
+Individual test: [src/angerona/modules/deception.py:119](../../src/angerona/modules/deception.py#L119). Exercise disposable planting only where new deployment is available.
 
 ## Active Response SOAR
 
@@ -34,11 +34,11 @@ Individual test: [src/angerona/modules/resource_governor.py:271](../../src/anger
 
 Unattended maximum-response tier: blocks, contains, quarantines, isolates, and activates honeypots with undo receipts.
 
-Category: Response. Source: [src/angerona/modules/adversary_combat.py:1206](../../src/angerona/modules/adversary_combat.py#L1206).
+Category: Response. Source: [src/angerona/modules/adversary_combat.py:1215](../../src/angerona/modules/adversary_combat.py#L1215).
 
 Referenced settings: `breach_auto_isolate_enabled`, `breach_lifted_cases`, `data_dir`.
 
-Individual test: [src/angerona/modules/adversary_combat.py:1462](../../src/angerona/modules/adversary_combat.py#L1462). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/adversary_combat.py:1471](../../src/angerona/modules/adversary_combat.py#L1471). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## AI Model Integrity Guard
 
@@ -52,11 +52,11 @@ Individual test: [src/angerona/modules/ai_model_integrity.py:981](../../src/ange
 
 Explains and scores serious events using a local LLM (Ollama).
 
-Category: AI. Source: [src/angerona/modules/ai_triage.py:112](../../src/angerona/modules/ai_triage.py#L112).
+Category: AI. Source: [src/angerona/modules/ai_triage.py:114](../../src/angerona/modules/ai_triage.py#L114).
 
 Referenced settings: `ollama_host`, `ollama_model`.
 
-Individual test: [src/angerona/modules/ai_triage.py:767](../../src/angerona/modules/ai_triage.py#L767). Check the existing listener, exact model, and current proof without mutation.
+Individual test: [src/angerona/modules/ai_triage.py:775](../../src/angerona/modules/ai_triage.py#L775). Check the existing listener, exact model, and current proof without mutation.
 
 ## AMSI Bridge
 
@@ -128,9 +128,9 @@ Individual test: [src/angerona/modules/av_telemetry_bridge.py:1529](../../src/an
 
 Flags regular-interval outbound callbacks (command-and-control beaconing, T1071/T1571) by timing per-process connections to a host.
 
-Category: Detection. Source: [src/angerona/modules/beacon_detector.py:96](../../src/angerona/modules/beacon_detector.py#L96).
+Category: Detection. Source: [src/angerona/modules/beacon_detector.py:119](../../src/angerona/modules/beacon_detector.py#L119).
 
-Individual test: [src/angerona/modules/beacon_detector.py:292](../../src/angerona/modules/beacon_detector.py#L292). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/beacon_detector.py:338](../../src/angerona/modules/beacon_detector.py#L338). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## CHAOS
 
@@ -160,9 +160,9 @@ Individual test: [src/angerona/modules/compliance_mapper.py:445](../../src/anger
 
 Reviews timed discovery and action launches, corroborated process-linked outbound activity, and unexpected inference-port matches.
 
-Category: Detection. Source: [src/angerona/modules/counter_agentic.py:141](../../src/angerona/modules/counter_agentic.py#L141).
+Category: Detection. Source: [src/angerona/modules/counter_agentic.py:153](../../src/angerona/modules/counter_agentic.py#L153).
 
-Individual test: [src/angerona/modules/counter_agentic.py:608](../../src/angerona/modules/counter_agentic.py#L608). Exercise advisory discovery/action cadence with a benign control.
+Individual test: [src/angerona/modules/counter_agentic.py:715](../../src/angerona/modules/counter_agentic.py#L715). Exercise advisory discovery/action cadence with a benign control.
 
 ## Data Provenance Graph
 
@@ -248,9 +248,9 @@ Individual test: [src/angerona/modules/exposure_graph_guard.py:349](../../src/an
 
 Detects unauthorized creation, modification, or deletion of watched files.
 
-Category: Integrity. Source: [src/angerona/modules/file_integrity.py:366](../../src/angerona/modules/file_integrity.py#L366).
+Category: Integrity. Source: [src/angerona/modules/file_integrity.py:590](../../src/angerona/modules/file_integrity.py#L590).
 
-Individual test: [src/angerona/modules/file_integrity.py:1500](../../src/angerona/modules/file_integrity.py#L1500). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/file_integrity.py:2003](../../src/angerona/modules/file_integrity.py#L2003). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## FleetHealthMonitorModule
 
@@ -264,9 +264,9 @@ Individual test: [src/angerona/modules/fleet_health_monitor.py:269](../../src/an
 
 Opt-in encrypted bounded process strings/sockets; exact original native birth and authenticated active local evidence required.
 
-Category: Forensics. Source: [src/angerona/modules/forensics.py:281](../../src/angerona/modules/forensics.py#L281).
+Category: Forensics. Source: [src/angerona/modules/forensics.py:283](../../src/angerona/modules/forensics.py#L283).
 
-Individual test: [src/angerona/modules/forensics.py:547](../../src/angerona/modules/forensics.py#L547). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/forensics.py:591](../../src/angerona/modules/forensics.py#L591). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Hardware-Rooted Integrity
 
@@ -334,7 +334,7 @@ Read-only evidence for Secure Boot, VBS/HVCI, boot integrity flags, Code Integri
 
 Category: Integrity. Source: [src/angerona/modules/kernel_posture_ledger.py:514](../../src/angerona/modules/kernel_posture_ledger.py#L514).
 
-Individual test: [src/angerona/modules/kernel_posture_ledger.py:587](../../src/angerona/modules/kernel_posture_ledger.py#L587). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/kernel_posture_ledger.py:604](../../src/angerona/modules/kernel_posture_ledger.py#L604). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Linux eBPF Sensor
 
@@ -358,11 +358,11 @@ Individual test: [src/angerona/modules/linux_observe.py:77](../../src/angerona/m
 
 ## LSASS Credential-Access Guard
 
-Detects LSASS credential-dumping (Mimikatz/procdump/comsvcs MiniDump, T1003.001) by process command line + artifact signatures. Read-only.
+Detects LSASS credential-dumping (Mimikatz/procdump/comsvcs MiniDump, T1003.001) by process command line + artifact signatures, and handle requests to lsass.exe when Sysmon ProcessAccess telemetry is live. Read-only.
 
-Category: Detection. Source: [src/angerona/modules/lsass_guard.py:185](../../src/angerona/modules/lsass_guard.py#L185).
+Category: Detection. Source: [src/angerona/modules/lsass_guard.py:421](../../src/angerona/modules/lsass_guard.py#L421).
 
-Individual test: [src/angerona/modules/lsass_guard.py:322](../../src/angerona/modules/lsass_guard.py#L322). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/lsass_guard.py:730](../../src/angerona/modules/lsass_guard.py#L730). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## macOS Observe Sensor
 
@@ -376,9 +376,9 @@ Individual test: [src/angerona/modules/macos_observe.py:44](../../src/angerona/m
 
 Scans running process address spaces via VirtualQueryEx for anonymous RWX memory regions that indicate T1055 injection (shellcode, process hollowing, reflective DLL loading).
 
-Category: Memory. Source: [src/angerona/modules/mem_inject_scanner.py:274](../../src/angerona/modules/mem_inject_scanner.py#L274).
+Category: Memory. Source: [src/angerona/modules/mem_inject_scanner.py:290](../../src/angerona/modules/mem_inject_scanner.py#L290).
 
-Individual test: [src/angerona/modules/mem_inject_scanner.py:925](../../src/angerona/modules/mem_inject_scanner.py#L925). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/mem_inject_scanner.py:1005](../../src/angerona/modules/mem_inject_scanner.py#L1005). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Memory Time-Machine
 
@@ -392,11 +392,11 @@ Individual test: [src/angerona/modules/memory_timemachine.py:586](../../src/ange
 
 E2EE (Signal) state-gated remote orchestration: posture queries and token+PIN-gated containment from the operator's phone.
 
-Category: Response. Source: [src/angerona/modules/mobile_bridge.py:456](../../src/angerona/modules/mobile_bridge.py#L456).
+Category: Response. Source: [src/angerona/modules/mobile_bridge.py:461](../../src/angerona/modules/mobile_bridge.py#L461).
 
-Referenced settings: `mobile_enabled`.
+Referenced settings: `data_dir`, `mobile_enabled`.
 
-Individual test: [src/angerona/modules/mobile_bridge.py:2423](../../src/angerona/modules/mobile_bridge.py#L2423). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/mobile_bridge.py:2566](../../src/angerona/modules/mobile_bridge.py#L2566). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Monolithic Packaging
 
@@ -410,9 +410,9 @@ Individual test: [src/angerona/modules/hermetic_packager.py:434](../../src/anger
 
 Watches new outbound connections; alerts on suspicious ports and first-seen external hosts.
 
-Category: Network. Source: [src/angerona/modules/network_monitor.py:188](../../src/angerona/modules/network_monitor.py#L188).
+Category: Network. Source: [src/angerona/modules/network_monitor.py:190](../../src/angerona/modules/network_monitor.py#L190).
 
-Individual test: [src/angerona/modules/network_monitor.py:280](../../src/angerona/modules/network_monitor.py#L280). Validate endpoint, identity and response gates without network I/O.
+Individual test: [src/angerona/modules/network_monitor.py:289](../../src/angerona/modules/network_monitor.py#L289). Validate endpoint, identity and response gates without network I/O.
 
 ## Network Protocol Deep Decoder
 
@@ -426,9 +426,9 @@ Individual test: [src/angerona/modules/network_protocol_decoder.py:277](../../sr
 
 Inspects network packets for cleartext credentials in a crash-isolated capture worker.
 
-Category: Network. Source: [src/angerona/modules/packet_sniffer.py:95](../../src/angerona/modules/packet_sniffer.py#L95).
+Category: Network. Source: [src/angerona/modules/packet_sniffer.py:100](../../src/angerona/modules/packet_sniffer.py#L100).
 
-Individual test: [src/angerona/modules/packet_sniffer.py:397](../../src/angerona/modules/packet_sniffer.py#L397). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/packet_sniffer.py:407](../../src/angerona/modules/packet_sniffer.py#L407). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## PeripheralDMAGuardModule
 
@@ -442,9 +442,9 @@ Individual test: [src/angerona/modules/peripheral_dma_guard.py:156](../../src/an
 
 Baselines and monitors autorun/persistence surfaces (Run keys, services, scheduled tasks, WMI subscriptions, startup folders); flags new and suspicious entries.
 
-Category: Persistence. Source: [src/angerona/modules/persistence_sweep.py:107](../../src/angerona/modules/persistence_sweep.py#L107).
+Category: Persistence. Source: [src/angerona/modules/persistence_sweep.py:227](../../src/angerona/modules/persistence_sweep.py#L227).
 
-Individual test: [src/angerona/modules/persistence_sweep.py:596](../../src/angerona/modules/persistence_sweep.py#L596). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/persistence_sweep.py:738](../../src/angerona/modules/persistence_sweep.py#L738). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Platform Attestation Guard
 
@@ -466,9 +466,9 @@ Individual test: [src/angerona/modules/posture_hardening.py:1327](../../src/ange
 
 Flags suspicious process spawns and execution from risky locations.
 
-Category: Processes. Source: [src/angerona/modules/process_monitor.py:57](../../src/angerona/modules/process_monitor.py#L57).
+Category: Processes. Source: [src/angerona/modules/process_monitor.py:110](../../src/angerona/modules/process_monitor.py#L110).
 
-Individual test: [src/angerona/modules/process_monitor.py:727](../../src/angerona/modules/process_monitor.py#L727). Exercise lineage and risky-path rules without enumerating processes.
+Individual test: [src/angerona/modules/process_monitor.py:780](../../src/angerona/modules/process_monitor.py#L780). Exercise lineage and risky-path rules without enumerating processes.
 
 ## ProcessEgressGuardModule
 
@@ -482,9 +482,9 @@ Individual test: [src/angerona/modules/process_egress_guard.py:174](../../src/an
 
 Turns reviewed red-team misses into exact, rerun-verifiable detector signatures.
 
-Category: Detection. Source: [src/angerona/modules/purple_guard.py:5368](../../src/angerona/modules/purple_guard.py#L5368).
+Category: Detection. Source: [src/angerona/modules/purple_guard.py:5443](../../src/angerona/modules/purple_guard.py#L5443).
 
-Individual test: [src/angerona/modules/purple_guard.py:6028](../../src/angerona/modules/purple_guard.py#L6028). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/purple_guard.py:6103](../../src/angerona/modules/purple_guard.py#L6103). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## RAGProvenanceGuardModule
 
@@ -538,9 +538,9 @@ Individual test: [src/angerona/modules/daily_briefing.py:461](../../src/angerona
 
 Detects in-memory tampering (monkeypatching) of Angerona's own enforcement functions with mandatory dependency/source coverage and an explicitly approved baseline boundary.
 
-Category: Integrity. Source: [src/angerona/modules/self_integrity.py:604](../../src/angerona/modules/self_integrity.py#L604).
+Category: Integrity. Source: [src/angerona/modules/self_integrity.py:639](../../src/angerona/modules/self_integrity.py#L639).
 
-Individual test: [src/angerona/modules/self_integrity.py:791](../../src/angerona/modules/self_integrity.py#L791). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/self_integrity.py:826](../../src/angerona/modules/self_integrity.py#L826). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Shadow Shield
 
@@ -602,7 +602,7 @@ Category: Spyware Defense. Source: [src/angerona/modules/spyware_guard.py:131](.
 
 Referenced settings: `data_dir`, `spyware_research_urls`, `spyware_scan_priority`.
 
-Individual test: [src/angerona/modules/spyware_guard.py:1987](../../src/angerona/modules/spyware_guard.py#L1987). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/spyware_guard.py:2039](../../src/angerona/modules/spyware_guard.py#L2039). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## SSH Surface / Key / Tunnel Guard
 
@@ -670,9 +670,9 @@ Individual test: [src/angerona/modules/ugcap_guard.py:521](../../src/angerona/mo
 
 Correlates the CISA KEV catalog against this host's OS + running services; stages review-gated remediation, never auto-applies.
 
-Category: Threat Intel. Source: [src/angerona/modules/intel_sync.py:335](../../src/angerona/modules/intel_sync.py#L335).
+Category: Threat Intel. Source: [src/angerona/modules/intel_sync.py:364](../../src/angerona/modules/intel_sync.py#L364).
 
-Individual test: [src/angerona/modules/intel_sync.py:683](../../src/angerona/modules/intel_sync.py#L683). Offline: verify correlation + MITRE mapping on an embedded sample.
+Individual test: [src/angerona/modules/intel_sync.py:715](../../src/angerona/modules/intel_sync.py#L715). Offline: verify correlation + MITRE mapping on an embedded sample.
 
 ## Watchdog Monitor
 
@@ -694,25 +694,25 @@ Individual test: [src/angerona/modules/wfp_controller.py:765](../../src/angerona
 
 Detects Evil Twin / rogue AP attacks by monitoring SSID and BSSID changes on the active wireless interface via netsh.
 
-Category: Network. Source: [src/angerona/modules/wlan_monitor.py:138](../../src/angerona/modules/wlan_monitor.py#L138).
+Category: Network. Source: [src/angerona/modules/wlan_monitor.py:145](../../src/angerona/modules/wlan_monitor.py#L145).
 
-Individual test: [src/angerona/modules/wlan_monitor.py:510](../../src/angerona/modules/wlan_monitor.py#L510). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/wlan_monitor.py:517](../../src/angerona/modules/wlan_monitor.py#L517). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## YARA Scanner
 
 Scans Downloads and the isolated drill sandbox with in-process YARA.
 
-Category: Signatures. Source: [src/angerona/modules/yara_scanner.py:169](../../src/angerona/modules/yara_scanner.py#L169).
+Category: Signatures. Source: [src/angerona/modules/yara_scanner.py:177](../../src/angerona/modules/yara_scanner.py#L177).
 
-Individual test: [src/angerona/modules/yara_scanner.py:1053](../../src/angerona/modules/yara_scanner.py#L1053). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/yara_scanner.py:1163](../../src/angerona/modules/yara_scanner.py#L1163). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Zero-Trust Local IPC Guard
 
-Diagnostic HMAC-SHA256 admission probe on 127.0.0.1:65432; authenticates and closes, with no production payload consumer.
+Diagnostic mutual-HMAC admission probe on an exclusive ephemeral loopback port; authenticates and closes, with no production payload consumer.
 
-Category: Integrity. Source: [src/angerona/modules/ipc_guard.py:199](../../src/angerona/modules/ipc_guard.py#L199).
+Category: Integrity. Source: [src/angerona/modules/ipc_guard.py:252](../../src/angerona/modules/ipc_guard.py#L252).
 
-Individual test: [src/angerona/modules/ipc_guard.py:480](../../src/angerona/modules/ipc_guard.py#L480). Prove HMAC verify (accept valid / reject tampered) AND a real loopback challenge/response round-trip on an ephemeral port (valid vs wrong key).
+Individual test: [src/angerona/modules/ipc_guard.py:566](../../src/angerona/modules/ipc_guard.py#L566). Prove isolated mutual-auth codec consistency; live TCP routing is unverified.
 
 ## Zero-Trust Network Path Monitor
 
