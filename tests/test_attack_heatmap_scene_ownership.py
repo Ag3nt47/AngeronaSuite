@@ -9,7 +9,7 @@ from angerona.gui.attack_heatmap import AttackHeatmapWindow, _CellItem
 from angerona.core.attack_tracker import TACTIC_ORDER, TECHNIQUE_CATALOG
 
 
-def test_actual_matrix_adds_107_cells_and_their_children_without_duplicate_warnings():
+def test_actual_matrix_adds_108_cells_and_their_children_without_duplicate_warnings():
     scene = QGraphicsScene()
     clicked = []
     owner = SimpleNamespace(_scene=scene, _cells={}, _on_cell_clicked=clicked.append)
@@ -20,7 +20,7 @@ def test_actual_matrix_adds_107_cells_and_their_children_without_duplicate_warni
         # timers, tracker refresh, network, module manager or local-AI work.
         AttackHeatmapWindow._build_scene(owner)
         cells = [item for item in scene.items() if isinstance(item, _CellItem)]
-        assert len(cells) == len(TECHNIQUE_CATALOG) == 107
+        assert len(cells) == len(TECHNIQUE_CATALOG) == 108
         assert len(scene.items()) == 3 * len(cells) + 2 * len(TACTIC_ORDER)
         for cell in cells:
             assert cell.scene() is scene

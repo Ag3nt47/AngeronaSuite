@@ -5,18 +5,30 @@ Every event on the EventBus is inspected for MITRE technique tags; each hit
 increments a per-technique counter and refreshes a time-decay heat score.
 The result is a point-in-time snapshot consumed by gui/attack_heatmap.py.
 
-Local-first: no network calls, no cloud egress.  Thread-safe: all writes are
-inside the subscriber callback (called from the EventBus thread); reads grab a
-copy via snapshot() which is called from the GUI thread.
+Bus events are ``eventbus.Event`` records, so tags, the event kind and process
+fields are read from ``event.details``. Heat is a record of detector findings:
+informational records, raw sensor records (whose tags label an event type, not
+a detection), practice/drill results, suite-health notices and evidence that
+describes another host or an unattributed producer do not heat.
+
+Local-first: no network calls, no cloud egress.  Thread-safe: the EventBus
+delivers inline on each publisher's thread and the GUI thread reads
+snapshot(), so cell updates and reads share one short lock.
 """
 from __future__ import annotations
 
+import hashlib
 import math
+import re
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from itertools import islice
 from typing import Sequence
+
+from angerona.core.eventbus import Event, Severity, is_remote_observe_only
+from angerona.core.threat import event_disposition
 
 # The catalog is deliberately curated rather than a claim to mirror every
 # Enterprise technique. Vocabulary and export metadata are pinned so a stale
@@ -153,6 +165,7 @@ TECHNIQUE_CATALOG: list[tuple[str, str, str, str]] = [
     ("T1056.002", "GUI Input Cap",   "TA0009", "GUI Input Capture"),
     # ── TA0011 Command and Control ───────────────────────────────────────────
     ("T1071",     "App Layer Proto", "TA0011", "Application Layer Protocol"),
+    ("T1071.001", "Web Protocols",   "TA0011", "Web Protocols"),
     ("T1071.004", "DNS C2",          "TA0011", "DNS"),
     ("T1095",     "Non-App Proto",   "TA0011", "Non-Application Layer Protocol"),
     ("T1105",     "Ingress Tool",    "TA0011", "Ingress Tool Transfer"),
@@ -323,6 +336,49 @@ THREAT_ACTOR_PLAYBOOKS: dict[str, list[str]] = {
 }
 
 
+# ── Bus ``Event`` details: where detectors put their technique evidence ─────
+_DETAIL_TAG_KEYS = ("mitre_tags", "mitre", "attack_ids", "techniques")
+_DETAIL_KIND_KEYS = ("kind", "event_type")
+_DETAIL_PROCESS_KEYS = ("process_name", "image", "proc")
+_DETAIL_TARGET_KEYS = ("target_process", "target_image", "target")
+_TECHNIQUE_ID = re.compile(r"(?<![A-Za-z0-9])T\d{4}(?:\.\d{3})?(?![A-Za-z0-9.])")
+_MAX_TAG_TEXT = 256
+_MAX_TAG_ITEMS = 32
+_NON_HEAT_DISPOSITIONS = frozenset({"practice", "health"})
+
+
+def _detail_technique_ids(details: dict) -> list[str]:
+    """Extract well-formed technique IDs from the detector tag fields."""
+    found: list[str] = []
+    for key in _DETAIL_TAG_KEYS:
+        raw = details.get(key)
+        if not raw:
+            continue
+        items = raw if isinstance(raw, (list, tuple, set, frozenset)) else (raw,)
+        for index, item in enumerate(items):
+            if index >= _MAX_TAG_ITEMS:
+                break
+            if type(item) is str:
+                found.extend(_TECHNIQUE_ID.findall(item[:_MAX_TAG_TEXT]))
+    return found
+
+
+def _image_stem(value: object) -> str:
+    """Lower-case executable name without directory or ``.exe`` suffix."""
+    if type(value) is not str or not value:
+        return ""
+    name = value[:1024].replace("/", "\\").rsplit("\\", 1)[-1].casefold()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def _first_text(details: dict, keys: tuple[str, ...]) -> str:
+    for key in keys:
+        value = details.get(key)
+        if type(value) is str and value:
+            return value
+    return ""
+
+
 # ── Heat cell ────────────────────────────────────────────────────────────────
 @dataclass
 class TechniqueHeat:
@@ -354,12 +410,13 @@ class TechniqueHeat:
 class AttackTracker:
     """EventBus subscriber that keeps per-technique hit counts in memory.
 
-    Call on_event() from the bus subscriber thread; call snapshot() from the GUI
-    thread.  No locking needed: the EventBus delivers events on a single daemon
-    thread, and snapshot() returns a value-copy, not a reference.
+    on_event() runs inline on whichever thread published the event; snapshot()
+    runs on the GUI thread and returns a value-copy, not a reference. One short
+    lock keeps a cell's count, timestamp and bounded event-ID ring consistent.
     """
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         # Pre-populate cells for the whole catalog so the matrix is always full.
         self._cells: dict[str, TechniqueHeat] = {
             tid: TechniqueHeat(tid=tid, label=lbl, tactic=tac, fullname=full)
@@ -367,8 +424,54 @@ class AttackTracker:
         }
 
     # ── bus subscriber ───────────────────────────────────────────────────────
+    def _event_tags(self, event: Event) -> list[str]:
+        """Technique IDs evidenced by one bus ``Event``; empty when none heat.
+
+        Explicit detector tags are authoritative. Kind and process-name
+        inference use exact matches only, so a lookalike name or a path that
+        merely mentions LSASS cannot manufacture a technique.
+        """
+        details = event.details
+        if (type(details) is not dict or not details
+                or event.severity <= Severity.INFO
+                or details.get("raw_sensor_evidence") is True
+                or is_remote_observe_only(event)):
+            return []
+        tags = _detail_technique_ids(details)
+        tags.extend(_ETW_TAG_MAP.get(_first_text(details, _DETAIL_KIND_KEYS), ()))
+        process = _image_stem(_first_text(details, _DETAIL_PROCESS_KEYS))
+        if process:
+            tags.extend(_PROC_MAP.get(process, ()))
+        if _image_stem(_first_text(details, _DETAIL_TARGET_KEYS)) == "lsass":
+            tags.append("T1003.001")
+        if not tags or event_disposition(event) in _NON_HEAT_DISPOSITIONS:
+            return []
+        return tags
+
+    @staticmethod
+    def _event_id(event: Event) -> str:
+        """Stable evidence ID; matches SentinelLens for authenticated events."""
+        identity = event.hmac_sig or f"{event.module}\0{event.message}\0{event.ts!r}"
+        return "EV:" + hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()[:24]
+
+    def _record(self, tags: Sequence[str], event_id: str) -> None:
+        normalized = {_LEGACY_TID_ALIASES.get(tid, tid) for tid in tags}
+        record_tids = set(normalized)
+        record_tids.update(tid.split(".")[0] for tid in normalized if "." in tid)
+        with self._lock:
+            for tid in record_tids:
+                if tid in self._cells:
+                    self._cells[tid].record(event_id)
+
     def on_event(self, event) -> None:
-        """Called by EventBus for every published event (bus thread)."""
+        """Called by EventBus for every published event (publisher's thread)."""
+        if type(event) is Event:
+            tags = self._event_tags(event)
+            if tags:
+                self._record(tags, self._event_id(event))
+            return
+
+        # Attribute-style records (offline fixtures and adapters).
         tags: list[str] = []
 
         # 1. Explicit MITRE tags already annotated by detection modules
@@ -410,34 +513,30 @@ class AttackTracker:
             return
 
         eid = str(getattr(event, "id", "") or getattr(event, "uuid", "") or id(event))
-        normalized = {_LEGACY_TID_ALIASES.get(tid, tid) for tid in tags}
-        record_tids = set(normalized)
-        record_tids.update(tid.split(".")[0] for tid in normalized if "." in tid)
-        for tid in record_tids:
-            if tid in self._cells:
-                self._cells[tid].record(eid)
+        self._record(tags, eid)
 
     # ── snapshot (GUI thread) ────────────────────────────────────────────────
     def snapshot(self) -> dict:
         """Return a serialisable snapshot for the heatmap widget to render."""
         now_str = time.strftime("%Y-%m-%dT%H:%M:%S")
         matrix: dict[str, dict] = {}
-        for tid, cell in self._cells.items():
-            matrix[tid] = {
-                "label":    cell.label,
-                "fullname": cell.fullname,
-                "tactic":   cell.tactic,
-                "heat":     cell.heat,
-                "count":    cell.count,
-                "last_seen": (
-                    time.strftime("%Y-%m-%dT%H:%M:%S",
-                                  time.localtime(cell.last_ts))
-                    if cell.last_ts else None
-                ),
-                # ``event_ids`` is an O(1) bounded deque on the event hot path;
-                # expose the same oldest-to-newest list of the last 10 IDs.
-                "event_ids": list(islice(reversed(cell.event_ids), 10))[::-1],
-            }
+        with self._lock:
+            for tid, cell in self._cells.items():
+                matrix[tid] = {
+                    "label":    cell.label,
+                    "fullname": cell.fullname,
+                    "tactic":   cell.tactic,
+                    "heat":     cell.heat,
+                    "count":    cell.count,
+                    "last_seen": (
+                        time.strftime("%Y-%m-%dT%H:%M:%S",
+                                      time.localtime(cell.last_ts))
+                        if cell.last_ts else None
+                    ),
+                    # ``event_ids`` is an O(1) bounded deque on the event hot path;
+                    # expose the same oldest-to-newest list of the last 10 IDs.
+                    "event_ids": list(islice(reversed(cell.event_ids), 10))[::-1],
+                }
         active = {tid: v for tid, v in matrix.items() if v["heat"] > 0}
         top = max(active, key=lambda t: active[t]["heat"]) if active else None
         return {
@@ -456,10 +555,11 @@ class AttackTracker:
 
     def reset(self) -> None:
         """Clear all counts — callable from the console."""
-        for cell in self._cells.values():
-            cell.count   = 0
-            cell.last_ts = 0.0
-            cell.event_ids.clear()
+        with self._lock:
+            for cell in self._cells.values():
+                cell.count   = 0
+                cell.last_ts = 0.0
+                cell.event_ids.clear()
 
 
 # ── Module-level singleton (mirrors RemediationLog pattern) ─────────────────

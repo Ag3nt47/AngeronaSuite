@@ -709,6 +709,8 @@ def build_sentinel_snapshot(
         max_events=limit,
         max_nodes=limit * 3,
         max_edges=limit * 6,
+        # Map each evidence event to the ATT&CK technique IDs it carried.
+        technique_nodes=True,
     )
     anomalies = analyze_events(bounded)
     event_evidence: dict[str, dict[str, Any]] = {}

@@ -5,7 +5,9 @@ regular cadence (every N seconds/minutes, often with a little jitter). Angerona
 already sees outbound connections; this module watches, per (process → remote
 host), the timing of repeated NEW connections and flags a destination whose
 callbacks are suspiciously regular — the signature of automated beaconing
-(T1071 / T1571) rather than normal bursty human/app traffic.
+(T1071 / T1571) rather than normal bursty human/app traffic. The remote port of
+every counted callback is recorded; a cadence seen only on web ports is tagged
+with the Web Protocols sub-technique (T1071.001).
 
 Heuristic: collect the timestamps at which a process opens a NEW connection to a
 given remote IP. Once there are enough callbacks, if the inter-arrival intervals
@@ -40,6 +42,12 @@ _MIN_CALLBACKS   = 4       # need at least this many callbacks to judge
 _MIN_INTERVAL_S  = 3.0     # ignore sub-3s chatter
 _MAX_INTERVAL_S  = 3600.0  # ignore >1h (too slow to distinguish here)
 _MAX_CV          = 0.25    # coefficient of variation below this ⇒ "regular"
+# A port is a transport fact, not a payload inspection: a cadence whose every
+# counted callback used one of these is labelled Web Protocols (T1071.001).
+_WEB_PORTS       = frozenset({80, 443, 8080, 8443})
+_MAX_CALLBACK_PORTS = 16   # distinct remote ports remembered per cadence
+
+
 def _is_external(ip: str) -> bool:
     if type(ip) is not str or not ip or len(ip) > 128 or "%" in ip:
         return False
@@ -69,6 +77,14 @@ def _peer_ip(endpoint: object) -> str | None:
         return str(ipaddress.ip_address(host))
     except ValueError:
         return None
+
+
+def _peer_port(endpoint: str) -> int | None:
+    """Return the port of an endpoint that ``_peer_ip`` already accepted."""
+    port = endpoint.rpartition(":")[2]
+    if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+        return None
+    return int(port)
 
 
 def _external_peer(endpoint: str) -> str | None:
@@ -127,6 +143,8 @@ class BeaconDetectorModule(BaseModule):
         # same-name processes fabricate one apparent cadence, and PID-only
         # grouping crosses Windows PID reuse.
         self._callbacks: dict[tuple, list[float]] = {}
+        # Remote ports seen at the counted callbacks of each cadence (bounded).
+        self._callback_ports: dict[tuple, set[int]] = {}
         self._alerted: set[tuple] = set()
         self._corroborated_alerted: set[tuple] = set()
         self._detections = 0
@@ -176,6 +194,7 @@ class BeaconDetectorModule(BaseModule):
         now = time.time()
         current: set[tuple] = set()
         current_instances: set[tuple] = set()
+        current_ports: dict[tuple, set[int]] = {}
         names: dict[int, str] = {}
         create_times: dict[int, float] = {}
         identity_attempted: set[int] = set()
@@ -221,6 +240,9 @@ class BeaconDetectorModule(BaseModule):
                     identity_failures += 1
             if pid in create_times:
                 current_instances.add((pid, create_times[pid], ip))
+                port = _peer_port(raddr)
+                if port is not None:
+                    current_ports.setdefault((pid, ip), set()).add(port)
         complete = snapshot_complete and identity_failures == 0 and not clock_gap
         if not complete:
             # Repeated partial rows must never manufacture regular callbacks.
@@ -238,6 +260,11 @@ class BeaconDetectorModule(BaseModule):
             hist.append(now)
             if len(hist) > self._HISTORY:
                 del hist[:-self._HISTORY]
+            callback_ports = sorted(current_ports.get((pid, ip), ()))
+            seen_ports = self._callback_ports.setdefault(key, set())
+            for port in callback_ports:
+                if len(seen_ports) < _MAX_CALLBACK_PORTS:
+                    seen_ports.add(port)
             is_b, mean, cv = _beacon_score(hist)
             corroborated = bool(is_b and is_ip_flagged(ip))
             if is_b and (
@@ -262,7 +289,16 @@ class BeaconDetectorModule(BaseModule):
                        if corroborated else "Timing alone does not establish malicious activity."),
                     Severity.HIGH if corroborated else Severity.MEDIUM, name=key[2], pid=pid,
                     process_create_time=created, remote=ip,
-                    interval_s=round(mean, 1), cv=round(cv, 3), mitre="T1071",
+                    # Port of the callback that completed the cadence (lowest
+                    # when several opened together) and every port counted.
+                    remote_port=callback_ports[0] if callback_ports else None,
+                    remote_ports=sorted(seen_ports),
+                    interval_s=round(mean, 1), cv=round(cv, 3),
+                    mitre=(
+                        "T1071.001"
+                        if seen_ports and seen_ports <= _WEB_PORTS
+                        else "T1071"
+                    ),
                     active_attack=corroborated,
                     disposition="active" if corroborated else "observation",
                     threat_intel_corroborated=corroborated,
@@ -284,6 +320,7 @@ class BeaconDetectorModule(BaseModule):
         for key, hist in list(self._callbacks.items()):
             if hist and now - hist[-1] > self._EVICT_AFTER:
                 del self._callbacks[key]
+                self._callback_ports.pop(key, None)
                 self._alerted.discard(key)
                 self._corroborated_alerted.discard(key)
         errors = [value for value in (snapshot_error,) if value]

@@ -16,11 +16,14 @@ Surfaces watched (all read-only enumeration — nothing is ever modified here):
   * Scheduled Tasks (actions/triggers/principal/settings, CIM)         → T1053.005
   * WMI filters, consumers, and bindings (PowerShell CIM)              → T1546.003
 
-SAFETY / PERF: enumeration only, never a write. The two subprocess-backed
-surfaces (scheduled tasks, WMI subscriptions) are polled on a *slower* cadence than
-the cheap in-process ones so the hot loop stays light. All collection is
-explicitly completeness-graded; failed/partial sources remain UNKNOWN and are
-never compared as an empty collection.
+SAFETY / PERF: enumeration only, never a write. Collection runs in three tiers.
+The registry autorun keys are in-process value reads, so they are re-read on a
+*fast* cadence and a new Run/RunOnce/Winlogon value is reported within one fast
+interval. Startup folders (content hashing) and services keep the regular sweep,
+and the two subprocess-backed surfaces (scheduled tasks, WMI subscriptions) keep
+the *slower* cadence, so the hot loop stays light. All collection is explicitly
+completeness-graded; failed/partial sources remain UNKNOWN and are never
+compared as an empty collection.
 """
 from __future__ import annotations
 
@@ -256,8 +259,12 @@ class PersistenceSweepModule(BaseModule):
         "additionalProperties": False,
     }
 
-    # Cheap in-process sweep every SWEEP_SECONDS; the two subprocess surfaces
-    # every SLOW_EVERY sweeps (so ~5 min at defaults) to keep the loop light.
+    # Registry autorun values every FAST_SECONDS; the full in-process sweep
+    # (registry, startup-folder hashes, services) every SWEEP_SECONDS; the two
+    # subprocess surfaces every SLOW_EVERY sweeps (so ~5 min at defaults) to
+    # keep the loop light. Every wait goes through ``self.sleep``, so the
+    # resource governor and Chill Mode stretch all three tiers together.
+    FAST_SECONDS = 5
     SWEEP_SECONDS = 60
     SLOW_EVERY = 5
 
@@ -270,6 +277,8 @@ class PersistenceSweepModule(BaseModule):
         self._coverage: dict[str, dict[str, str]] = {}
         self._last_command_error = ""
         self._baseline_reviewed = False
+        # Set by the run loop for one pass: re-read only the registry keys.
+        self._registry_only = False
 
     def _surface_complete(self, surface: str, names: Set[str]) -> None:
         self._pending[surface] = names
@@ -681,15 +690,26 @@ class PersistenceSweepModule(BaseModule):
             return None
 
     def _sweep(self, include_slow: bool) -> Dict[str, Dict[str, str]]:
+        """Collect the surfaces due on this pass.
+
+        A registry-only (fast) pass leaves every other surface out of the
+        result, so it is not diffed, and carries forward the completeness the
+        last pass that did collect it recorded: a fast pass can neither report
+        an uncollected surface as empty nor hide its earlier failure.
+        """
+        registry_only, self._registry_only = self._registry_only, False
+        carried = self._coverage if registry_only else {}
         self._pending: Dict[str, Set[str]] = {}
         self._values = {}
         self._coverage = {}
         self._collect_registry()
-        self._collect_startup()
-        self._collect_services()
-        if include_slow:
-            self._collect_scheduled()
-            self._collect_wmi()
+        if not registry_only:
+            self._collect_startup()
+            self._collect_services()
+            if include_slow:
+                self._collect_scheduled()
+                self._collect_wmi()
+        self._coverage = {**carried, **self._coverage}
         return {
             surface: {
                 entry: self._values.get(f"{surface}\x00{entry}", "")
@@ -837,13 +857,25 @@ class PersistenceSweepModule(BaseModule):
         else:
             self.set_health(75, "startup reference is complete but unreviewed")
 
+        # One pass per fast interval. Every ``ticks_per_sweep``-th pass is the
+        # regular sweep (so it still recurs every SWEEP_SECONDS, and the slow
+        # surfaces every SLOW_EVERY of those); the passes between re-read only
+        # the registry autorun keys.
+        fast_seconds = max(1.0, float(self.FAST_SECONDS))
+        ticks_per_sweep = max(1, round(float(self.SWEEP_SECONDS) / fast_seconds))
         cycle = 0
+        tick = 0
         while not self.stopping:
-            self.sleep(self.SWEEP_SECONDS)
+            self.sleep(fast_seconds)
             if self.stopping:
                 break
-            cycle += 1
-            include_slow = (cycle % self.SLOW_EVERY == 0)
+            tick += 1
+            regular = tick % ticks_per_sweep == 0
+            include_slow = False
+            if regular:
+                cycle += 1
+                include_slow = (cycle % self.SLOW_EVERY == 0)
+            self._registry_only = not regular
             current = self._sweep(include_slow=include_slow)
             if not self._coverage:
                 self._coverage = {

@@ -11,14 +11,22 @@ parentage, correlation identifiers, or a response event that names its trigger.
 A remediation receipt mentioned by an event remains only a proof *reference*:
 this pure builder has no ledger/key access and never claims it verified the
 receipt's signature or chain.
+
+Callers may opt into ATT&CK ``technique`` nodes. One is created only for a
+well-formed technique ID that an event itself carried, and its ``maps-to-
+technique`` edge is non-structural: sharing a technique label never merges two
+otherwise unrelated incidents.
 """
 from __future__ import annotations
 
 import hashlib
 import heapq
 import json
+import re
 from pathlib import PureWindowsPath
 from typing import Any, Iterable
+
+from angerona.core.attack_tracker import _TID_TO_META
 
 
 GRAPH_SCHEMA_VERSION = 1
@@ -38,6 +46,15 @@ _NET_KEYS = (
 )
 _CORRELATION_KEYS = ("correlation_id", "run_id", "probe_id", "incident_id", "drill_id")
 _MITRE_KEYS = ("mitre", "mitre_tags", "mitre_id", "technique", "technique_id")
+_TECHNIQUE_ID = re.compile(r"T\d{4}(?:\.\d{3})?\Z")
+
+
+def _technique_label(technique_id: str) -> tuple[str, str]:
+    """Return ``(label, tactic_id)`` using the curated catalog's name if known."""
+    meta = _TID_TO_META.get(technique_id)
+    if not meta:
+        return technique_id, ""
+    return f"{technique_id} · {meta[2]}", meta[1]
 
 
 def _first(details: dict, keys: tuple[str, ...]) -> Any:
@@ -138,9 +155,12 @@ class _UnionFind:
 
 
 class _Builder:
-    def __init__(self, max_nodes: int, max_edges: int) -> None:
+    def __init__(
+        self, max_nodes: int, max_edges: int, *, technique_nodes: bool = False,
+    ) -> None:
         self.max_nodes = max(32, int(max_nodes))
         self.max_edges = max(32, int(max_edges))
+        self.technique_nodes = technique_nodes is True
         self.nodes: dict[str, dict[str, Any]] = {}
         self.edges: dict[tuple[str, str, str], dict[str, Any]] = {}
         self.uf = _UnionFind()
@@ -263,6 +283,40 @@ class _Builder:
         )
         if event_node is None:
             return
+
+        if self.technique_nodes:
+            for technique_id in self.nodes[event_id]["mitre"]:
+                # Only the identifier the producer emitted, and only when it is
+                # a well-formed ATT&CK technique ID; nothing is inferred.
+                if not _TECHNIQUE_ID.match(technique_id):
+                    continue
+                label, tactic = _technique_label(technique_id)
+                technique_node = self.node(
+                    f"TECH:{technique_id}",
+                    "technique",
+                    label,
+                    ts,
+                    technique_id=technique_id,
+                    tactic=tactic,
+                    severity=fact["severity"],
+                )
+                if technique_node is None:
+                    continue
+                row = self.nodes[technique_node]
+                # Highest severity among the evidence that carried this label.
+                row["severity"] = max(int(row.get("severity", 0)), fact["severity"])
+                self.edge(
+                    event_node,
+                    technique_node,
+                    "maps-to-technique",
+                    basis=(
+                        "producer-supplied ATT&CK technique identifier; a "
+                        "classification label, not proof the technique succeeded"
+                    ),
+                    confidence=1.0,
+                    evidence=[event_id],
+                    structural=False,
+                )
 
         host = str(details.get("host_id") or details.get("hostname") or "local")[:128]
         boot = str(details.get("boot_id") or "current")[:128]
@@ -526,8 +580,13 @@ def build_graph(
     max_events: int = DEFAULT_MAX_EVENTS,
     max_nodes: int = DEFAULT_MAX_NODES,
     max_edges: int = DEFAULT_MAX_EDGES,
+    technique_nodes: bool = False,
 ) -> dict[str, Any]:
-    """Build a deterministic, bounded graph from an event iterable."""
+    """Build a deterministic, bounded graph from an event iterable.
+
+    ``technique_nodes`` adds one node per ATT&CK technique ID that an event
+    carried, linked from that event; it shares the node and edge bounds.
+    """
     bounded_events = max(1, min(100_000, int(max_events)))
     # Keep the newest facts by event time, independent of input iteration order,
     # while retaining O(max_events) memory for very large snapshots.
@@ -543,7 +602,9 @@ def build_graph(
             heapq.heapreplace(retained, item)
     facts = [item[3] for item in retained]
     facts.sort(key=lambda row: (row["ts"], row["event_id"]))
-    builder = _Builder(max_nodes=max_nodes, max_edges=max_edges)
+    builder = _Builder(
+        max_nodes=max_nodes, max_edges=max_edges, technique_nodes=technique_nodes,
+    )
     for fact in facts:
         builder.add_event(fact)
     return builder.result(input_events=input_count, retained_events=len(facts))
