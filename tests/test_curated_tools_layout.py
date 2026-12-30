@@ -8,7 +8,7 @@ import sys
 import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase, QWheelEvent
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from angerona.gui.animations import GlobalLoadingIndicator, HeaderActivityLane, RunSpinner
@@ -381,7 +381,14 @@ def test_label_and_style_changes_rebudget_without_operator_resize_and_stop_fence
         chill.set_full_label("CHILL: ALERT")
         chill.setStyleSheet("font-weight:800; padding:7px 16px;")
         assert shell._resize_timer.isActive()
-        QTest.qWait(160)
+        # A late style or font change restarts the 120 ms layout timer. Wait
+        # for its actual delivery before checking the new caption and width.
+        applied = shell.applications
+        layout = QSignalSpy(shell._resize_timer.timeout)
+        assert layout.wait(2000), "header layout did not run after the style change"
+        QApplication.processEvents()
+        assert shell.applications > applied
+        assert chill.width() >= chill.full_label_width()
         assert chill.text() == "CHILL: ALERT"
         assert shell._header_stop_button.text() == "STOP"
         _assert_header_geometry(shell)
