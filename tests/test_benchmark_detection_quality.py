@@ -4,6 +4,7 @@ from collections import Counter
 
 import pytest
 
+from angerona import __version__
 from tools import benchmark_detection_quality as bench
 
 
@@ -80,8 +81,7 @@ def test_paired_same_denominators_and_no_false_positive_increase(name):
            else bench.UPDATE / f"{name}-1.17.3.json")
     new = bench.UPDATE / f"{'previous' if name == 'holdout' else name}-1.17.4.json"
     before = json.loads(old.read_text(encoding="utf-8"))
-    after = bench.replay(name)
-    assert after == json.loads(new.read_text(encoding="utf-8"))
+    after = json.loads(new.read_text(encoding="utf-8"))
     for key in ("cases_sha256_lf", "reference_sha256_lf", "excluded_overlap", "rules"):
         assert before.get(key) == after.get(key)
     for baseline, current in zip(before["rows"], after["rows"], strict=True):
@@ -114,25 +114,79 @@ def test_aliases_and_references_without_trailing_newline_are_deduplicated(tmp_pa
 def test_readme_compares_identical_cohorts_in_release_order():
     readme = (bench.ROOT / "README.md").read_text(encoding="utf-8")
     headings = ["# Angerona Security Suite", "## Video overview", "## Downloads",
-                "## Capabilities", "## What's new in 1.17.4", "## Measured results"]
+                "## Capabilities", f"## What's new in {__version__}", "## Measured results"]
     offsets = [readme.index("\n" + h + "\n") for h in headings]
     assert offsets == sorted(offsets)
-    for name in bench.SETS:
+    for name in ("initial", "holdout", "fresh", "final", "sealed"):
         archived = {"initial": "results.json", "holdout": "holdout-results.json"}
         path = (bench.CASES.with_name(archived[name]) if name in archived
                 else bench.UPDATE / f"{name}-1.17.3.json")
         before = json.loads(path.read_text(encoding="utf-8"))["pooled"]
-        after = bench.replay(name)["pooled"]
+        tag = "previous" if name == "holdout" else name
+        after = json.loads((bench.UPDATE / f"{tag}-1.17.4.json").read_text(encoding="utf-8"))["pooled"]
         cells = [f"{r[n]}/{r[d]} ({100*r[n]/r[d]:.2f}%)"
                  for n, d in (("tp", "positive"), ("fp", "benign")) for r in (before, after)]
-        tag = "previous" if name == "holdout" else name
         assert f"/{tag}-1.17.4.json) | " + " | ".join(cells) + " |" in readme
 
 
 def test_sensitivity_includes_every_raw_case():
     paired = bench.replay("sealed")
     complete = bench.replay("all-sealed")
-    assert complete == json.loads((bench.UPDATE / "all-sealed-1.17.4.json").read_text(encoding="utf-8"))
+    assert complete == json.loads((bench.LATEST / "all-sealed-1.17.5.json").read_text(encoding="utf-8"))
     assert len(complete["rows"]) == 180
     assert [row for row in complete["rows"] if row["id"] not in paired["excluded_overlap"]] == paired["rows"]
-    assert complete["pooled"]["tp"] == 52 and complete["pooled"]["fp"] == 3
+    assert complete["pooled"]["tp"] == 55 and complete["pooled"]["fp"] == 3
+
+@pytest.mark.parametrize("name", [*bench.SETS, "all-sealed", "all-unseen", "all-independent"])
+def test_release_replay_no_new_false_alarms_or_lost_hits(name):
+    tag = "previous" if name == "holdout" else name
+    folder = bench.LATEST if name.removeprefix("all-") in {"unseen", "independent"} else bench.UPDATE
+    baseline = folder / f"{tag}-1.17.4.json"
+    candidate = (baseline if name in {"initial", "holdout", "fresh"}
+                 else bench.LATEST / f"{tag}-1.17.5.json")
+    before = json.loads(baseline.read_text(encoding="utf-8"))
+    after = bench.replay(name)
+    assert after == json.loads(candidate.read_text(encoding="utf-8"))
+    for key in ("cases_sha256_lf", "reference_sha256_lf", "excluded_overlap", "rules"):
+        assert before.get(key) == after.get(key)
+    for a, b in zip(before["rows"], after["rows"], strict=True):
+        assert (a["id"], a["label"], a["family"]) == (b["id"], b["label"], b["family"])
+        if a["predicted"] != b["predicted"]:
+            assert b["predicted"] and b["label"], b["id"]
+
+
+def test_first_pass_is_preserved_separately_from_the_revised_egress_rule():
+    reports = [json.loads((bench.LATEST / f"unseen-{tag}.json").read_text(encoding="utf-8"))
+               for tag in ("1.17.4", "first-pass", "1.17.5")]
+    assert len({r["cases_sha256_lf"] for r in reports}) == 1
+    assert [(r["pooled"]["tp"], r["pooled"]["fp"]) for r in reports] == [(48, 8), (53, 13), (50, 8)]
+    for r in reports:
+        assert bench.score(r["rows"]) == r["pooled"]
+        assert len(r["excluded_overlap"]) == 50
+
+
+@pytest.mark.parametrize("paired,expected", [(False, (18, 5, 4588)), (True, (0, 0, 2331))])
+def test_transfer_context_replays_exactly_without_new_false_alarms(paired, expected):
+    from tools.benchmark_transfer_context import benchmark
+    name = "paired" if paired else "access"
+    report = benchmark(paired=paired)
+    assert report == json.loads((bench.LATEST / f"{name}-1.17.5.json").read_text(encoding="utf-8"))
+    assert (report["tp"], report["fp"], report["events"]) == expected
+    before = json.loads((bench.LATEST / f"{name}-1.17.4.json").read_text(encoding="utf-8"))
+    assert report["cases_sha256_lf"] == before["cases_sha256_lf"]
+    cases = (bench.LATEST / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()
+    for case in map(json.loads, cases):
+        old = before["predictions"][case["id"]]
+        new = report["predictions"][case["id"]]
+        if old != new:
+            assert new and case["positive"]
+
+
+def test_readme_tracks_current_blind_totals_and_denominators():
+    readme = (bench.ROOT / "README.md").read_text(encoding="utf-8")
+    saved = bench.replay("independent")
+    for result in [saved["pooled"], *saved["by_family"].values()]:
+        values = [f"{result['tp']}/{result['positive']}", str(result["fn"]),
+                  f"{result['fp']}/{result['benign']}"]
+        assert "| " + " | ".join(values) + " |" in readme.replace("**", "")
+    assert f'{saved["pooled"]["recall"]:.2%} recall' in readme

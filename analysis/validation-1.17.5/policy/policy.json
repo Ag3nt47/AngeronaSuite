@@ -1,0 +1,245 @@
+{
+  "schema": "angerona.transfer-policy.v1",
+  "sources": [
+    {
+      "network": "2001:db8:51:28::/73",
+      "grants": [
+        {
+          "destination": "2001:db8:c4:49::/117",
+          "port": 443,
+          "max_bytes": 32000000
+        },
+        {
+          "destination": "2001:db8:99:8f::/128",
+          "port": 443,
+          "max_bytes": 381000
+        },
+        {
+          "destination": "2001:db8:45:22::/80",
+          "port": 443,
+          "max_bytes": 268435456
+        },
+        {
+          "destination": "2001:db8:79:d3::/121",
+          "port": 853,
+          "max_bytes": 1048576
+        },
+        {
+          "destination": "2001:db8:45:22::/80",
+          "port": 22,
+          "max_bytes": 268435456
+        }
+      ]
+    },
+    {
+      "network": "10.47.104.0/28",
+      "grants": [
+        {
+          "destination": "10.102.173.0/32",
+          "port": 443,
+          "max_bytes": 8192
+        },
+        {
+          "destination": "10.21.34.0/25",
+          "port": 8443,
+          "max_bytes": 268435456
+        },
+        {
+          "destination": "10.138.231.0/29",
+          "port": 853,
+          "max_bytes": 1048576
+        },
+        {
+          "destination": "10.21.34.0/25",
+          "port": 443,
+          "max_bytes": 1048576
+        },
+        {
+          "destination": "10.136.73.0/26",
+          "port": 443,
+          "max_bytes": 381000
+        }
+      ]
+    },
+    {
+      "network": "2001:db8:51:48::/109",
+      "grants": [
+        {
+          "destination": "2001:db8:79:dd::/121",
+          "port": 853,
+          "max_bytes": 65536
+        },
+        {
+          "destination": "2001:db8:c4:49::/117",
+          "port": 9443,
+          "max_bytes": 65536
+        },
+        {
+          "destination": "2001:db8:99:9e::/128",
+          "port": 9443,
+          "max_bytes": 65536
+        },
+        {
+          "destination": "2001:db8:45:22::/64",
+          "port": 22,
+          "max_bytes": 268435456
+        },
+        {
+          "destination": "2001:db8:45:22::/64",
+          "port": 9443,
+          "max_bytes": 16777216
+        }
+      ]
+    },
+    {
+      "network": "2001:db8:51:68::/120",
+      "grants": [
+        {
+          "destination": "2001:db8:79:e7::/121",
+          "port": 22,
+          "max_bytes": 93751
+        },
+        {
+          "destination": "2001:db8:45:22::/112",
+          "port": 853,
+          "max_bytes": 93751
+        },
+        {
+          "destination": "2001:db8:c4:49::/92",
+          "port": 9443,
+          "max_bytes": 268435456
+        },
+        {
+          "destination": "2001:db8:99:ad::/128",
+          "port": 9443,
+          "max_bytes": 65536
+        },
+        {
+          "destination": "2001:db8:45:22::/112",
+          "port": 9443,
+          "max_bytes": 268435456
+        }
+      ]
+    },
+    {
+      "network": "10.47.8.0/25",
+      "grants": [
+        {
+          "destination": "10.102.128.0/32",
+          "port": 9443,
+          "max_bytes": 32768
+        },
+        {
+          "destination": "10.21.34.0/26",
+          "port": 9443,
+          "max_bytes": 65536
+        },
+        {
+          "destination": "10.136.73.0/26",
+          "port": 9443,
+          "max_bytes": 8192
+        },
+        {
+          "destination": "10.21.34.0/26",
+          "port": 443,
+          "max_bytes": 16777216
+        },
+        {
+          "destination": "10.138.201.0/29",
+          "port": 853,
+          "max_bytes": 268435456
+        }
+      ]
+    },
+    {
+      "network": "2001:db8:51:8::/64",
+      "grants": [
+        {
+          "destination": "2001:db8:c4:49::/92",
+          "port": 443,
+          "max_bytes": 1048576
+        },
+        {
+          "destination": "2001:db8:45:22::/112",
+          "port": 8443,
+          "max_bytes": 32000000
+        },
+        {
+          "destination": "2001:db8:99:80::/128",
+          "port": 443,
+          "max_bytes": 65536
+        },
+        {
+          "destination": "2001:db8:45:22::/112",
+          "port": 443,
+          "max_bytes": 65536
+        },
+        {
+          "destination": "2001:db8:79:c9::/121",
+          "port": 9443,
+          "max_bytes": 1048576
+        }
+      ]
+    },
+    {
+      "network": "10.47.72.0/27",
+      "grants": [
+        {
+          "destination": "10.136.73.0/27",
+          "port": 22,
+          "max_bytes": 93751
+        },
+        {
+          "destination": "10.102.158.0/32",
+          "port": 22,
+          "max_bytes": 32768
+        },
+        {
+          "destination": "10.138.221.0/29",
+          "port": 853,
+          "max_bytes": 123456789
+        },
+        {
+          "destination": "10.21.34.0/27",
+          "port": 8443,
+          "max_bytes": 268435456
+        },
+        {
+          "destination": "10.21.34.0/27",
+          "port": 22,
+          "max_bytes": 16777216
+        }
+      ]
+    },
+    {
+      "network": "10.47.40.0/26",
+      "grants": [
+        {
+          "destination": "10.138.211.0/29",
+          "port": 443,
+          "max_bytes": 1048576
+        },
+        {
+          "destination": "10.21.34.0/27",
+          "port": 22,
+          "max_bytes": 16777216
+        },
+        {
+          "destination": "10.21.34.0/27",
+          "port": 853,
+          "max_bytes": 1048576
+        },
+        {
+          "destination": "10.136.73.0/26",
+          "port": 22,
+          "max_bytes": 32768
+        },
+        {
+          "destination": "10.102.143.0/32",
+          "port": 22,
+          "max_bytes": 4194304
+        }
+      ]
+    }
+  ]
+}

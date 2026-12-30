@@ -1424,3 +1424,83 @@ def test_dashboard_serializes_only_first_500_fresh_indicator_rows(monkeypatch):
     assert converted_items == expected
     assert converted_identities == expected
     assert not any(row["approved"] for row in rows)
+
+
+@pytest.mark.parametrize("extra", [
+    {"remote_port": 80}, {"remote_port": True}, {"remote_ip": "192.0.2.16"},
+    {"raddr": "192.0.2.15:65536"}, {"raddr": "[2001:db8::1:443"},
+    {"raddr": "192.0.2.15:0"}, {"raddr": None}, {"event_type": []},
+])
+def test_conflicting_network_evidence_is_rejected(extra):
+    event = Event("Network Monitor", "sample", ts=NOW, details={
+        "raddr": "192.0.2.15:443", "event_type": "network_egress", **extra,
+    })
+    assert SpywareGuardModule._adapt_event(event) == {}
+
+
+def test_signed_process_counters_reach_guard_without_granting_response():
+    now = [NOW]
+    module, bus = make_module(clock=lambda: now[0])
+
+    def counters():
+        return module.dashboard_snapshot()["coverage"]["behavior_adapters"]["encrypted_process_counters"]
+
+    def sample(sent, **options):
+        now[0] += 1
+        bus.publish(Event("Network Monitor", "sample", ts=now[0], details={
+            "pid": 45001, "process_create_time": NOW - 30, "raddr": "[2001:db8::1]:443",
+            "remote_ip": "2001:0db8::1", "remote_port": 443, "event_type": "network_egress",
+            "bytes_sent": sent, "encrypted": True, **options,
+        }))
+        module._consume_events()
+
+    sample(0, event_type="network_connection")
+    sample(0, encrypted=None)
+    sample(0, synthetic=True)
+    assert counters() == {"status": "unobserved", "ready": 0, "warming": 0, "samples_since_start": 0}
+    sample(0)
+    assert counters()["status"] == "warming"
+    for i in range(1, 7):
+        sample(i * 1024)
+    assert counters()["ready"] == 1
+    sample(6144 + 3 * 1024**2)
+    assert not module.dashboard_snapshot()["hits"]
+    sample(6144 + 9 * 1024**2)
+    event, = [e for e in bus.recent(20) if e.module == module.name]
+    assert bus.verify(event) and event.details["finding_code"] == "encrypted_egress_spike"
+    assert event.details["response_authorized"] is False
+    assert "response_contract" not in event.details
+    assert counters()["samples_since_start"] == 9
+    now[0] += 121
+    assert counters()["status"] == "unobserved"
+
+
+@pytest.mark.parametrize("trust", ["signed", "synthetic", "unapproved_producer", "other_process"])
+def test_encrypted_split_upload_needs_independent_same_process_evidence(trust):
+    now = [NOW]
+    module, bus = make_module(clock=lambda: now[0])
+    process = {"pid": 45001, "process_create_time": NOW - 30}
+
+    def emit(producer, **details):
+        bus.publish(Event(producer, "sample", ts=now[0], details={**process, **details}))
+        module._consume_events()
+
+    def counter(sent):
+        now[0] += 1
+        emit("Network Monitor", raddr="192.0.2.10:443", event_type="network_egress",
+             encrypted=True, bytes_sent=sent)
+
+    for i in range(7):
+        counter(i * 1024)
+    producer = "Test Import" if trust == "unapproved_producer" else "ETW Core Listener"
+    emit(producer, event_type="file_read", path="C:/Users/private/.ssh/config",
+         authorized=False, synthetic=trust == "synthetic",
+         pid=45002 if trust == "other_process" else 45001)
+    counter(6144 + 3 * 1024**2)
+    counter(6144 + 6 * 1024**2)
+    hits = [e for e in bus.recent(30) if e.module == module.name
+            and e.details.get("finding_code") == "encrypted_egress_spike"]
+    assert len(hits) == int(trust == "signed")
+    for item in hits:
+        assert bus.verify(item) and item.details["response_authorized"] is False
+        assert "private" not in repr(item.details)

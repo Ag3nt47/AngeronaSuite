@@ -1422,6 +1422,8 @@ class SpywareGuardModule(BaseModule):
         details = event.details
         record = dict(details, ts=event.ts)
         event_type = details.get("event_type")
+        if event_type is not None and not isinstance(event_type, str):
+            return {}
         if event_type in {"process_creation", "process_create"}:
             record["event_type"] = "process_start"
             record["process_name"] = details.get("process_name") or details.get("name")
@@ -1433,14 +1435,27 @@ class SpywareGuardModule(BaseModule):
             # evidence but do not fabricate it from a newly reused ProcessId.
             record.pop("pid", None)
             record.pop("process_create_time", None)
-        elif event.module == "Network Monitor" and isinstance(details.get("raddr"), str):
+        elif event.module == "Network Monitor" and "raddr" in details:
+            from angerona.modules.network_monitor import _split_endpoint
+            remote = _split_endpoint(details["raddr"])
+            if remote is None or not remote[1] or "%" in remote[0]:
+                return {}
             try:
-                endpoint, port = details["raddr"].rsplit(":", 1)
-                record.update(event_type="network_connection",
-                              remote_ip=str(ipaddress.ip_address(endpoint.strip("[]"))))
-                record["remote_port"] = int(port)
+                peer = ipaddress.ip_address(remote[0])
+                if "remote_ip" in details and (
+                        not isinstance(details["remote_ip"], str)
+                        or ipaddress.ip_address(details["remote_ip"]) != peer):
+                    return {}
             except (ValueError, TypeError):
                 return {}
+            if "remote_port" in details and (
+                    type(details["remote_port"]) is not int or details["remote_port"] != remote[1]):
+                return {}
+            # Preserve an explicit process counter sample. An address alone
+            # proves neither encryption nor that any bytes were transferred.
+            record.update(event_type=("network_egress" if event_type == "network_egress"
+                                      else "network_connection"),
+                          remote_ip=str(peer), remote_port=remote[1])
         return record
 
     def _match_indicator(self, record, kind, value, *, local_authority, native_sample=None):

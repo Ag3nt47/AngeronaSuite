@@ -196,6 +196,8 @@ def run_headless(
 def _run_headless_graph(*, resources, high_water_provider, runtime_control, force_chill,
                         process_snapshot_lifecycle, service_custody):
     config = Config.load()
+    from angerona.core.background_pacing import get_pacing_controller
+    get_pacing_controller().set_enabled(getattr(config, "adaptive_scan_pacing_enabled", True))
     if high_water_provider is None:
         from angerona.core.recorder_integrity import provider_from_config
         high_water_provider = provider_from_config(config)
@@ -290,7 +292,6 @@ def _run_headless_graph(*, resources, high_water_provider, runtime_control, forc
         # observes the correct runtime profile from its first instruction.
         chill.prepare_runtime()
     else:
-        from angerona.core.background_pacing import get_pacing_controller
         from angerona.core.chill_mode import set_chill_ai_blocked
         get_pacing_controller().set_chill_active(False)
         set_chill_ai_blocked(config, False)

@@ -96,6 +96,23 @@ def test_explicit_empty_header_overrides_collector_name_hint(engine):
     assert not engine.observe({**_HTTP, "headers": {"X-GAID": "disabled"}, "field_names": ["gaid"]})
 
 
+@pytest.mark.parametrize("name", ["deviceAdvertisingId", "device_ad_id", "X-Device-Ad-Id"])
+def test_device_qualified_fields_are_distinct_from_campaign_ids(engine, name):
+    assert not engine.observe({**_HTTP, "headers": {name: "opt-out", "ad_id": _UUID}})
+    finding, = engine.observe({**_HTTP, "headers": {name: _UUID}})
+    assert finding["evidence"]["identifier_types"] == ["advertising_id"]
+    assert _UUID not in repr((finding, vars(engine)))
+
+
 @pytest.mark.parametrize("macro", ["{device}", "{{var}}", "${IDFA}", "[DEVICE_ID]", "%%token%%", "<variable>"])
 def test_unexpanded_field_templates_are_not_identifiers(engine, macro):
     assert not engine.observe({**_HTTP, "fields": {"advertisingId": macro}})
+
+
+def test_explicit_path_identifier_requires_adjacent_uuid_and_stays_redacted(engine):
+    for path in (f"listing/ad_id/{_UUID}", "gaid/logo.png", f"gaid/extra/{_UUID}",
+                 f"page#path/gaid/{_UUID}", f"link?ref=/gaid/{_UUID}"):
+        assert not engine.observe({**_HTTP, "url": "/" + path})
+    hit, = engine.observe({**_HTTP, "url": "/track/gaid/" + _UUID})
+    assert hit["evidence"]["identifier_types"] == ["gaid"]
+    assert _UUID not in repr((hit, vars(engine)))

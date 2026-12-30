@@ -12,10 +12,12 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "analysis/validation-1.17.3/detection/cases.jsonl"
 UPDATE = ROOT / "analysis/validation-1.17.4/detection"
+LATEST = ROOT / "analysis/validation-1.17.5/detection"
 SETS = {
     "initial": CASES, "holdout": CASES.with_name("holdout.jsonl"),
     "fresh": UPDATE / "fresh.jsonl", "final": UPDATE / "final.jsonl",
-    "sealed": UPDATE / "sealed.jsonl",
+    "sealed": UPDATE / "sealed.jsonl", "unseen": LATEST / "unseen.jsonl",
+    "independent": LATEST / "independent.jsonl",
 }
 
 if __name__ == "__main__":
@@ -26,8 +28,9 @@ if __name__ == "__main__":
     for key in list(SETS)[1:]:
         selection.add_argument("--" + key, dest="choice", action="store_const", const=key,
                                help=f"Replay {key} after excluding all preceding sets")
-    selection.add_argument("--all-sealed", dest="choice", action="store_const", const="all-sealed",
-                           help="Sensitivity check including all earlier overlaps in the sealed set")
+    for key in ("sealed", "unseen", "independent"):
+        selection.add_argument("--all-" + key, dest="choice", action="store_const", const="all-" + key,
+                               help=f"Include every submission in the {key} set")
     args = parser.parse_args()
     if not (args.source / "angerona/__init__.py").is_file():
         parser.error("Expected a trusted Angerona source directory")
@@ -155,8 +158,8 @@ def benchmark(path=CASES, *, exclude=None):
 
 
 def replay(choice="initial"):
-    if choice == "all-sealed":
-        return benchmark(SETS["sealed"])
+    if choice in {"all-sealed", "all-unseen", "all-independent"}:
+        return benchmark(SETS[choice.removeprefix("all-")])
     preceding = tuple(SETS.values())[:list(SETS).index(choice)]
     return benchmark(SETS[choice], exclude=preceding or None)
 

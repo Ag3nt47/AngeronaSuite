@@ -711,8 +711,8 @@ class MainWindow(QMainWindow):
             "STOP",
             "stop",
             "Stop Angerona",
-            "Stops every module and helper, closes local AI owned by Angerona, "
-            "and exits. Pending unpersisted telemetry can be lost on exit; recorded history is preserved.",
+            "Opens the STOP controls. Check the box, unlock and confirm to exit. "
+            "Unsaved telemetry can be lost on exit. Recorded history is preserved.",
         )
         # Styled via QSS object name (#Critical) so it scales with the UI.
         stop_btn.setObjectName("Critical")
@@ -1798,22 +1798,25 @@ class MainWindow(QMainWindow):
             self._refresh_posture()
 
         if self._tick_count % panel_period == 0:
-            # Heavier panels: every 2 s in Full; 30-120 s in quiet Chill.
-            # skip the others (or blow up the whole tick).
-            module_refresh = getattr(
-                self.modules_panel, "refresh_incremental", self.modules_panel.refresh,
-            )
-            refreshers = [self.cards.refresh, module_refresh,
-                          self.live_defense_activity.refresh, self.soar_panel.refresh]
-            if self._orbital_view_active():
-                refreshers.remove(module_refresh)
-                refreshers.append(self._orbital_dashboard.refresh)
-            # Hidden alerts need no SQL snapshots/table reconciliation. SOAR
-            # still reconciles signed response receipts while its tab is hidden;
-            # delaying that work could let bounded event-history receipts expire.
-            current = self._right_tabs.currentWidget()
-            if current is self.alerts_panel and not self._orbital_view_active():
-                refreshers.append(current.refresh)
+            # Never defer live activity or signed SOAR receipt reconciliation.
+            # Skip redundant view snapshots under load without queuing catch-up work.
+            from angerona.core.perf_governor import panel_refresh_stride
+            refreshers = [self.live_defense_activity.refresh, self.soar_panel.refresh]
+            stride = panel_refresh_stride(timer_ms * panel_period, getattr(self, "aria_governor", None))
+            # Count panel ticks since the last update so a band change cannot
+            # align two expensive snapshots on consecutive ticks.
+            self._panel_ticks_elapsed = getattr(self, "_panel_ticks_elapsed", 0) + 1
+            if self._panel_ticks_elapsed >= stride:
+                self._panel_ticks_elapsed = 0
+                refreshers.append(self.cards.refresh)
+                if self._orbital_view_active():
+                    refreshers.append(self._orbital_dashboard.refresh)
+                else:
+                    refreshers.append(getattr(
+                        self.modules_panel, "refresh_incremental", self.modules_panel.refresh,
+                    ))
+                    if self._right_tabs.currentWidget() is self.alerts_panel:
+                        refreshers.append(self.alerts_panel.refresh)
             for _fn in refreshers:
                 try:
                     _fn()
@@ -7504,6 +7507,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         event.ignore()
+        # A modeless top-level prompt can outlive a dashboard hidden to tray.
+        question = getattr(self, "_stop_confirmation_dialog", None)
+        if question is not None and isValid(question) and question.isVisible():
+            question.reject()
         controller = getattr(self, "_holographic_orb", None)
         if controller is not None and controller.enabled():
             controller.collapse_window(self)
@@ -7991,10 +7998,7 @@ class MainWindow(QMainWindow):
         if question is not None and isValid(question):
             if not question.isVisible() and not getattr(self, "_termination_preparing", False):
                 question.set_locked(getattr(self, "_operator_stop_locked", False))
-                question.reset_confirmation()
-            question.show()
-            question.raise_()
-            question.activateWindow()
+            question.present()
             return
         if getattr(self, "_termination_started", False):
             return
@@ -8011,9 +8015,7 @@ class MainWindow(QMainWindow):
         self._stop_confirmation_dialog = question
         if getattr(self, "_termination_preparing", False):
             question.set_busy("Preparing STOP authorization. Please wait; this operation cannot be cancelled.")
-        question.show()
-        question.raise_()
-        question.activateWindow()
+        question.present()
 
     def _set_operator_stop_locked(self, locked: bool) -> None:
         if (getattr(self, "_termination_started", False)

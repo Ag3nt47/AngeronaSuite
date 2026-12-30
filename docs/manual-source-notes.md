@@ -1,3 +1,39 @@
+**1.17.5 homelab update · December 30, 2026**
+
+To exit from dashboard **STOP** or tray **Quit**, check the confirmation
+box, select **Unlock**, then select **Stop Angerona**. Cancel or reopen
+the prompt and you’ll need to confirm again. If you used **Set passphrase…**,
+enter the session passphrase and confirm **Unlock** first. Then check the
+STOP box and select **Stop Angerona**.
+
+In the detached engine console, check the box, select **Unlock**, then
+select **Stop protection**. Closing the console alone keeps the engine
+running. These controls guard against accidental clicks. Operating-system
+and supervisor controls remain separate.
+
+If routine inventories slow down, check host CPU and available memory.
+Angerona can space out background checks under load. This pacing leaves
+response actions and security wake-ups unchanged.
+
+For a SpywareGuard encrypted transfer alert, compare the sending process
+and transfer time with scheduled backups or sync jobs. SpywareGuard checks
+for bursts after six intervals of process counters. A run of smaller
+transfers also requires recent evidence of unauthorized sensitive access
+or repeated unauthorized reads by the same process. Volume alone cannot tell you whether the transfer was authorized.
+
+To check a local policy offline, run
+`python tools/review_encrypted_transfers.py policy.json flows.jsonl` from
+the repository root. Supply your own policy and time-ordered records of
+completed flows. Use the bytes sent in each flow, without accumulating
+totals across flows. Review flagged line numbers in the private capture.
+An `unmeasured` result means no eligible rows were reviewed.
+
+In the Red Team report, check **Native analytics** for a File Integrity
+Monitor verdict on the enrolled file. A simulation signature can match
+without a new file change. Check containment separately. The
+[1.17.5 evidence notes](../analysis/validation-1.17.5/README.md) describe
+the isolated file checks and independent blind detector replays.
+
 **1.17.4 homelab update · December 30, 2026**
 
 For a SentinelLens document alert, check which application started the
@@ -114,9 +150,9 @@ changes see the [1.16.2 source notes](releases/v1.16.2.md).
 
 The ordinary Windows desktop source app has separate source-session STOP
 coordination. Dashboard STOP and tray Quit share modeless confirmation controls.
-Each session starts unlocked. On main, Lock STOP asks for a new session
-passphrase. Enter it and confirm Unlock to restore these controls. Stopping
-requires separate confirmation. This lock grants no installed-service authority.
+The original 1.16.1 session lock was optional. See the
+[1.17.5 update](releases/v1.17.5.md) for the current confirmation steps.
+This lock grants no installed-service authority.
 The same user, an administrator or the kernel can still end the process.
 
 See the [operator guide](operator-review.md) for Zero Breach results, optional

@@ -6,12 +6,13 @@ import socket
 import subprocess
 import threading
 import time
-from types import MethodType
+from types import MethodType, SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QTimer, Qt
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 from shiboken6 import delete, isValid
@@ -61,6 +62,7 @@ def control(app, monkeypatch):
     owner._operator_stop_locked = False
     owner._termination_started = False
     owner._termination_preparing = False
+    owner._operator_stop_preparation = None
     owner._shutdown_prepare = lambda: None
     owner._stop_confirmation_dialog = None
     owner._prepared_calls = []
@@ -99,6 +101,15 @@ def control(app, monkeypatch):
         app.processEvents()
 
 
+def unlock_stop(question):
+    assert not question.confirm_stop.isChecked()
+    assert not question.unlock_button.isEnabled() and not question.stop_button.isEnabled()
+    question.confirm_stop.click()
+    assert question.unlock_button.isEnabled() and not question.stop_button.isEnabled()
+    question.unlock_button.click()
+    assert not question.unlock_button.isEnabled() and question.stop_button.isEnabled()
+
+
 def test_header_and_tray_reuse_modeless_question_without_blocking_other_controls(app, control):
     owner, unrelated = control
     other_calls = []
@@ -113,33 +124,107 @@ def test_header_and_tray_reuse_modeless_question_without_blocking_other_controls
     assert question.mask().isEmpty()
     assert "Unrelated Python" in question.detail_label.text()
     assert "same Windows user" in question.scope_label.text()
-    assert "Unlocked" in question.state_label.text()
-    assert not question.stop_button.isEnabled()
+    assert "Locked" in question.state_label.text() and not question.phrase.isVisible()
+    assert not question.unlock_button.isEnabled() and not question.stop_button.isEnabled()
     unrelated.click()
     assert other_calls == [True]
+    unlock_stop(question)
     owner._quit()
+    assert not question.stop_button.isEnabled() and not question.confirm_stop.isChecked()
+    unlock_stop(question)
     owner._full_shutdown()
+    assert not question.stop_button.isEnabled() and not question.confirm_stop.isChecked()
     assert owner._stop_confirmation_dialog is question
     assert owner.findChildren(StopControlsDialog) == [question]
     assert owner._prepared_calls == []
 
 
-@pytest.mark.parametrize("dismiss", ["cancel", "escape", "close"])
+def test_fresh_checkbox_unlock_and_final_button_are_each_required(app, control):
+    owner, _ = control
+    owner._quit()
+    question = owner._stop_confirmation_dialog
+    question.unlock_button.click()
+    question.confirm_stop.click()
+    question._unlock()  # A callback without an Unlock activation is insufficient.
+    question.stop_button.click()
+    assert not question.stop_button.isEnabled() and owner._operator_stop_preparation is None
+    question.unlock_button.click()
+    assert "Unlocked" in question.state_label.text() and question.stop_button.isEnabled()
+    # A queued stop notification, even one received while ready, has no press.
+    QTimer.singleShot(0, question.stop_requested.emit)
+    QTimer.singleShot(0, question._request_stop)
+    app.processEvents()
+    owner._confirm_operator_stop()
+    assert owner._operator_stop_preparation is None
+    question.confirm_stop.click()
+    assert "Locked" in question.state_label.text()
+    question.confirm_stop.click()
+    assert not question.stop_button.isEnabled()
+    question.unlock_button.click()
+    question.stop_button.click()
+    wait_for(app, lambda: owner._prepared_calls == ["accepted"])
+    assert not question.confirm_stop.isChecked() and not question.stop_button.isEnabled()
+
+
+def test_keyboard_only_stop_uses_separate_activations_and_cancel_is_default(app, control):
+    owner, _ = control
+    owner._full_shutdown()
+    question = owner._stop_confirmation_dialog
+    app.processEvents()
+    assert question.cancel_button.isDefault()
+    assert "Unlock" in question.confirm_stop.accessibleDescription()
+    assert question.unlock_button.accessibleName() == "Unlock STOP"
+    assert not question.stop_button.isDefault() and not question.unlock_button.isDefault()
+    assert question.focusWidget() is question.confirm_stop
+    QTest.keyClick(question.confirm_stop, Qt.Key_Space)
+    QTest.keyClick(question.confirm_stop, Qt.Key_Tab)
+    assert question.focusWidget() is question.unlock_button
+    QTest.keyClick(question.unlock_button, Qt.Key_Space)
+    assert question.focusWidget() is question.confirm_stop and not owner._termination_preparing
+    QTest.keyClick(question.confirm_stop, Qt.Key_Tab)
+    assert question.focusWidget() is question.stop_button
+    QTest.keyClick(question.stop_button, Qt.Key_Space)
+    wait_for(app, lambda: owner._prepared_calls == ["accepted"])
+
+
+def test_display_recovery_stop_uses_same_controls_and_dashboard_close_relocks(control):
+    owner, _ = control
+    owner._request_display_restore = lambda: None
+    owner.tray = SimpleNamespace(showMessage=lambda *_: None)
+    MainWindow._display_restore_failed(owner, ())
+    notice = owner._display_recovery_notice
+    next(b for b in notice.findChildren(QPushButton) if b.text() == "Safe STOP").click()
+    question = owner._stop_confirmation_dialog
+    assert question.isVisible() and not question.stop_button.isEnabled()
+    unlock_stop(question)
+    MainWindow.closeEvent(owner, QCloseEvent())
+    assert not question.isVisible() and owner._operator_stop_preparation is None
+    owner._quit()
+    assert owner._stop_confirmation_dialog is question and not question.stop_button.isEnabled()
+    assert not question.confirm_stop.isChecked()
+
+
+@pytest.mark.parametrize("dismiss", ["cancel", "escape", "close", "hide", "return"])
 def test_dismiss_never_stops_and_reopening_requires_fresh_consent(app, control, dismiss):
     owner, _ = control
     owner._full_shutdown()
     question = owner._stop_confirmation_dialog
-    question.confirm_stop.setChecked(True)
+    unlock_stop(question)
     if dismiss == "cancel":
         question.cancel_button.click()
     elif dismiss == "escape":
         QTest.keyClick(question, Qt.Key_Escape)
+    elif dismiss == "hide":
+        question.hide()
+    elif dismiss == "return":
+        QTest.keyClick(question, Qt.Key_Return)
     else:
         question.close()
     assert not question.isVisible()
     assert owner._prepared_calls == [] and not owner._termination_preparing
     owner._quit()
     assert owner._stop_confirmation_dialog is question and question.isVisible()
+    assert "Locked" in question.state_label.text() and not question.unlock_button.isEnabled()
     assert not question.confirm_stop.isChecked()
     assert not question.stop_button.isEnabled()
 
@@ -168,11 +253,17 @@ def unlock_session(app, owner, phrase="local test phrase"):
 
 def test_lock_then_confirmed_unlock_never_implicitly_stops_and_stale_stop_is_rejected(app, control):
     owner, _ = control
+    bridge_calls = []
+    owner._consilium_dialog = SimpleNamespace(
+        revoke=lambda: bridge_calls.append("revoke"), hide=lambda: bridge_calls.append("hide"))
     owner._full_shutdown()
     question = owner._stop_confirmation_dialog
-    question.confirm_stop.setChecked(True)
+    unlock_stop(question)
+    assert not bridge_calls
     set_session_lock(app, owner)
+    assert bridge_calls == ["revoke", "hide"]
     assert owner._operator_stop_locked and "Locked" in question.state_label.text()
+    assert question.unlock_button.accessibleName() == "Unlock session controls"
     assert not question.stop_button.isEnabled() and not question.confirm_stop.isChecked()
     question.unlock_button.click()  # Disabled: affirmative unlock was not given.
     assert owner._operator_stop_locked
@@ -181,12 +272,14 @@ def test_lock_then_confirmed_unlock_never_implicitly_stops_and_stale_stop_is_rej
     assert not question.confirm_stop.isChecked() and not question.stop_button.isEnabled()
     assert owner._prepared_calls == []
     question.confirm_stop.setChecked(True)
+    assert question.stop_button.isEnabled()
     # Simulate a stale queued stop signal racing an owner's newer lock state.
     owner._operator_stop_locked = True
-    question.stop_requested.emit()
+    question.stop_button.click()
     assert not owner._termination_preparing and owner._prepared_calls == []
+    assert not question.stop_button.isEnabled() and not question.confirm_stop.isChecked()
     owner._set_operator_stop_locked(False)
-    question.confirm_stop.setChecked(True)
+    unlock_stop(question)
     question.stop_button.click()
     wait_for(app, lambda: owner._prepared_calls == ["accepted"])
 
@@ -216,7 +309,7 @@ def test_preparation_is_one_responsive_worker_and_success_waits_for_actual_threa
     owner._shutdown_prepare = lambda: calls.append("prepare")
     owner._full_shutdown()
     question = owner._stop_confirmation_dialog
-    question.confirm_stop.setChecked(True)
+    unlock_stop(question)
     question.stop_button.click()
     try:
         assert result_ready.wait(1)
@@ -256,7 +349,7 @@ def test_authorization_failure_keeps_controls_open_and_dialog_can_retry(app, con
     owner._shutdown_prepare = held
     owner._full_shutdown()
     question = owner._stop_confirmation_dialog
-    question.confirm_stop.setChecked(True)
+    unlock_stop(question)
     question.stop_button.click()
     wait_for(app, lambda: not owner._termination_preparing)
     assert not owner._termination_started and owner._prepared_calls == []
@@ -264,6 +357,7 @@ def test_authorization_failure_keeps_controls_open_and_dialog_can_retry(app, con
     assert "authorization is held" in question.message_label.text()
     assert question.isVisible() and question.cancel_button.isEnabled()
     assert not question.confirm_stop.isChecked()
+    assert not question.stop_button.isEnabled() and not question.unlock_button.isEnabled()
     set_session_lock(app, owner)
     assert owner._operator_stop_locked
     unlock_session(app, owner)
@@ -338,6 +432,10 @@ def test_unlock_requires_session_phrase_across_reopen_and_dialog_rebuild(app, co
     set_session_lock(app, owner)
     question = owner._stop_confirmation_dialog
     question.confirm_unlock.setChecked(True)
+    assert not question.unlock_button.isEnabled()
+    question.phrase.setText("local test phrase")
+    owner._quit()
+    assert not question.phrase.text() and not question.confirm_unlock.isChecked()
     assert not question.unlock_button.isEnabled()
     question.lock_changed.emit(False)
     question.set_locked(False)
@@ -422,6 +520,10 @@ def test_unlocked_padlock_animation_is_visual_only_and_respects_reduced_motion(a
     monkeypatch.setattr(stop_controls, "motion_allowed", lambda *_: True)
     frames = []
     button._animation.valueChanged.connect(frames.append)
+    unlock_stop(dialog)
+    wait_for(app, lambda: button._progress == 0.0)
+    assert any(0 < v < 1 for v in frames)
+    frames.clear()
     set_session_lock(app, owner)
     wait_for(app, lambda: button._progress == 1.0)
     assert any(0 < v < 1 for v in frames)
@@ -452,7 +554,6 @@ def test_passphrase_enter_moves_focus_without_cancelling_or_stopping(app, contro
 
 
 def test_unlock_cooldown_stays_with_session(monkeypatch):
-    from types import SimpleNamespace
     from angerona.gui import session_lock
     now = [100.0]
     monkeypatch.setattr(session_lock, "time", SimpleNamespace(monotonic=lambda: now[0]))

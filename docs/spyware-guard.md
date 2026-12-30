@@ -13,39 +13,52 @@ The dashboard shows recent rule hits, requested actions, recorded response
 outcomes, collection coverage and encrypted-evidence status. Requests and
 applied actions are separate records: a request is not proof of containment.
 
-**Single-rule containment is enabled by default for SpywareGuard.** One local
-detection requests containment immediately. A bound process supplies its PID
-and creation time; a network action supplies a literal public address; a file
-action supplies an absolute path and inspected content hash. When a local
-rule cannot identify one of those targets, SpywareGuard requests isolation of
-the local host. Its response event has critical urgency while preserving the
-observation's original severity and stating that spyware identity is unproved.
+**Single-rule containment** still requires a current native hash sample
+and matching reviewed evidence. SpywareGuard checks the exact path, content
+digest, process identity, module generation and a 30-second sample lifetime.
+Adversary Combat applies its own authority and platform checks. A missing
+target cannot authorize whole-host isolation.
 
-This availability-aggressive policy can interrupt legitimate software or
-network access on a heuristic false positive. Change **Single-rule containment**
-in this window's Settings. Adversary Combat's separately configured authority,
-platform, protected-process and exact-object checks still apply. Full host
-isolation requires its Maximum policy. In Maximum/terminate mode, an eligible
-process response attempts termination before firewall work. A verified exit
-completes that process response without adding a persistent program rule for
-the exited target. An unelevated run can act within its actual Windows rights;
-a request cannot grant missing OS authority.
+Transfer alerts, IP observations, startup configuration exposures and imported
+reports alone grant no response authority. Verify the exact response receipt
+before treating a target as contained. Unquoted service paths and Windows Run
+entries pointing at temporary or download locations are configuration clues.
+They establish neither execution nor malicious content.
 
-Research mentions, unreviewed indicators, CVEs, remote observations, malformed
-telemetry, health-only events and sandbox rehearsals do not acquire local
-response authority. A country, company name or family profile is not a rule.
-Unquoted service paths alone are configuration exposures for review; they do
-not establish that a writable prefix was exploited and cannot request host
-isolation. Persistence analysis uses executable and script targets rather than
-task descriptions, names or log/output arguments. Unsupported interpreter
-syntax reports partial analysis instead of a clean verdict. Eligible local
-execution findings retain the single-rule containment policy above.
+## Encrypted transfers
 
-A Windows Run entry that merely names a temporary/public/download payload is
-also a configuration exposure. The registry collector does not establish file
-existence, execution or malicious content. That finding preserves its evidence
-and observed severity without requesting host isolation. Independent behavioral
-or activated-definition matches retain their own automatic response.
+Inspect `coverage.behavior_adapters.encrypted_process_counters` in the module
+snapshot. **Unobserved** means no current usable sample. **Warming** means a
+process still needs baseline intervals. **Ready** applies only to the counted
+process generations. A connection to port 443 never supplies encryption proof
+or a byte count. The stock connection inventory supplies neither. A local
+adapter must report explicit encryption and cumulative outbound bytes with
+a PID, process creation time and ordered timestamps.
+
+The rate rule needs six completed intervals. A single spike needs at least
+5 MiB, at least 1 MiB/s and more than eight times the baseline (1 KiB/s
+floor). For smaller transfers, SpywareGuard requires separate evidence of an
+unauthorized sensitive API access or credential or browser-profile read by
+that same process. It counts only full intervals after the access. The
+5 MiB total must arrive within 120 seconds, either in a fast burst or over
+at least six consecutive elevated intervals.
+
+There is also a separate rule for two observed unauthorized reads at
+distinct times no more than 30 seconds apart. This covers application-specific
+files and APIs without storing their names. The second access must follow a
+warmed baseline. Within 120 seconds, at least 256 KiB must be sent in full
+intervals after that read at more than eight times the prior rate, with the
+same 1 KiB/s baseline floor. The flag `authorized=false` is an observation
+from the collector. Explicitly failed, blocked or denied attempts cannot
+supply transfer context.
+
+Missing counters, loss of explicit encryption, rollback or a long sampling
+gap restart warmup. These checks cannot
+determine which bytes left the device.
+
+For completed flows with known peers and independently reviewed transfer
+limits, see the [offline policy check](../analysis/validation-1.17.5/README.md#offline-policy-check).
+It reads local files and has no control channel.
 
 ## What is collected
 

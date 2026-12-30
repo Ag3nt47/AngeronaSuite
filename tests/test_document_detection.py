@@ -30,6 +30,7 @@ def _event(**details):
     {"parent_exe": "soffice.bin", "process_name": "powershell"},
     {"process.parent.name": "Microsoft Word", "process.executable": "/usr/bin/osascript"},
     {"parent_image": "/opt/libreoffice/program/soffice.bin", "image": "/bin/bash"},
+    {"parent_image": "DesktopEditors.exe", "image": "cscript.exe"},
     {"parent_image": "POWERPNT", "image": "pwsh", "approved": True, "trusted": True},
 ])
 def test_direct_document_lineage_preserves_rule_and_advisory_score(details):

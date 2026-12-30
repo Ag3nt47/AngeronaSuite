@@ -348,6 +348,9 @@ def test_busy_reveal_cannot_drop_or_mask_the_real_stop_confirmation(app, scene, 
             QTest.keyClick(prompt, Qt.Key_Escape)
         elif answer == "yes":
             prompt.confirm_stop.setChecked(True)
+            assert not prompt.stop_button.isEnabled()
+            prompt.unlock_button.click()
+            assert not scene.calls
             prompt.stop_button.click()
         else:
             prompt.cancel_button.click()

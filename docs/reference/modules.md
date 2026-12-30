@@ -24,11 +24,11 @@ Individual test: [src/angerona/modules/soar_engine.py:125](../../src/angerona/mo
 
 ## Adaptive Resource Governor
 
-Watches process CPU and throttles heavy non-critical module loops under load (Eco + normal); relaxes them when idle. Never slows the real-time protection path.
+Watches host CPU, available RAM and process CPU to slow heavy non-critical module loops under load (Eco + normal); relaxes them when idle. Never slows the real-time protection path.
 
-Category: Performance. Source: [src/angerona/modules/resource_governor.py:52](../../src/angerona/modules/resource_governor.py#L52).
+Category: Performance. Source: [src/angerona/modules/resource_governor.py:46](../../src/angerona/modules/resource_governor.py#L46).
 
-Individual test: [src/angerona/modules/resource_governor.py:271](../../src/angerona/modules/resource_governor.py#L271). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/resource_governor.py:239](../../src/angerona/modules/resource_governor.py#L239). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Adversary Combat
 
@@ -604,7 +604,7 @@ Category: Spyware Defense. Source: [src/angerona/modules/spyware_guard.py:131](.
 
 Referenced settings: `data_dir`, `spyware_research_urls`, `spyware_scan_priority`.
 
-Individual test: [src/angerona/modules/spyware_guard.py:2039](../../src/angerona/modules/spyware_guard.py#L2039). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/spyware_guard.py:2054](../../src/angerona/modules/spyware_guard.py#L2054). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## SSH Surface / Key / Tunnel Guard
 

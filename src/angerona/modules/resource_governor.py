@@ -1,8 +1,8 @@
 """resource_governor.py — Adaptive Resource Governor (CODE: GOV).
 
 The suite runs ~40 module threads in one process. When the host gets busy, the
-heavy background pollers/scanners can bog everything down. GOV samples the
-process's CPU use and, when it's high, tells the **non-security-critical** heavy
+heavy background pollers/scanners can bog everything down. GOV samples host CPU,
+memory headroom and process CPU, then tells the **non-security-critical** heavy
 modules to slow their poll loops (raising each module's ``_throttle`` multiplier,
 which ``BaseModule.sleep()`` honours). When load drops, it relaxes them back to
 full speed.
@@ -14,7 +14,8 @@ Key properties
   heartbeat, IPC guard, AI triage, deception, ransomware/AMSI/fast-path, shadow
   shield) — those always run at full cadence so security is never reduced.
 - Purely cooperative: it only changes a multiplier modules already consult; it
-  never suspends threads or kills work. Fail-open (any error → no throttling).
+  never suspends threads or kills work. A missing reading cannot mask another
+  source of pressure or falsely indicate recovery.
 
 Standard library + psutil only.
 """
@@ -32,27 +33,20 @@ try:
 except Exception:   # pragma: no cover
     psutil = None
 
+from angerona.core.background_pacing import HostLoad, get_pacing_controller
 from angerona.core.module_base import BaseModule, Severity
 
 
-# CPU thresholds as a percentage of ONE core (psutil normalises per process; we
-# divide by core count so the numbers mean the same on any machine).
+# Process CPU as a share of the host (psutil reports 100% per logical CPU).
 _HIGH_LOAD = 18.0     # above this (sustained) → tighten throttle a step
 _LOW_LOAD  = 8.0      # below this → relax a step (and memory is comfortable)
 _MAX_LEVEL = 8.0      # max slowdown multiplier applied to throttleable modules
 _SAMPLE_S  = 4.0
 
-# Memory pressure (system RAM %). Angerona was crashing under heavy data load, so
-# the governor now also throttles on RAM — and hard-throttles before the machine
-# starts thrashing/OOM-ing (which is what actually kills the process).
-_HIGH_MEM  = 85.0
-_CRIT_MEM  = 92.0
-
-
 class ResourceGovernor(BaseModule):
     name = "Adaptive Resource Governor"
     CODE = "GOV"
-    description = ("Watches process CPU and throttles heavy non-critical module "
+    description = ("Watches host CPU, available RAM and process CPU to slow heavy non-critical module "
                    "loops under load (Eco + normal); relaxes them when idle. "
                    "Never slows the real-time protection path.")
     category = "Performance"
@@ -119,34 +113,37 @@ class ResourceGovernor(BaseModule):
                 failed.append(str(name)[:160])
         return applied, tuple(failed)
 
+    def _prime_process(self) -> None:
+        self._proc = None
+        try:
+            self._ncpu = psutil.cpu_count() or 1
+            process = psutil.Process()
+            process.cpu_percent(None)
+            self._proc = process
+        except Exception:
+            pass  # Host CPU and RAM are independent of access to this process.
+
     def _load_pct(self) -> Optional[float]:
         if self._proc is None:
+            self._prime_process()
             return None
         try:
             raw = self._proc.cpu_percent(None)   # since last call, across all cores
             value = float(raw) / max(1, self._ncpu)
         except Exception:
+            self._proc = None
             return None
         return value if math.isfinite(value) and value >= 0 else None
 
     @staticmethod
-    def _report_background_pressure(memory) -> None:
-        """Reuse this sampler for routine pacing, including headless engines.
+    def _summary(load: float | None, host: HostLoad) -> str:
+        def percent(value):
+            return f"{value:.0f}%" if value is not None else "unavailable"
 
-        Optional collector failures retain the controller's last valid bounded
-        lease. They never synthesize an idle/healthy sample.
-        """
-        from angerona.core.background_pacing import get_pacing_controller
-
-        controller = get_pacing_controller()
-        if memory is not None:
-            controller.report_memory(
-                memory.percent, available_bytes=getattr(memory, "available", None),
-            )
-        try:
-            controller.report_host(psutil.cpu_percent(interval=None))
-        except Exception:
-            pass
+        summary = f"Host CPU {percent(host.cpu)} · Angerona {percent(load)} · RAM {percent(host.ram)}"
+        if host.available is not None:
+            summary += f" ({host.available / 1024 ** 2:.0f} MiB available)"
+        return summary
 
     # ── Loop ──────────────────────────────────────────────────────────────────
     def run(self) -> None:
@@ -155,9 +152,7 @@ class ResourceGovernor(BaseModule):
             while not self.stopping:
                 self.sleep(30)
             return
-        self._proc = psutil.Process()
-        self._ncpu = psutil.cpu_count() or 1
-        self._proc.cpu_percent(None)   # prime the delta baseline
+        self._prime_process()
         try:
             psutil.cpu_percent(interval=None)  # same worker's host-load baseline
         except Exception:
@@ -171,24 +166,9 @@ class ResourceGovernor(BaseModule):
                 if self.stopping:
                     break
                 load = self._load_pct()
-                memory_available = True
-                try:
-                    memory = psutil.virtual_memory()
-                    mem = float(memory.percent)
-                    available = getattr(memory, "available", None)
-                    if (not math.isfinite(mem) or not 0 <= mem <= 100
-                            or (available is not None and (
-                                not math.isfinite(float(available)) or float(available) < 0
-                            ))):
-                        raise ValueError("invalid RAM pressure sample")
-                except Exception:
-                    memory = None
-                    mem = 0.0
-                    memory_available = False
-                self._report_background_pressure(memory)
-                if load is None:
-                    self.set_health(60, "CPU load collector unavailable")
-                    continue
+                host = HostLoad.collect(psutil)
+                get_pacing_controller().report_load(host)
+                pressure = host.pressure
 
                 # The level and all affected module multipliers form one cadence
                 # policy transaction. Mobile ECO takes this same lock first and
@@ -197,18 +177,12 @@ class ResourceGovernor(BaseModule):
                     prev = self._level
                     # Severe pressure (CPU pegged or RAM near OOM) → jump 2 steps so
                     # we shed load before the process thrashes or is killed.
-                    severe = load > (_HIGH_LOAD * 2) or (
-                        memory_available and mem >= _CRIT_MEM
-                    )
+                    severe = pressure == 2 or (load is not None and load > _HIGH_LOAD * 2)
                     if severe:
                         self._level = min(_MAX_LEVEL, self._level + 2.0)
-                    elif load > _HIGH_LOAD or (
-                        memory_available and mem >= _HIGH_MEM
-                    ):
+                    elif pressure or (load is not None and load > _HIGH_LOAD):
                         self._level = min(_MAX_LEVEL, self._level + 1.0)
-                    elif load < _LOW_LOAD and (
-                        memory_available and mem < (_HIGH_MEM - 10)
-                    ):
+                    elif host.comfortable and load is not None and load < _LOW_LOAD:
                         self._level = max(1.0, self._level - 1.0)
                     # else: hold steady in the comfortable band
 
@@ -219,21 +193,22 @@ class ResourceGovernor(BaseModule):
                     count, failures = self._apply(self._level)
                     current_level = self._level
 
+                summary = self._summary(load, host)
                 if changed:
                     if current_level > 1.0:
                         self.emit(
-                            f"Pressure (CPU {load:.0f}%/core, RAM {mem:.0f}%) — "
+                            f"{summary} — "
                             f"throttling {count} explicitly opt-in analytical "
-                            f"module(s), capped per capability. Real-time sensors "
+                            f"module(s) up to {current_level:.0f}x, capped per capability. Real-time sensors "
                             "and response paths remain at full cadence.",
                             Severity.MEDIUM if severe else Severity.INFO,
                             level=current_level,
-                            load=round(load, 1),
-                            mem=round(mem, 1) if memory_available else None,
+                            load=load, host_cpu=host.cpu, mem=host.ram,
+                            available_bytes=host.available,
                         )
                     else:
                         self.emit(
-                            f"Load normalised (CPU {load:.0f}%/core) — restored "
+                            f"{summary} — restored "
                             "governor-owned analytical cadence leases.",
                             Severity.INFO,
                         )
@@ -243,17 +218,10 @@ class ResourceGovernor(BaseModule):
                         "cadence lease application incomplete for: "
                         + ", ".join(failures[:16]),
                     )
-                elif not memory_available:
-                    self.set_health(
-                        70,
-                        f"CPU {load:.0f}%/core; memory pressure collector unavailable; "
-                        f"throttle {current_level:.0f}x",
-                    )
                 else:
                     self.set_health(
-                        100,
-                        f"CPU {load:.0f}%/core · RAM {mem:.0f}% · "
-                        f"throttle {current_level:.0f}x",
+                        70 if None in (load, host.cpu, host.ram) else 100,
+                        f"{summary} · throttle {current_level:.0f}x",
                     )
         finally:
             # A normal stop, crash, or watchdog restart always relinquishes the

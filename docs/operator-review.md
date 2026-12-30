@@ -73,17 +73,23 @@ count alone does not mean that every file received a full signature check.
 
 ## Lock the STOP controls
 
-Dashboard **STOP** and tray **Quit** open the same controls. Select **Lock
-STOP**, enter a unique passphrase of 8 to 128 characters twice and choose
-**Set lock**. The padlock on **Unlock** closes. Enter the passphrase,
-check the confirmation and choose **Unlock** to open it. Angerona continues
-running. Stopping requires a separate confirmation. Reduced motion skips the
-animation.
+Dashboard **STOP**, tray **Quit** and **Safe STOP** open the same question.
+Check the confirmation box, choose **Unlock** and then press **Stop Angerona**.
+Unlocking alone keeps protection running. Cancel, close or reopen the question
+to clear the confirmation. The detached console uses the same sequence with
+**Stop protection** as the final action. Closing the console leaves its engine running.
 
-The session keeps a salted verifier in memory. Reopening the dialog preserves
-the lock and retry delay. There is no passphrase reset in the dialog. A fresh
-session starts unlocked. The operating system and authorized supervisor retain
-their termination controls.
+For added protection on the dashboard and tray, select **Set passphrase…**.
+Enter a unique passphrase of 8 to 128 characters twice and select **Set lock**.
+To stop later, enter that passphrase, check the unlock confirmation and select
+**Unlock**. Check the fresh stop box and press **Stop Angerona**.
+
+Angerona keeps a salted verifier in memory during this session. Reopening the
+dialog preserves the passphrase lock and retry delay. There is no passphrase
+reset in the dialog. A new session starts with the confirmation steps and no
+passphrase. These steps guard against accidental shutdown. They cannot tell a
+physical click from authorized desktop automation. The OS and authenticated
+supervisor retain their termination controls.
 
 ## Pair Consilium
 

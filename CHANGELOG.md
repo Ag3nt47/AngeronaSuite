@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.17.5 — Transfer evidence, host load and STOP controls (2026-12-30)
+
+- Space out routine scans and dashboard refreshes when CPU or memory
+  pressure rises. Keep critical event delivery and STOP responsive.
+- Require a checkbox, an explicit unlock and a separate stop action on the
+  dashboard, tray and detached engine console.
+- Keep process counters attached to signed network events. Correlate
+  smaller encrypted transfers with recent unauthorized sensitive access.
+  Report when there is no usable encrypted counter telemetry.
+- Add a read-only transfer policy checker for completed flow metadata.
+- Check device-qualified advertising IDs and direct DesktopEditors launches.
+- Publish [native file evidence, blind replays and the rejected first pass](analysis/validation-1.17.5/README.md).
+
 ## 1.17.4 — Detection coverage and Red Team evidence (2026-12-30)
 
 - Recognize more document applications and script hosts using structured

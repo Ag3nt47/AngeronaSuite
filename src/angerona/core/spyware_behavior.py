@@ -47,14 +47,15 @@ _MAX_FUTURE = 5.0
 _AD_FIELDS = {
     spelling: kind
     for kind, aliases in {
-        "idfa": ("idfa", "ios_idfa", "apple_idfa", "ios_advertising_id",
+        "idfa": ("idfa", "ios_idfa", "apple_idfa", "ios_advertising_id", "ios_advertising_identifier",
                  "apple_advertising_id", "identifier_for_advertising",
                  "identifier_for_advertisers"),
         "gaid": ("gaid", "aaid", "gps_adid", "android_ad_id", "google_ad_id",
-                 "android_advertising_id", "google_advertising_id",
+                 "android_advertising_id", "google_advertising_id", "android_advertising_identifier",
                  "google_play_advertising_id"),
         "advertising_id": ("advertising_id", "advertising_identifier",
-                           "mobile_advertising_id", "mobile_ad_id"),
+                           "mobile_advertising_id", "mobile_ad_id", "device_ad_id",
+                           "device_advertising_id", "device_advertising_identifier"),
     }.items()
     for alias in aliases
     for spelling in (alias, alias.replace("_", ""))
@@ -196,6 +197,19 @@ def _bounded_payload(record: dict) -> str | None:
     return json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+_EGRESS_WARMUP = 6
+_EGRESS_BYTES = 5 * 1024 * 1024
+_EGRESS_WINDOW = 120
+
+
+@dataclass(frozen=True, slots=True)
+class _EgressStart:
+    ts: float
+    sent: int
+    intervals: int
+    baseline: float
+
+
 @dataclass
 class _Process:
     last_seen: float = 0.0
@@ -206,8 +220,98 @@ class _Process:
     sent: int = 0
     intervals: int = 0
     rate: float = 0.0
+    fast_start: _EgressStart | None = None
+    sustained_start: _EgressStart | None = None
+    sensitive_ts: float | None = None
+    access_ts: float | None = None
+    repeated_read: _EgressStart | None = None
+    read_deadline: float = 0.0
     media_ts: float | None = None
     destinations: OrderedDict = field(default_factory=OrderedDict)
+
+    def reset_egress(self, ts: float | None = None, sent: int = 0) -> None:
+        self.sensitive_ts = self.access_ts = None
+        self.repeated_read = None
+        self.egress_ts = ts
+        self.sent = self.last_sample_sent = sent
+        self.intervals, self.rate = 0, 0.0
+        self.fast_start = self.sustained_start = None
+
+
+def _egress_start(state: _Process, start: _EgressStart | None, ts: float,
+                  rate: float, minimum: float) -> _EgressStart | None:
+    # Compare every complete interval to the same pre-transfer rate. Keep
+    # learning the ordinary EWMA separately in case the run fails to qualify.
+    if rate < minimum:
+        return None
+    if (start is not None and ts - start.ts <= _EGRESS_WINDOW
+            and rate > max(start.baseline, 1024) * 8):
+        return start
+    if state.egress_ts is not None and rate > max(state.rate, 1024) * 8:
+        return _EgressStart(state.egress_ts, state.sent, state.intervals, state.rate)
+    return None
+
+
+def _egress_evidence(state: _Process, ts: float, sent: int, rate: float) -> dict | None:
+    if state.intervals < _EGRESS_WARMUP:
+        return None
+    # Preserve the single-interval rule independently of the correlation.
+    # A series of smaller transfers is common in scheduled synchronizations.
+    # Require an earlier unauthorized access on this exact process generation
+    # before attributing any bytes to the new profiles.
+    if (state.egress_ts is not None and sent - state.sent >= _EGRESS_BYTES
+            and rate >= 1024 * 1024 and rate > max(state.rate, 1024) * 8):
+        state.fast_start = state.sustained_start = None
+        return {"bytes_delta": sent - state.sent, "interval_seconds": round(ts - state.egress_ts, 3),
+                "rate_bytes_per_second": round(rate), "baseline_bytes_per_second": round(state.rate),
+                "warmup_intervals": state.intervals}
+    # Two independently timed unauthorized reads can corroborate a smaller
+    # rise without a vendor-specific path or API list. Never count the
+    # interval straddling the last read, or reuse the same evidence twice.
+    anchor = state.repeated_read
+    if anchor is not None and state.egress_ts is not None:
+        if ts > state.read_deadline:
+            state.repeated_read = None
+        elif anchor.ts <= state.egress_ts:
+            if anchor.sent < 0:
+                anchor = state.repeated_read = _EgressStart(
+                    state.egress_ts, state.sent, state.intervals, anchor.baseline)
+            elapsed = ts - anchor.ts
+            delta = sent - anchor.sent
+            if (delta >= 256 * 1024 and delta / elapsed > max(anchor.baseline, 1024) * 8):
+                return {"profile": "repeated_unauthorized_access",
+                        "bytes_delta": delta, "interval_seconds": round(elapsed, 3),
+                        "rate_bytes_per_second": round(delta / elapsed),
+                        "baseline_bytes_per_second": round(anchor.baseline),
+                        "warmup_intervals": anchor.intervals,
+                        "transfer_intervals": state.intervals + 1 - anchor.intervals}
+    if (state.sensitive_ts is None or state.egress_ts is None
+            or not ts - _EGRESS_WINDOW <= state.sensitive_ts <= state.egress_ts):
+        state.fast_start = state.sustained_start = None
+        return None
+    state.fast_start = _egress_start(state, state.fast_start, ts, rate, 1024 * 1024)
+    state.sustained_start = _egress_start(
+        state, state.sustained_start, ts, rate, _EGRESS_BYTES / _EGRESS_WINDOW)
+    for start, required, profile in ((state.fast_start, 2, "split_burst"),
+                                     (state.sustained_start, _EGRESS_WARMUP, "sustained")):
+        if start is None:
+            continue
+        count = state.intervals + 1 - start.intervals
+        delta = sent - start.sent
+        if count < required or delta < _EGRESS_BYTES:
+            continue
+        # Use wall time and the cumulative counter, including uneven samples.
+        elapsed = ts - start.ts
+        evidence = {"bytes_delta": delta, "interval_seconds": round(elapsed, 3),
+                    "rate_bytes_per_second": round(delta / elapsed),
+                    "baseline_bytes_per_second": round(start.baseline),
+                    "warmup_intervals": start.intervals}
+        evidence.update(profile=profile, transfer_intervals=count,
+                        sensitive_access_age_seconds=round(ts - state.sensitive_ts, 3))
+        state.sensitive_ts = None
+        state.fast_start = state.sustained_start = None
+        return evidence
+    return None
 
 
 class SpywareBehaviorEngine:
@@ -235,6 +339,14 @@ class SpywareBehaviorEngine:
         self._lock = threading.RLock()
 
     def coverage(self) -> dict:
+        # A cached process may outlive its last usable counter sample.
+        with self._lock:
+            now = _number(self._clock(), positive=True)
+            intervals = [p.intervals for p in self._processes.values()
+                         if p.egress_ts is not None and now is not None
+                         and -_MAX_FUTURE <= now - p.egress_ts <= _EGRESS_WINDOW]
+            ready = sum(i >= _EGRESS_WARMUP for i in intervals)
+            samples = self._counts["encrypted_samples"]
         return {
             "mode": "local_telemetry_heuristics",
             "supported_events": sorted(_EVENTS),
@@ -246,6 +358,11 @@ class SpywareBehaviorEngine:
             "vendor_attribution": False,
             "dns_grouping": "suffix heuristic; no public suffix database",
             "encrypted_egress": "explicit encrypted=True and six warmup intervals",
+            "encrypted_process_counters": {
+                "status": "ready" if ready else "warming" if intervals else "unobserved",
+                "ready": ready, "warming": len(intervals) - ready,
+                "samples_since_start": samples,
+            },
         }
 
     def stats(self) -> dict:
@@ -308,6 +425,24 @@ class SpywareBehaviorEngine:
                         finding["remote_ip"] = endpoint
             return findings
 
+    def _access_context(self, identity, ts, *, sensitive):
+        # Only an established counter can be correlated. Keep timestamps
+        # and rates, never names, paths, handles or private identifiers.
+        state = self._processes.get(identity)
+        if (state is None or state.egress_ts is None or ts < state.last_sample_ts
+                or ts <= (state.access_ts or 0)):
+            return
+        if (state.access_ts is not None and ts - state.access_ts <= 30
+                and state.intervals >= _EGRESS_WARMUP):
+            state.repeated_read = _EgressStart(ts, -1, state.intervals, state.rate)
+            state.read_deadline = ts + _EGRESS_WINDOW
+        else:
+            state.repeated_read = None
+        state.access_ts = ts
+        if sensitive:
+            state.sensitive_ts = ts
+            state.fast_start = state.sustained_start = None
+
     def _observe(self, record: dict) -> list[dict]:
         now = _number(self._clock(), positive=True)
         payload = _bounded_payload(record) if type(record) is dict else None
@@ -364,14 +499,25 @@ class SpywareBehaviorEngine:
             return []
         if event == "process_start":
             return self._observe_child(record, identity, ts, now)
+        # A denied attempt alone is insufficient. The adapter contract is
+        # observed access with an explicit independent authorization decision.
+        observed = (record.get("success", True) is True
+                    and record.get("outcome", "success") == "success"
+                    and record.get("blocked", False) is False)
         if event == "api_access" and record.get("authorized") is False:
             api = record.get("api")
             category = _APIS.get(api.lower()) if isinstance(api, str) else None
+            if observed and isinstance(api, str) and api.strip() and api.isprintable():
+                self._access_context(identity, ts, sensitive=bool(category))
             if category:
                 return self._finding("unauthorized_sensitive_api", "Collector reported an unauthorized sensitive API access.",
                                      {"api_category": category}, identity, now)
         if event == "file_read" and record.get("authorized") is False:
-            category = self._sensitive_path(record.get("path"))
+            path = record.get("path")
+            category = self._sensitive_path(path)
+            if (observed and isinstance(path, str) and path.isprintable()
+                    and re.match(r"^(?:[A-Za-z]:)?[/\\].+", path)):
+                self._access_context(identity, ts, sensitive=bool(category))
             if category:
                 return self._finding("unauthorized_sensitive_file_read", "Collector reported an unauthorized credential or browser profile read.",
                                      {"target_category": category}, identity, now)
@@ -406,40 +552,43 @@ class SpywareBehaviorEngine:
 
     def _observe_egress(self, record, identity, ts, now):
         sent = record.get("bytes_sent")
-        if identity is None or type(sent) is not int or not 0 <= sent <= 2**63 - 1:
+        if identity is None:
             return []
-        state = self._process(identity, ts)
-        if ts <= state.last_sample_ts:
+        valid = type(sent) is int and 0 <= sent <= 2**63 - 1
+        state = self._process(identity, ts) if valid else self._processes.get(identity)
+        if state is None or ts <= state.last_sample_ts:
             return []
-        reset = sent < state.last_sample_sent
-        state.last_sample_ts, state.last_sample_sent = ts, sent
-        if record.get("encrypted") is not True:
-            state.egress_ts, state.intervals, state.rate = None, 0, 0.0
+        state.last_sample_ts = ts
+        # Never credit bytes across a gap in counter or encryption evidence.
+        # A missing counter can break a run but cannot allocate process state.
+        if not valid or record.get("encrypted") is not True:
+            state.reset_egress()
             return []
-        if state.egress_ts is None or reset or ts - state.egress_ts > 120:
-            state.egress_ts, state.sent = ts, sent
-            state.intervals, state.rate = 0, 0.0
+        self._counts["encrypted_samples"] += 1
+        if (state.egress_ts is None or sent < state.last_sample_sent
+                or ts - state.egress_ts > _EGRESS_WINDOW):
+            state.reset_egress(ts, sent)
             return []
+        state.last_sample_sent = sent
         interval = ts - state.egress_ts
         if interval < 1:
             # Retain the cumulative counter anchor until one full second
             # elapses. Faster collectors must not erase every byte delta.
             return []
-        delta = sent - state.sent
+        rate = (sent - state.sent) / interval
+        evidence = _egress_evidence(state, ts, sent, rate)
         state.egress_ts, state.sent = ts, sent
-        rate = delta / interval
-        findings = []
-        if (state.intervals >= 6 and delta >= 5 * 1024 * 1024
-                and rate >= 1024 * 1024 and rate > max(state.rate, 1024) * 8):
-            findings = self._finding("encrypted_egress_spike", "Explicitly encrypted outbound telemetry exceeded the process baseline.",
-                                     {"bytes_delta": delta, "interval_seconds": round(interval, 3),
-                                      "rate_bytes_per_second": round(rate),
-                                      "baseline_bytes_per_second": round(state.rate),
-                                      "warmup_intervals": state.intervals}, identity, now, "High")
-        else:
+        if evidence is None:
             state.rate = rate if state.intervals == 0 else state.rate * 0.8 + rate * 0.2
         state.intervals += 1
-        return findings
+        if evidence is None:
+            return []
+        state.fast_start = state.sustained_start = state.repeated_read = None
+        state.sensitive_ts = state.access_ts = None
+        return self._finding("encrypted_egress_spike",
+                             "Explicitly encrypted outbound telemetry exceeded the process baseline.",
+                             evidence, identity, now,
+                             "Medium" if evidence.get("profile") in {"sustained", "repeated_unauthorized_access"} else "High")
 
     def _observe_connection(self, record, identity, ts, now):
         domain = _domain(record.get("domain"))
@@ -512,7 +661,8 @@ class SpywareBehaviorEngine:
         if not isinstance(scheme, str) or scheme.lower() != "http":
             return []
         if absolute or path.startswith("//"):
-            host = path[7 if absolute else 2:].partition("/")[0].rsplit("@", 1)[-1]
+            authority, _, path = path[7 if absolute else 2:].partition("/")
+            host = authority.rsplit("@", 1)[-1]
         elif ":" in path.partition("/")[0] or "://" in path:
             return []
         else:
@@ -530,6 +680,12 @@ class SpywareBehaviorEngine:
                 return []
             fields = parse_qsl(query, max_num_fields=64, keep_blank_values=True)
             types = {_typed_identifier(fields)}
+            # Only adjacent, explicit device-advertising field/UUID pairs
+            # in the path. Never search arbitrary text, redirects or fragments.
+            segments = path.split("/", 64)
+            for name, value in zip(segments, segments[1:]):
+                if _AD_UUID.fullmatch(value.lower()):
+                    types.add(_ad_type(name, value))
             for key in ("query", "query_string"):
                 raw = record.get(key)
                 if isinstance(raw, str):

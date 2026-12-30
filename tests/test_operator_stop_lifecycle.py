@@ -470,8 +470,12 @@ def test_red_stop_never_discovers_or_kills_unrelated_python(monkeypatch):
         assert QApplication.activeModalWidget() is None
         assert calls == [] and not question.stop_button.isEnabled()
         question.confirm_stop.setChecked(True)
+        assert not question.stop_button.isEnabled()
+        question.unlock_button.click()
+        assert calls == [] and question.stop_button.isEnabled()
         question.stop_button.click()
         assert calls == ["terminate"]
+        assert not question.stop_button.isEnabled()
     finally:
         _dispose_stop_window(window)
 

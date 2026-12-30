@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from collections import deque
-import math
 import time
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
+
+from angerona.core.background_pacing import BackgroundPacingController, HostLoad
 
 
 class FrameSampler:
@@ -104,15 +105,19 @@ class ResponsivenessMonitor(QObject):
         self._publish(now)
 
     def update_host_sample(self, sample) -> None:
-        """Reuse System Pulse's existing CPU observation, including while hidden."""
+        """Reuse System Pulse's CPU and memory observations without host I/O on Qt."""
         if self._closed or not isinstance(sample, dict) or sample.get("error"):
             return
-        try:
-            cpu = float(sample.get("cpu"))
-        except (TypeError, ValueError, OverflowError):
-            return
-        if math.isfinite(cpu) and 0.0 <= cpu <= 100.0:
-            self._controller.report_host(cpu)
+        host = HostLoad.from_values(sample.get("cpu"), sample.get("ram"), sample.get("available"))
+        if host.ram is not None:
+            self._controller.report_load(host)
+        elif host.cpu is not None:
+            self._controller.report_host(host.cpu)
+        governor = getattr(self.parent(), "aria_governor", None)
+        if (governor is not None and governor.enabled
+                and (host.pressure or (host.cpu is not None and host.ram is not None))):
+            from angerona.core.perf_governor import Vitals
+            governor.sample(Vitals(host=host), valid_for_s=BackgroundPacingController.SIGNAL_TTL)
 
     def _tick(self) -> None:
         if not self._active or self._closed:

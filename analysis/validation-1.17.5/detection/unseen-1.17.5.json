@@ -1,0 +1,1250 @@
+{
+  "by_family": {
+    "egress": {
+      "benign": 40,
+      "false_positive_rate": 0.15,
+      "fn": 34,
+      "fp": 6,
+      "positive": 40,
+      "precision": 0.5,
+      "recall": 0.15,
+      "tn": 34,
+      "tp": 6
+    },
+    "http": {
+      "benign": 40,
+      "false_positive_rate": 0.025,
+      "fn": 4,
+      "fp": 1,
+      "positive": 40,
+      "precision": 0.972972972972973,
+      "recall": 0.9,
+      "tn": 39,
+      "tp": 36
+    },
+    "office": {
+      "benign": 20,
+      "false_positive_rate": 0.05,
+      "fn": 2,
+      "fp": 1,
+      "positive": 10,
+      "precision": 0.8888888888888888,
+      "recall": 0.8,
+      "tn": 19,
+      "tp": 8
+    }
+  },
+  "cases_sha256_lf": "4e0fd8bc499796e9b05f759bf140dc9a3250c8264e6e386d62f87f2e2c94d4b1",
+  "excluded_overlap": {
+    "U010": "B005",
+    "U011": "Z05",
+    "U014": "S064",
+    "U015": "S066",
+    "U019": "B063",
+    "U021": "S054",
+    "U023": "F064",
+    "U026": "P15",
+    "U033": "S086",
+    "U040": "S137",
+    "U051": "S112",
+    "U058": "S021",
+    "U059": "S099",
+    "U066": "S110",
+    "U073": "B084",
+    "U075": "S090",
+    "U091": "S042",
+    "U099": "F076",
+    "U100": "S163",
+    "U104": "S022",
+    "U106": "S065",
+    "U110": "S156",
+    "U118": "S155",
+    "U120": "S148",
+    "U126": "P17",
+    "U128": "S134",
+    "U135": "S087",
+    "U137": "S080",
+    "U139": "S043",
+    "U143": "S013",
+    "U146": "F104",
+    "U151": "F044",
+    "U152": "S050",
+    "U155": "S056",
+    "U156": "S002",
+    "U158": "F015",
+    "U162": "S179",
+    "U172": "S174",
+    "U178": "S133",
+    "U182": "F118",
+    "U189": "S113",
+    "U190": "S079",
+    "U196": "S116",
+    "U212": "B010",
+    "U217": "Z03",
+    "U218": "S069",
+    "U219": "S075",
+    "U227": "S035",
+    "U228": "S089",
+    "U235": "S176"
+  },
+  "pooled": {
+    "benign": 100,
+    "false_positive_rate": 0.08,
+    "fn": 40,
+    "fp": 8,
+    "positive": 90,
+    "precision": 0.8620689655172413,
+    "recall": 0.5555555555555556,
+    "tn": 92,
+    "tp": 50
+  },
+  "reference_sha256_lf": "2910f208caa9b866b3ec5e893c63493cdd728ad2a408d381dfbd0ee3a5ced16c",
+  "rows": [
+    {
+      "family": "http",
+      "id": "U001",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U002",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U003",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U004",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U005",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U006",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U007",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U008",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U009",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U012",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U013",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U016",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U017",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U018",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U020",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U022",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U024",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U025",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U027",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U028",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U029",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U030",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U031",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U032",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U034",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U035",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U036",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U037",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U038",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U039",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U041",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U042",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U043",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U044",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U045",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U046",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U047",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U048",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U049",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U050",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U052",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U053",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U054",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U055",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U056",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U057",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U060",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U061",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U062",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U063",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U064",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U065",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U067",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U068",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U069",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U070",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U071",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U072",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U074",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U076",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U077",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U078",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U079",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U080",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U081",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U082",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U083",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U084",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U085",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U086",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U087",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U088",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U089",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U090",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U092",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U093",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U094",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U095",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U096",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U097",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U098",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U101",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U102",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U103",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U105",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U107",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U108",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U109",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U111",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U112",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U113",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U114",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U115",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U116",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U117",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U119",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U121",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U122",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U123",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U124",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U125",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U127",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U129",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U130",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U131",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U132",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U133",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U134",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U136",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U138",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U140",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U141",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U142",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U144",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U145",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U147",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U148",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U149",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U150",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U153",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U154",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U157",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U159",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U160",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U161",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U163",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U164",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U165",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U166",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U167",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U168",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U169",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U170",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U171",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U173",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U174",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U175",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U176",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U177",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U179",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U180",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U181",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U183",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U184",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U185",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U186",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U187",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U188",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U191",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U192",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U193",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U194",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U195",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U197",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U198",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U199",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U200",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U201",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U202",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U203",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "U204",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U205",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U206",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U207",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U208",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U209",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U210",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U211",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U213",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U214",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U215",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U216",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U220",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U221",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U222",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U223",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U224",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U225",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U226",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U229",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U230",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U231",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "U232",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U233",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U234",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "U236",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U237",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "U238",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "U239",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "U240",
+      "label": true,
+      "predicted": true
+    }
+  ],
+  "rules": {
+    "egress": "encrypted_egress_spike",
+    "http": "cleartext_advertising_identifier",
+    "office": "SL-OFFICE-SCRIPT"
+  },
+  "scope": "Synthetic challenge set. One binary outcome per case. No fleet inference."
+}

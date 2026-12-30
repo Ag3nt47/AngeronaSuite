@@ -1,4 +1,4 @@
-"""Cross-check the 1.17.4 reports directly, without importing the benchmark."""
+"""Cross-check current and unchanged historical reports directly, without importing the benchmark."""
 import hashlib
 import json
 import ntpath
@@ -13,6 +13,7 @@ from angerona.core.spyware_behavior import SpywareBehaviorEngine
 ANALYSIS = Path(__file__).resolve().parents[1] / "analysis"
 HISTORICAL = ANALYSIS / "validation-1.17.3/detection"
 CURRENT = ANALYSIS / "validation-1.17.4/detection"
+LATEST = ANALYSIS / "validation-1.17.5/detection"
 INITIAL = HISTORICAL / "cases.jsonl"
 PREVIOUS = HISTORICAL / "holdout.jsonl"
 FRESH = CURRENT / "fresh.jsonl"
@@ -133,7 +134,8 @@ def _verify_set(path, references, report, submitted, overlaps):
     assert excluded == overlaps
     calls, counts = _replay(retained)
     # Read the recorded calls only once all independent decisions are complete.
-    saved = json.loads((CURRENT / report).read_text(encoding="utf-8"))
+    folder = LATEST if report.endswith("-1.17.5.json") else CURRENT
+    saved = json.loads((folder / report).read_text(encoding="utf-8"))
     if references:
         assert saved["reference_sha256_lf"] == hashlib.sha256(reference.encode("utf-8")).hexdigest()
         assert saved["excluded_overlap"] == excluded
@@ -163,17 +165,17 @@ def test_independent_fresh_replay():
 
 
 def test_independent_final_replay():
-    pooled = _verify_set(FINAL, (INITIAL, PREVIOUS, FRESH), "final-1.17.4.json", 120, {
+    pooled = _verify_set(FINAL, (INITIAL, PREVIOUS, FRESH), "final-1.17.5.json", 120, {
         "F003": "B015", "F009": "P18", "F040": "B068", "F049": "Z12",
         "F069": "B071", "F082": "B055", "F088": "P05", "F089": "Z11",
         "F094": "B059", "F104": "B024", "F109": "B089",
     })
-    assert pooled == {"tp": 29, "fn": 22, "fp": 4, "tn": 54}
+    assert pooled == {"tp": 31, "fn": 20, "fp": 4, "tn": 54}
 
 
 def test_independent_sealed_replay():
     pooled = _verify_set(CURRENT / "sealed.jsonl", (INITIAL, PREVIOUS, FRESH, FINAL),
-                         "sealed-1.17.4.json", 180, {
+                         "sealed-1.17.5.json", 180, {
         "S013": "F062", "S026": "B037", "S042": "F111", "S050": "F082",
         "S054": "P10", "S056": "P02", "S061": "F092", "S064": "F094",
         "S065": "F005", "S075": "F004", "S079": "P03", "S082": "B017",
@@ -182,4 +184,16 @@ def test_independent_sealed_replay():
         "S133": "P11", "S137": "F003", "S148": "F088", "S155": "F049",
         "S156": "F089", "S163": "P12", "S179": "B014",
     })
-    assert pooled == {"tp": 38, "fn": 37, "fp": 1, "tn": 77}
+    assert pooled == {"tp": 41, "fn": 34, "fp": 1, "tn": 77}
+
+def test_both_new_captures_including_overlaps():
+    for name in ("unseen", "independent"):
+        raw = (LATEST / f"{name}.jsonl").read_text(encoding="utf-8")
+        cases = list(map(json.loads, raw.splitlines()))
+        assert len(cases) == len({_input_key(c) for c in cases})
+        calls, counts = _replay(cases)
+        saved = json.loads((LATEST / f"all-{name}-1.17.5.json").read_text(encoding="utf-8"))
+        _check_report(raw, saved, calls.copy(), counts, len(cases))
+        paired = json.loads((LATEST / f"{name}-1.17.5.json").read_text(encoding="utf-8"))
+        excluded = paired["excluded_overlap"]
+        assert [r for r in saved["rows"] if r["id"] not in excluded] == paired["rows"]

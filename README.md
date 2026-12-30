@@ -15,7 +15,7 @@ platform and installation.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Source preview 1.17.4** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1174) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
+**Source preview 1.17.5** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1175) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
 
 <a id="see-angerona-in-action"></a>
 
@@ -123,23 +123,75 @@ response authority and actual live coverage differ.
 
 </details>
 
-## What's new in 1.17.4
+## What's new in 1.17.5
 
-- **Red Team reports** identify each occurrence in a repeated or shuffled
-  campaign. Before reading the ledger, the session waits for the recorder
-  to finish its last batch within the existing deadline.
-- **SentinelLens** recognizes more direct document-to-script launches across
-  Windows, macOS and Linux telemetry formats.
-- **SpywareGuard** checks more cleartext advertising-ID fields, filters empty
-  and opted-out values, and accumulates encrypted traffic from fast collectors.
-- **Desktop and AI** include three Consilium themes, settings search and
-  ARIA checklists that work without a running model.
+- **Under heavy load** Angerona spaces out routine scans and panel refreshes.
+  Live activity and response checks keep their usual schedule.
+- **To stop from the dashboard or tray**, check the box, choose **Unlock**
+  and press **Stop Angerona**. The [optional passphrase](docs/operator-review.md#lock-the-stop-controls)
+  adds a session lock. OS and supervisor controls remain available.
+- **Encrypted transfers** now show whether process counters are available.
+  Smaller transfers require evidence of recent unauthorized access
+  before triggering the new alerts. A separate [offline policy check](analysis/validation-1.17.5/README.md#offline-policy-check)
+  reviews destinations and byte limits in completed flows.
+- **Native file evidence** now has its own test. The report distinguishes
+  a signed file change from an inert simulation signature.
 
-[Release notes](docs/releases/v1.17.4.md) · [Changelog](CHANGELOG.md) · [Updating from 1.17.2](docs/github-updates.md#moving-from-1172) · [Development status](#current-development-v1174)
+[Release notes](docs/releases/v1.17.5.md) · [Changelog](CHANGELOG.md) · [Updating from 1.17.2](docs/github-updates.md#moving-from-1172) · [Development status](#current-development-v1175)
 
 ## Measured results
 
-### Red Team validation
+### Blind detection on 1.17.5
+
+**48.32% recall, zero new false alarms.** Both 1.17.4 and 1.17.5 caught
+72 of 149 positive cases and flagged none of 173 controls in the
+[fresh synthetic replay](analysis/validation-1.17.5/detection/independent-1.17.5.json).
+The goal of exceeding 90% remains open. With only time and volume, the
+detector missed all 60 unauthorized encrypted transfers.
+
+| Blind input | Detected | Missed | False alarms |
+| --- | ---: | ---: | ---: |
+| Document launching a script host | 18/29 | 11 | 0/53 |
+| Advertising ID in cleartext HTTP | 54/60 | 6 | 0/60 |
+| Encrypted process byte counters | 0/60 | 60 | 0/60 |
+| **All non-overlapping cases** | **72/149** | **77** | **0/173** |
+
+The [full 360-case replay](analysis/validation-1.17.5/detection/all-independent-1.17.5.json)
+includes 38 repeated inputs. Both versions scored 100/180 with 0/180 false
+alarms. An earlier candidate caught five more transfers and flagged five
+more benign transfers on a different set. We rejected that change.
+[Paired results and rerun instructions](analysis/validation-1.17.5/README.md)
+include the failed experiment.
+
+### What extra evidence changes
+
+- **Process access history.** In a [development replay](analysis/validation-1.17.5/detection/access-1.17.5.json),
+  transfer hits rose from 7/64 to 18/64 with 5/64 false alarms in each version.
+  On a [fresh follow-up](analysis/validation-1.17.5/detection/paired-1.17.5.json),
+  both versions missed all 60 transfers and flagged none of 60 controls.
+- **Known transfer policy.** Given the actual endpoints, ports, encrypted
+  flow sizes and a separate policy, the [offline checker](analysis/validation-1.17.5/policy/report.json)
+  identified **80/80** violating sequences with **0/80** false alarms. This
+  measures adherence to declared rules. It cannot infer an unknown policy.
+- **Enrolled files.** In a [controlled Linux scan](tests/test_native_file_evidence.py),
+  File Integrity Monitor verified **48/48** creations with authenticated
+  receipts. Three controls earned no native campaign credit. A separate
+  ordinary file modification was observed. Two process checks were
+  unmeasured. This test also passed with the original 1.17.4 file pipeline.
+
+These checks have different inputs and denominators. They are scored
+separately from the three-rule blind replay.
+
+### Work under pressure
+
+In a [simulated workload](tests/test_host_overload_pacing.py), sustained high
+CPU or low available memory slowed 128 routine items from 500 to about 69
+per simulated second. All 128 critical events arrived in order. Routine
+dashboard views refreshed 10 times instead of 30 in a simulated minute
+of high CPU. Live activity and response receipts still refreshed 30 times.
+Host CPU and memory savings and resistance to freezes remain unmeasured.
+
+### Red Team validation on 1.17.4
 
 **Windows two-cycle simulation passed all 50 checks.** The
 [Windows CI campaign step](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52775645102/job/163351384968#step:9:1)
@@ -180,7 +232,8 @@ There were no alerts on 50 paired Red Team controls, seven Shark controls or
 
 </details>
 
-### Detection on unseen telemetry
+<details>
+<summary>Earlier blind detection results for 1.17.4</summary>
 
 On the [sealed set](analysis/validation-1.17.4/detection/sealed-1.17.4.json),
 recall rose from **14.67% to 50.67%**, below the 90% target. Precision was
@@ -202,6 +255,8 @@ through the final changes. Two development rounds exposed ambiguous ad
 identifiers and unfilled templates. [First-pass results, exclusions and rerun instructions](analysis/validation-1.17.4/README.md)
 are available for review. These are three specific rules tested on synthetic
 data. Accuracy on real endpoints remains unknown.
+
+</details>
 
 <details>
 <summary>Earlier measurements from 1.17.3, including performance, detection and stability</summary>
@@ -351,20 +406,32 @@ Wi-Fi approval requires a current connected observation with the network name,
 access point, authentication and cipher. If collection fails, refresh the
 observation before approving.
 
-## Current development: v1.17.4
+## Current development: v1.17.5
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.4.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.5.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.17.4.md) and
+The [current source companion](docs/releases/v1.17.5.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
 <details>
-<summary>Earlier updates from 1.17.3 through 1.15.1</summary>
+<summary>Earlier updates from 1.17.4 through 1.15.1</summary>
+
+## What's new in 1.17.4
+
+- **Red Team reports** identify each occurrence in a repeated or shuffled
+  campaign. Before reading the ledger, the session waits for the recorder
+  to finish its last batch within the existing deadline.
+- **SentinelLens** recognizes more direct document-to-script launches across
+  Windows, macOS and Linux telemetry formats.
+- **SpywareGuard** checks more cleartext advertising-ID fields, filters empty
+  and opted-out values, and accumulates encrypted traffic from fast collectors.
+- **Desktop and AI** include three Consilium themes, settings search and
+  ARIA checklists that work without a running model.
 
 ## What's new in 1.17.3
 
@@ -833,9 +900,10 @@ or open the companion for detailed review and response.
 
 [![Synthetic Angerona STOP controls: modeless session lock, separate unlock and stop confirmation, and owned-process shutdown scope](assets/screenshots/stop-controls-demo.png)](docs/operator-review.md#lock-the-stop-controls)
 
-Synthetic UI preview rendered from the actual dialog code. No host data or running
-security engine is shown. On main, a session passphrase protects Unlock in the
-dashboard and tray. Operating-system termination remains available.
+This earlier synthetic preview shows the session passphrase. In 1.17.5,
+the stop button starts locked even without a passphrase. Check the box,
+select **Unlock** and confirm the stop. The prompt cannot verify physical
+presence or restrict operating-system termination.
 
 </details>
 

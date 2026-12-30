@@ -10,7 +10,7 @@ import uuid
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
+    QCheckBox, QHBoxLayout, QLabel, QMainWindow, QPlainTextEdit,
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -29,6 +29,8 @@ class ConsoleWorker:
         self.client = None
         self.cursor = -1
         self.instance = ""
+        self._connection_request = None
+        self._stop_epoch = 0
         self.pending: deque[str] = deque(maxlen=16)
         self.dropped_frames = 0
         self.force_chill = bool(force_chill)
@@ -79,6 +81,12 @@ class ConsoleWorker:
         self.pending.clear()
 
     def _post(self, frame):
+        # Preserve discontinuities even if the bounded display queue drops
+        # the error frame before the GUI can revoke its confirmation.
+        if "error" in frame or frame["status"].get("state") != "ready":
+            self._stop_epoch += 1
+        frame["stop_epoch"] = self._stop_epoch
+        frame["connection_request"] = self._connection_request
         if self.frames.full():
             try:
                 self.frames.get_nowait()
@@ -105,6 +113,14 @@ class ConsoleWorker:
         if operation == "retention":
             return self.client.patch_settings(value)
         if operation == "stop":
+            # Commands may wait behind other operations. Recheck on this
+            # worker immediately before using the existing authenticated API.
+            if not self.instance or value != (self.instance, self._stop_epoch):
+                raise EngineError("Engine connection changed. Confirm STOP again.")
+            status = self.client.status()
+            if (self.stop.is_set() or status["instance"] != self.instance
+                    or status["state"] != "ready"):
+                raise EngineError("Engine no longer ready or changed. Confirm STOP again.")
             return self.client.stop_engine(confirmation="stop-protection")
         raise EngineError("Unknown console command")
 
@@ -117,6 +133,9 @@ class ConsoleWorker:
                     command = self.commands.get_nowait()
                     operation, value = command[:2]
                     request_id = command[2] if len(command) == 3 else None
+                    if operation == "connect":
+                        self._connection_request = request_id
+                        self._stop_epoch += 1
                     if operation != "connect" and len(self.pending) >= 16:
                         raise EngineError("Operation progress admission is full; the command was not dispatched")
                     self._progress(request_id, "running", "Dispatching the requested command")
@@ -181,6 +200,9 @@ class EngineConsole(QMainWindow):
         self._rows = {}
         self._ready = False
         self._settings_instance = ""
+        self._stop_confirmation_dialog = None
+        self._connection_request = None
+        self._stop_target = None
         self.runtime_metrics = None
         self.metrics_publisher = None
         if os.environ.get("ANGERONA_RUNTIME_METRICS") == "1":
@@ -222,9 +244,10 @@ class EngineConsole(QMainWindow):
         self.chill.clicked.connect(lambda checked: self._submit("chill", checked))
         controls.addWidget(self.chill)
         controls.addStretch()
-        stop = QPushButton("Stop protection…")
-        stop.clicked.connect(self._stop_protection)
-        controls.addWidget(stop)
+        self.stop_button = QPushButton("Stop protection…")
+        self.stop_button.setEnabled(False)
+        self.stop_button.clicked.connect(self._stop_protection)
+        controls.addWidget(self.stop_button)
         layout.addLayout(controls)
         retention_controls = QHBoxLayout()
         self.retention_enabled = QCheckBox("Clean old alert files")
@@ -298,6 +321,9 @@ class EngineConsole(QMainWindow):
         if not self.worker.submit(operation, value, request_id=request_id):
             self.progress.setText("Control queue is busy. Wait for the current operation.")
         else:
+            if operation == "connect":
+                self._connection_request = request_id
+                self._set_stop_target(None)
             self._command_activities[request_id] = self._activities.begin(request_id, "Engine: " + operation + " queued…")
             self.progress.setText("Request queued…")
 
@@ -312,14 +338,30 @@ class EngineConsole(QMainWindow):
         else:
             self._submit(operation, name)
 
+    def _set_stop_target(self, target):
+        if target != self._stop_target:
+            self._stop_target = target
+            if self._stop_confirmation_dialog is not None:
+                self._stop_confirmation_dialog.reject()
+        self.stop_button.setEnabled(target is not None)
+
     def _stop_protection(self):
-        result = QMessageBox.question(self, "Stop Angerona protection?",
-                                      "This stops the protection engine and its monitoring. "
-                                      "Closing this window alone keeps protection running.\n\nStop protection?",
-                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                      QMessageBox.StandardButton.No)
-        if result == QMessageBox.StandardButton.Yes:
-            self._submit("stop")
+        from angerona.gui.stop_controls import StopControlsDialog
+        if self._stop_target is None or self.worker.stop.is_set():
+            return
+        if self._stop_confirmation_dialog is None:
+            question = self._stop_confirmation_dialog = StopControlsDialog(self, engine_only=True)
+            question.stop_requested.connect(self._confirm_stop_protection)
+        self._stop_confirmation_dialog.present()
+
+    def _confirm_stop_protection(self):
+        question = self._stop_confirmation_dialog
+        target = self._stop_target
+        if (target is None or question is None or not question.stop_confirmed()
+                or self.worker.stop.is_set()):
+            return
+        question.accept()
+        self._submit("stop", target)
 
     def _drain(self):
         started = time.perf_counter()
@@ -347,13 +389,19 @@ class EngineConsole(QMainWindow):
             self.runtime_metrics.record_tick((time.perf_counter() - started) * 1000)
 
     def render_frame(self, frame):
+        # A frame queued before Start / reconnect cannot re-enable STOP.
+        status = frame.get("status", {})
+        target = None
+        if ("error" not in frame and status.get("state") == "ready" and status.get("instance")
+                and frame.get("connection_request") == self._connection_request):
+            target = (status["instance"], frame.get("stop_epoch", 0))
+        self._set_stop_target(target)
         if "error" in frame:
             self.banner.setText("Protection status unknown — " + frame["error"])
             self.banner.setStyleSheet("color: #d97d22; font-weight: 600")
             self._set_controls(False)
             self.operator_auth.setText("Independent operator approvals: status unknown while the engine is disconnected.")
             return
-        status = frame["status"]
         self.banner.setText(f"Engine: {status['state']} · {status['mode']} · {status['enabled_count']} enabled modules · "
                             f"PID {status['pid']}\n{status['reason']}")
         self.banner.setStyleSheet("font-weight: 600")
@@ -406,6 +454,8 @@ class EngineConsole(QMainWindow):
                 "Engine protection continues.").strip())
 
     def closeEvent(self, event):
+        if self._stop_confirmation_dialog is not None:
+            self._stop_confirmation_dialog.reject()
         self._activities.close()
         self.timer.stop()
         self.worker.detach()

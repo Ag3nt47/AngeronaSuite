@@ -307,12 +307,12 @@ The linked source gives the exact handler. The master manual explains supported 
 
 | Control | Kind | Owning function | Handler or source |
 | --- | --- | --- | --- |
-| Start / reconnect | QPushButton | `EngineConsole.__init__` | `lambda: self._submit('connect')` · [src/angerona/gui/engine_console.py:218](../../src/angerona/gui/engine_console.py#L218) |
-| Chill mode | QCheckBox | `EngineConsole.__init__` | `lambda checked: self._submit('chill', checked)` · [src/angerona/gui/engine_console.py:221](../../src/angerona/gui/engine_console.py#L221) |
-| Stop protection… | QPushButton | `EngineConsole.__init__` | `self._stop_protection` · [src/angerona/gui/engine_console.py:225](../../src/angerona/gui/engine_console.py#L225) |
-| Clean old alert files | QCheckBox | `EngineConsole.__init__` | [src/angerona/gui/engine_console.py:230](../../src/angerona/gui/engine_console.py#L230) |
-| Save alert limits | QPushButton | `EngineConsole.__init__` | `lambda: self._submit('retention', {'alert_retention_enabled': self.retention_enabled.isChecked(), 'alert_retention_days': self.retention_days.value(), 'alert_retention_max_mib': self.retention_limit.value()})` · [src/angerona/gui/engine_console.py:243](../../src/angerona/gui/engine_console.py#L243) |
-| Generated label or icon | QPushButton | `EngineConsole.__init__` | `lambda _checked=False, op=operation: self._module_command(op)` · [src/angerona/gui/engine_console.py:265](../../src/angerona/gui/engine_console.py#L265) |
+| Start / reconnect | QPushButton | `EngineConsole.__init__` | `lambda: self._submit('connect')` · [src/angerona/gui/engine_console.py:240](../../src/angerona/gui/engine_console.py#L240) |
+| Chill mode | QCheckBox | `EngineConsole.__init__` | `lambda checked: self._submit('chill', checked)` · [src/angerona/gui/engine_console.py:243](../../src/angerona/gui/engine_console.py#L243) |
+| Stop protection… | QPushButton | `EngineConsole.__init__` | `self._stop_protection` · [src/angerona/gui/engine_console.py:247](../../src/angerona/gui/engine_console.py#L247) |
+| Clean old alert files | QCheckBox | `EngineConsole.__init__` | [src/angerona/gui/engine_console.py:253](../../src/angerona/gui/engine_console.py#L253) |
+| Save alert limits | QPushButton | `EngineConsole.__init__` | `lambda: self._submit('retention', {'alert_retention_enabled': self.retention_enabled.isChecked(), 'alert_retention_days': self.retention_days.value(), 'alert_retention_max_mib': self.retention_limit.value()})` · [src/angerona/gui/engine_console.py:266](../../src/angerona/gui/engine_console.py#L266) |
+| Generated label or icon | QPushButton | `EngineConsole.__init__` | `lambda _checked=False, op=operation: self._module_command(op)` · [src/angerona/gui/engine_console.py:288](../../src/angerona/gui/engine_console.py#L288) |
 
 ## Fleet center
 
@@ -402,14 +402,14 @@ The linked source gives the exact handler. The master manual explains supported 
 | Workspace | Tab | `MainWindow.__init__` | [src/angerona/gui/main_window.py:892](../../src/angerona/gui/main_window.py#L892) |
 | Updates | Menu | `MainWindow.__init__` | [src/angerona/gui/main_window.py:1106](../../src/angerona/gui/main_window.py#L1106) |
 | Orbital overview | Tab | `MainWindow._apply_dashboard_display` | [src/angerona/gui/main_window.py:1467](../../src/angerona/gui/main_window.py#L1467) |
-| Close | QPushButton | `MainWindow._open_usb_scan_review.create` | `dialog.close` · [src/angerona/gui/main_window.py:2056](../../src/angerona/gui/main_window.py#L2056) |
-| Generated label | Tab | `MainWindow._open_help` | [src/angerona/gui/main_window.py:6159](../../src/angerona/gui/main_window.py#L6159) |
-| ▶  Take the interactive tour | QPushButton | `MainWindow._open_help` | `lambda: (dlg.accept(), self._start_tour())` · [src/angerona/gui/main_window.py:6169](../../src/angerona/gui/main_window.py#L6169) |
-| Close | QPushButton | `MainWindow._open_help` | `dlg.close` · [src/angerona/gui/main_window.py:6171](../../src/angerona/gui/main_window.py#L6171) |
-| Open | QPushButton | `MainWindow._open_forensics_hub` | `_make(cb)` · [src/angerona/gui/main_window.py:6361](../../src/angerona/gui/main_window.py#L6361) |
-| Close | QPushButton | `MainWindow._open_forensics_hub` | `dlg.close` · [src/angerona/gui/main_window.py:6369](../../src/angerona/gui/main_window.py#L6369) |
-| Open Angerona | QAction | `MainWindow._build_tray` | `self._restore_from_background` · [src/angerona/gui/main_window.py:7394](../../src/angerona/gui/main_window.py#L7394) |
-| Quit | QAction | `MainWindow._build_tray` | `self._quit` · [src/angerona/gui/main_window.py:7396](../../src/angerona/gui/main_window.py#L7396) |
+| Close | QPushButton | `MainWindow._open_usb_scan_review.create` | `dialog.close` · [src/angerona/gui/main_window.py:2059](../../src/angerona/gui/main_window.py#L2059) |
+| Generated label | Tab | `MainWindow._open_help` | [src/angerona/gui/main_window.py:6162](../../src/angerona/gui/main_window.py#L6162) |
+| ▶  Take the interactive tour | QPushButton | `MainWindow._open_help` | `lambda: (dlg.accept(), self._start_tour())` · [src/angerona/gui/main_window.py:6172](../../src/angerona/gui/main_window.py#L6172) |
+| Close | QPushButton | `MainWindow._open_help` | `dlg.close` · [src/angerona/gui/main_window.py:6174](../../src/angerona/gui/main_window.py#L6174) |
+| Open | QPushButton | `MainWindow._open_forensics_hub` | `_make(cb)` · [src/angerona/gui/main_window.py:6364](../../src/angerona/gui/main_window.py#L6364) |
+| Close | QPushButton | `MainWindow._open_forensics_hub` | `dlg.close` · [src/angerona/gui/main_window.py:6372](../../src/angerona/gui/main_window.py#L6372) |
+| Open Angerona | QAction | `MainWindow._build_tray` | `self._restore_from_background` · [src/angerona/gui/main_window.py:7397](../../src/angerona/gui/main_window.py#L7397) |
+| Quit | QAction | `MainWindow._build_tray` | `self._quit` · [src/angerona/gui/main_window.py:7399](../../src/angerona/gui/main_window.py#L7399) |
 
 ## Mini scanner
 
@@ -957,11 +957,11 @@ The linked source gives the exact handler. The master manual explains supported 
 
 | Control | Kind | Owning function | Handler or source |
 | --- | --- | --- | --- |
-| Unlock the controls and keep Angerona running. | QCheckBox | `StopControlsDialog.__init__` | `self._sync_unlock` · [src/angerona/gui/stop_controls.py:131](../../src/angerona/gui/stop_controls.py#L131) |
-| I confirm stopping Angerona and its owned components. | QCheckBox | `StopControlsDialog.__init__` | `self._sync` · [src/angerona/gui/stop_controls.py:133](../../src/angerona/gui/stop_controls.py#L133) |
-| Lock STOP | QPushButton | `StopControlsDialog.__init__` | `self._lock` · [src/angerona/gui/stop_controls.py:138](../../src/angerona/gui/stop_controls.py#L138) |
-| Stop Angerona | QPushButton | `StopControlsDialog.__init__` | `self._request_stop` · [src/angerona/gui/stop_controls.py:139](../../src/angerona/gui/stop_controls.py#L139) |
-| Cancel | QPushButton | `StopControlsDialog.__init__` | `self.reject` · [src/angerona/gui/stop_controls.py:142](../../src/angerona/gui/stop_controls.py#L142) |
+| Unlock the controls and keep Angerona running. | QCheckBox | `StopControlsDialog.__init__` | `self._sync_unlock` · [src/angerona/gui/stop_controls.py:140](../../src/angerona/gui/stop_controls.py#L140) |
+| Generated label or icon | QCheckBox | `StopControlsDialog.__init__` | `self._confirmation_changed` · [src/angerona/gui/stop_controls.py:142](../../src/angerona/gui/stop_controls.py#L142) |
+| Generated label or icon | QPushButton | `StopControlsDialog.__init__` | `self._lock` · [src/angerona/gui/stop_controls.py:148](../../src/angerona/gui/stop_controls.py#L148) |
+| Generated label or icon | QPushButton | `StopControlsDialog.__init__` | `self._request_stop` · [src/angerona/gui/stop_controls.py:149](../../src/angerona/gui/stop_controls.py#L149) |
+| Cancel | QPushButton | `StopControlsDialog.__init__` | `self.reject` · [src/angerona/gui/stop_controls.py:152](../../src/angerona/gui/stop_controls.py#L152) |
 
 ## Storage controls
 

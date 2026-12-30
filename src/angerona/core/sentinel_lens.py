@@ -79,7 +79,7 @@ _DOCUMENT_APPS = frozenset({
     "simpress", "acrobat", "acrord32", "foxitreader", "foxitpdfreader", "sumatrapdf",
 })
 _DOCUMENT_IMAGES = _DOCUMENT_APPS | {f"{app}.exe" for app in _DOCUMENT_APPS} | {
-    "olk.exe", "wps.exe", "soffice.bin", "libreoffice",
+    "olk.exe", "wps.exe", "soffice.bin", "libreoffice", "desktopeditors.exe",
     "microsoft word", "microsoft excel", "microsoft outlook",
     "microsoft powerpoint", "microsoft onenote", "adobe acrobat", "adobe acrobat reader",
     "pages", "numbers", "keynote",

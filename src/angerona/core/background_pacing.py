@@ -9,7 +9,73 @@ import math
 import re
 import threading
 import time
+from dataclasses import dataclass
 from typing import Callable
+
+
+def _number(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+@dataclass(frozen=True)
+class HostLoad:
+    """One host observation shared by routine work, analytics and presentation."""
+
+    cpu: float | None = None
+    ram: float | None = None
+    available: float | None = None
+
+    @classmethod
+    def from_values(cls, cpu=None, ram=None, available=None) -> HostLoad:
+        processor, memory, free = map(_number, (cpu, ram, available))
+        if processor is None or not 0 <= processor <= 100:
+            processor = None
+        if (memory is None or not 0 <= memory <= 100
+                or (available is not None and (free is None or free < 0))):
+            memory = free = None
+        return cls(processor, memory, free)
+
+    @classmethod
+    def collect(cls, provider) -> HostLoad:
+        """Read the two independent collectors without waiting for a CPU interval."""
+        try:
+            cpu = provider.cpu_percent(interval=None)
+        except Exception:
+            cpu = None
+        try:
+            vm = provider.virtual_memory()
+            return cls.from_values(cpu, vm.percent, getattr(vm, "available", None))
+        except Exception:
+            return cls.from_values(cpu)
+
+    @property
+    def cpu_pressure(self) -> int:
+        cpu = self.cpu or 0.0
+        return 2 if cpu >= 95 else int(cpu >= 85)
+
+    @property
+    def memory_pressure(self) -> int:
+        ram = self.ram or 0.0
+        if ram >= 92 or (self.available is not None and self.available <= 256 * 1024 ** 2):
+            return 2
+        return int(ram >= 85 or (self.available is not None and self.available <= 512 * 1024 ** 2))
+
+    @property
+    def pressure(self) -> int:
+        return max(self.cpu_pressure, self.memory_pressure)
+
+    @property
+    def comfortable(self) -> bool:
+        """A missing sensor or reading in the hysteresis gap cannot prove recovery."""
+        return (self.cpu is not None and self.cpu < 75
+                and self.ram is not None and self.ram < 75
+                and (self.available is None or self.available > 768 * 1024 ** 2))
 
 
 class BackgroundPacingController:
@@ -45,7 +111,7 @@ class BackgroundPacingController:
             raise ValueError("A priority scan requires an exact owner identity.")
         if type(background_percent) is not int or not 1 <= background_percent <= 100:
             raise ValueError("Background cadence must be between 1 and 100 percent.")
-        duration = self._number(seconds)
+        duration = _number(seconds)
         if duration is None or not 1 <= duration <= 900:
             raise ValueError("Priority pacing lease exceeds its lifetime bound.")
         if not self._lock.acquire(blocking=blocking):
@@ -82,14 +148,6 @@ class BackgroundPacingController:
             focus = self._priority_focus_locked()
             return max(float(self._FACTORS[self._step]), focus[1] if focus else 1.0,
                        float(self.CHILL_MULTIPLIER) if self._chill_active else 1.0)
-
-    @staticmethod
-    def _number(value: object) -> float | None:
-        try:
-            result = float(value)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        return result if math.isfinite(result) else None
 
     def set_enabled(self, enabled: bool) -> None:
         with self._lock:
@@ -129,7 +187,7 @@ class BackgroundPacingController:
         worst_lag_ms: float = 0.0, active: bool = True,
     ) -> None:
         now = self._clock()
-        measured, target, lag = map(self._number, (fps, target_fps, worst_lag_ms))
+        measured, target, lag = map(_number, (fps, target_fps, worst_lag_ms))
         with self._lock:
             if not active:
                 self._ui = None
@@ -141,18 +199,10 @@ class BackgroundPacingController:
             ratio = measured / target
             severity = 2 if ratio < 0.5 or lag >= 250 else int(ratio < 0.8 or lag >= 80)
             self._ui = (now, severity)
-            self._evaluate_locked(now)
+            self._evaluate_locked(now, measured=True)
 
     def report_host(self, cpu_percent: float) -> None:
-        value = self._number(cpu_percent)
-        if value is None or not 0 <= value <= 100:
-            return
-        now = self._clock()
-        with self._lock:
-            if not self._enabled:
-                return
-            self._host = (now, 2 if value >= 95 else int(value >= 85))
-            self._evaluate_locked(now)
+        self.report_load(HostLoad.from_values(cpu=cpu_percent))
 
     def report_memory(self, percent: float, available_bytes: int | None = None) -> None:
         """Use existing RAM observations, including small hosts' absolute headroom.
@@ -161,21 +211,25 @@ class BackgroundPacingController:
         This affects only opted-in routine work; it never drops evidence or
         changes event/response delivery. No sampler is started here.
         """
-        used = self._number(percent)
-        available = self._number(available_bytes) if available_bytes is not None else None
-        if (used is None or not 0 <= used <= 100
-                or (available_bytes is not None and (available is None or available < 0))):
+        self.report_load(HostLoad.from_values(ram=percent, available=available_bytes))
+
+    def report_load(self, sample: HostLoad) -> None:
+        """Publish paired values together. Missing readings keep their previous TTL."""
+        if sample.cpu is None and sample.ram is None:
             return
-        severe = used >= 92 or (available is not None and available <= 256 * 1024 ** 2)
-        busy = used >= 85 or (available is not None and available <= 512 * 1024 ** 2)
-        now = self._clock()
         with self._lock:
             if not self._enabled:
                 return
-            self._memory = (now, 2 if severe else int(busy))
-            self._evaluate_locked(now)
+            now = self._clock()
+            if sample.cpu is not None:
+                self._host = (now, sample.cpu_pressure)
+            if sample.ram is not None:
+                self._memory = (now, sample.memory_pressure)
+            self._evaluate_locked(now, measured=True)
 
-    def _evaluate_locked(self, now: float, *, reset_absent: bool = False) -> None:
+    def _evaluate_locked(
+        self, now: float, *, reset_absent: bool = False, measured: bool = False,
+    ) -> None:
         if not self._enabled:
             self._reset_locked()
             return
@@ -219,7 +273,9 @@ class BackgroundPacingController:
         if self._step > target:
             if self._recovery_since is None:
                 self._recovery_since = now
-            if now - self._recovery_since >= self.RECOVERY_SECONDS:
+            # A worker polling its budget cannot turn one quiet observation
+            # into sustained recovery. Wait for a fresh lower-pressure report.
+            if measured and now - self._recovery_since >= self.RECOVERY_SECONDS:
                 self._step -= 1
                 self._recovery_since = now if self._step > target else None
                 self._changed_at = now

@@ -1,11 +1,21 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.4**. This is a present-tense capability and boundary
+Current development version: **v1.17.5**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+In [1.17.5](docs/releases/v1.17.5.md), SpywareGuard can flag an encrypted
+upload that spans several samples. A separate [offline tool](tools/review_encrypted_transfers.py)
+compares completed flows with a policy you supply. Both findings require
+review. The [validation notes](analysis/validation-1.17.5/README.md) separate
+blind detector replays from File Integrity Monitor evidence for inert files.
+
+Dashboard **STOP**, tray **Quit** and the detached engine console require
+local confirmation. Under CPU or memory pressure, Angerona slows selected
+background work. Response tasks keep their usual schedule.
 
 In [1.17.4](docs/releases/v1.17.4.md), SentinelLens checks direct process
 relationships between document applications and script hosts across more
@@ -45,8 +55,9 @@ The [1.16.1 source-session STOP update](docs/releases/v1.16.1.md) separates
 ordinary-user Windows shutdown from protected installed-service authority. The
 canonical launcher bridge rechecks captured source state and preserves exact
 inherited epochs; accepted STOP
-inhibits that family's recovery. The optional modeless UI lock starts unlocked
-and prevents accidental use, not same-user, administrator or kernel interference.
+inhibits that family's recovery. In 1.17.5, each local STOP request starts
+locked. An optional session passphrase adds a check for dashboard and tray
+controls. The same user, an administrator or the kernel can still end a process.
 Cleanup targets owned processes and retains unknown exit/close proof. The bounded
 authenticated session store preserves uncertain records. Current source notes
 supplement the older **1.15.0 Word/PDF manual** without relabelling that edition.

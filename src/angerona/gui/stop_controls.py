@@ -1,7 +1,7 @@
 """Modeless operator STOP controls and exact preparation-thread ownership.
 
-The optional session passphrase gates the local Unlock control.
-It grants no operating-system or shutdown authority.
+Each local request starts locked, with an optional session passphrase.
+These controls prevent accidental clicks and grant no shutdown authority.
 """
 from __future__ import annotations
 
@@ -56,16 +56,20 @@ class StopControlsDialog(QDialog):
     stop_requested = Signal()
     lock_changed = Signal(bool)
 
-    def __init__(self, parent=None, *, guard=None):
+    def __init__(self, parent=None, *, guard=None, engine_only=False):
         super().__init__(parent)
         self.setObjectName("OperatorStopConfirmation")
-        self.setWindowTitle("Stop Angerona")
+        self.setWindowTitle("Stop protection" if engine_only else "Stop Angerona")
         self.setWindowModality(Qt.NonModal)
         self.setModal(False)
         self.setProperty("_angerona_no_reveal", True)
         self.setProperty("_angerona_security_prompt", True)
         self._guard = guard if guard is not None else SessionLock()
-        self._locked = self._guard.locked
+        # The optional session verifier outlives the dialog. The local
+        # confirmation applies only to this attempt and starts closed.
+        self._session_locked = self._guard.locked
+        self._stop_unlocked = False
+        self._requesting_stop = False
         self._setting = False
         self._check = None
         self._poll = QTimer(self)
@@ -79,20 +83,25 @@ class StopControlsDialog(QDialog):
         self.state_label = QLabel()
         self.state_label.setTextFormat(Qt.PlainText)
         self.state_label.setWordWrap(True)
+        self.state_label.setStyleSheet("font-weight: bold; font-size: 17px;")
         heading = QHBoxLayout()
         self.unlock_button = UnlockButton(self)
-        self.unlock_button.set_locked(self._locked, animate=False)
+        self.unlock_button.set_locked(True, animate=False)
         heading.addWidget(self.state_label, 1)
         heading.addWidget(self.unlock_button)
         layout.addLayout(heading)
         self.scope_label = QLabel(
-            "This lock covers dashboard STOP and tray Quit. It cannot prevent "
+            "Closing this console alone leaves the protection engine running."
+            if engine_only else
+            "This lock covers dashboard STOP, tray Quit and Safe STOP. It cannot prevent "
             "the same Windows user or an administrator from ending the process. "
             "Authenticated supervisor STOP remains available.")
         self.scope_label.setTextFormat(Qt.PlainText)
         self.scope_label.setWordWrap(True)
         layout.addWidget(self.scope_label)
         self.detail_label = QLabel(
+            "Stopping the protection engine ends its monitoring. "
+            "The console will stay open." if engine_only else
             "Stop protection, unload Angerona's local AI models, stop its owned "
             "AI services, scanners and watchdogs, and exit. Automatic recovery stays "
             "stopped until you launch Angerona again.\n\n"
@@ -131,12 +140,13 @@ class StopControlsDialog(QDialog):
         self.confirm_unlock = QCheckBox(
             "Unlock the controls and keep Angerona running.")
         self.confirm_stop = QCheckBox(
+            "I confirm stopping the protection engine." if engine_only else
             "I confirm stopping Angerona and its owned components.")
         layout.addWidget(self.confirm_unlock)
         layout.addWidget(self.confirm_stop)
         buttons = QHBoxLayout()
-        self.lock_button = QPushButton("Lock STOP")
-        self.stop_button = QPushButton("Stop Angerona")
+        self.lock_button = QPushButton()
+        self.stop_button = QPushButton(self.windowTitle())
         self.stop_button.setObjectName("Danger")
         self.stop_button.setStyleSheet("QPushButton#Danger:disabled { background: #352126; color: #b49aa0; border: 1px solid #70424c; }")
         self.cancel_button = QPushButton("Cancel")
@@ -145,69 +155,117 @@ class StopControlsDialog(QDialog):
             button.setAutoDefault(False)
             buttons.addWidget(button)
         layout.addLayout(buttons)
+        if engine_only:
+            self.lock_button.hide()
         self.confirm_unlock.toggled.connect(self._sync_unlock)
-        self.confirm_stop.toggled.connect(self._sync)
+        self.confirm_stop.toggled.connect(self._confirmation_changed)
         self.lock_button.clicked.connect(self._lock)
         self.unlock_button.clicked.connect(self._unlock)
         self.stop_button.clicked.connect(self._request_stop)
         self.cancel_button.clicked.connect(self.reject)
         self.setTabOrder(self.phrase, self.repeat_phrase)
         self.setTabOrder(self.repeat_phrase, self.confirm_unlock)
-        self.setTabOrder(self.confirm_unlock, self.unlock_button)
+        self.setTabOrder(self.confirm_unlock, self.confirm_stop)
+        self.setTabOrder(self.confirm_stop, self.unlock_button)
+        self.setTabOrder(self.unlock_button, self.stop_button)
+        self.setTabOrder(self.stop_button, self.lock_button)
         self._sync()
+
+    def present(self):
+        """Reusing a visible question must never reuse STOP consent."""
+        if self._stop_unlocked or self.confirm_stop.isChecked() or self.confirm_unlock.isChecked():
+            self.reset_confirmation()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        if not self._busy and self._check is None and not self._setting:
+            (self.phrase if self._session_locked else self.confirm_stop).setFocus()
 
     def eventFilter(self, watched, event):  # noqa: N802
         # Do not let Enter from a masked field activate the default Cancel button.
         if (event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter)
                 and watched in (self.phrase, self.repeat_phrase)):
-            if self._locked:
+            if self._session_locked:
                 self.confirm_unlock.setFocus()
             elif self._setting:
                 (self.repeat_phrase if watched is self.phrase else self.lock_button).setFocus()
             return True
         return super().eventFilter(watched, event)
 
-    def _sync_unlock(self, *_args):
-        self.unlock_button.setEnabled(
-            not self._busy and self._check is None and self._locked
-            and self.confirm_unlock.isChecked() and bool(self.phrase.text()))
+    def _can_unlock(self):
+        if self._busy or self._setting or self._stop_unlocked or self._check is not None:
+            return False
+        if self._session_locked:
+            return self.confirm_unlock.isChecked() and bool(self.phrase.text())
+        return not self._guard.locked and self.confirm_stop.isChecked()
 
-    def _sync(self, *_args):
+    def _sync_unlock(self, *_args):
+        self.unlock_button.setEnabled(self._can_unlock())
+
+    def _set_stop_unlocked(self, unlocked):
+        if self._stop_unlocked != unlocked:
+            self._stop_unlocked = unlocked
+            self.unlock_button.set_locked(
+                not unlocked, animate=self.isVisible() and
+                motion_allowed(getattr(self.parent(), "config", None)))
+
+    def _confirmation_changed(self, checked):
+        if not checked:
+            self._set_stop_unlocked(False)
+        self._sync()
+
+    def _guidance(self):
+        if self._busy:
+            return "STOP in progress", ""
+        if self._session_locked:
+            return "Session controls · Locked", (
+                "Enter your session passphrase, confirm below and select Unlock. "
+                "Stopping still requires separate confirmation.")
+        if self._setting:
+            return "Set a session lock", (
+                "Choose 8 to 128 characters for this session only. Use a unique passphrase. "
+                "It cannot be recovered or reset from these controls.")
+        action = self.stop_button.text()
+        if not self._stop_unlocked:
+            return "STOP · Locked", f"Check the box, select Unlock, then select {action}."
+        if not self.confirm_stop.isChecked():
+            return "STOP · Unlocked", f"Check the box, then select {action}."
+        return "STOP · Unlocked", f"Select {action} to proceed or Cancel to keep running."
+
+    def _sync(self):
         ready = not self._busy and self._check is None
-        self.state_label.setText(
-            "Session controls · Locked" if self._locked else
-            "Set a session lock" if self._setting else "Session controls · Unlocked")
-        self.state_label.setStyleSheet(
-            "color: #fbbf24; font-weight: bold; font-size: 17px;" if self._locked
-            else "color: #34d3bf; font-weight: bold; font-size: 17px;")
-        self.detail_label.setVisible(not self._locked and not self._setting)
-        self.lock_hint.setVisible(self._locked or self._setting)
-        self.lock_hint.setText(
-            "Enter your session passphrase, confirm below and select Unlock. "
-            "Stopping still requires separate confirmation." if self._locked else
-            "Choose 8 to 128 characters for this session only. Use a unique passphrase. "
-            "It cannot be recovered or reset from these controls.")
-        self.phrase.setVisible(self._locked or self._setting)
+        stop_controls = not self._session_locked and not self._setting
+        state, hint = self._guidance()
+        self.state_label.setText(state)
+        self.detail_label.setVisible(stop_controls)
+        self.lock_hint.setVisible(not self._busy)
+        self.lock_hint.setText(hint)
+        self.confirm_stop.setAccessibleDescription(hint)
+        self.unlock_button.setAccessibleName(
+            "Unlock session controls" if self._session_locked else
+            "STOP unlocked" if self._stop_unlocked else "Unlock STOP")
+        self.unlock_button.setAccessibleDescription(hint)
+        self.phrase.setVisible(not stop_controls)
         self.repeat_phrase.setVisible(self._setting)
         self.phrase.setEnabled(ready)
         self.repeat_phrase.setEnabled(ready)
-        self.confirm_unlock.setVisible(self._locked)
-        self.confirm_stop.setVisible(not self._locked and not self._setting)
+        self.confirm_unlock.setVisible(self._session_locked)
+        self.confirm_stop.setVisible(stop_controls)
         self.confirm_unlock.setEnabled(ready)
-        self.confirm_stop.setEnabled(ready and not self._setting and not self._locked)
-        self.lock_button.setText("Set lock" if self._setting else "Lock STOP")
-        self.lock_button.setEnabled(ready and not self._locked)
+        self.confirm_stop.setEnabled(ready and stop_controls)
+        self.lock_button.setText("Set lock" if self._setting else "Set passphrase…")
+        self.lock_button.setEnabled(ready and not self._session_locked)
         self._sync_unlock()
-        self.stop_button.setEnabled(self.stop_confirmed())
+        self.stop_button.setEnabled(self._can_stop())
         self.stop_button.setToolTip(
             "STOP preparation is in progress." if self._busy else
-            "Unlock STOP, then confirm stopping this session." if self._locked else
-            "Stop Angerona and its owned components." if self.confirm_stop.isChecked() else
-            "Select the confirmation checkbox to enable Stop Angerona.")
+            self.stop_button.text() if self.stop_button.isEnabled() else hint)
         self.cancel_button.setEnabled(not self._busy)
 
     def reset_confirmation(self):
         self._discard_check()
+        self._requesting_stop = False
+        self._set_stop_unlocked(False)
         self._setting = False
         self.phrase.clear()
         self.repeat_phrase.clear()
@@ -218,20 +276,15 @@ class StopControlsDialog(QDialog):
     def set_locked(self, locked):
         if self._busy:
             return
-        locked = bool(locked or self._guard.locked)
-        changed = self._locked != locked
-        self._locked = locked
+        self._session_locked = bool(locked or self._guard.locked)
         self.reset_confirmation()
-        if changed:
-            self.unlock_button.set_locked(locked, animate=self.isVisible() and
-                                          motion_allowed(getattr(self.parent(), "config", None)))
 
     def set_pending_text(self, text):
         self.pending_label.setText(text)
         self.pending_label.setVisible(bool(text))
 
     def _lock(self):
-        if self._busy or self._locked or self._check is not None or not self.isVisible():
+        if self._busy or self._session_locked or self._check is not None or not self.isVisible():
             return
         if not self._setting:
             self.reset_confirmation()
@@ -249,14 +302,22 @@ class StopControlsDialog(QDialog):
         self._begin_check()
 
     def _unlock(self):
-        if (self._busy or not self._locked or not self.confirm_unlock.isChecked()
-                or self._check is not None or not self.isVisible()):
+        if self.sender() is not self.unlock_button or not self.isVisible() or not self._can_unlock():
             return
-        self._begin_check()
+        if self._session_locked:
+            self._begin_check()
+        else:
+            self._unlock_stop()
+
+    def _unlock_stop(self):
+        self._set_stop_unlocked(True)
+        self._sync()
+        # Do not move focus from Unlock straight to a destructive action.
+        self.confirm_stop.setFocus()
 
     def _begin_check(self):
         try:
-            self._check = self._guard.begin(self.phrase.text(), unlocking=self._locked)
+            self._check = self._guard.begin(self.phrase.text(), unlocking=self._session_locked)
         except ValueError as error:
             self.message_label.setText(str(error))
         except (OSError, RuntimeError):
@@ -295,14 +356,30 @@ class StopControlsDialog(QDialog):
         self.message_label.clear()
         self.set_locked(self._guard.locked)
         self.lock_changed.emit(self._guard.locked)
+        if not self._session_locked and not self._guard.locked and self.isVisible() and not self._busy:
+            # Successful session Unlock still needs a fresh STOP checkbox.
+            self._unlock_stop()
+
+    def _can_stop(self):
+        return (not self._busy and not self._session_locked and not self._guard.locked
+                and not self._setting and self._check is None
+                and self._stop_unlocked and self.confirm_stop.isChecked())
 
     def stop_confirmed(self):
-        return (not self._busy and not self._locked and not self._guard.locked
-                and not self._setting and self._check is None and self.confirm_stop.isChecked())
+        """Only the synchronous final press can authorize this dialog's request."""
+        return self._requesting_stop and self.isVisible() and self._can_stop()
 
     def _request_stop(self):
-        if self.stop_confirmed():
+        if (self.sender() is not self.stop_button or self._requesting_stop
+                or not self.isVisible() or not self._can_stop()):
+            return
+        self._requesting_stop = True
+        try:
             self.stop_requested.emit()
+        finally:
+            # A rejected or undelivered request cannot leave the dialog armed.
+            if self._requesting_stop:
+                self.reset_confirmation()
 
     def set_busy(self, message):
         self.reset_confirmation()

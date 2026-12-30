@@ -1,10 +1,8 @@
 """core/perf_governor.py — ARIA Overdrive: adaptive performance governor.
 
-Read-only tuning authority for Angerona's *cosmetic / UI* path. The governor
-samples the suite's own vitals, computes a load band with hysteresis, and
-publishes a :class:`TuningProfile` that GUI panels and the EventBus consult
-instead of hardcoded constants (GUI refresh interval, alert row cap, scan
-cap, INFO backpressure point). When load falls, it restores full fidelity.
+Read-only tuning authority for Angerona's cosmetic presentation. The dashboard
+reuses System Pulse's off-thread host observations to adjust expensive refreshes.
+Default-on routine pacing also protects these views when ARIA is disabled.
 
 ────────────────────────────────────────────────────────────────────────────
 HARD SAFETY INVARIANT  (non-negotiable — see ``self_test`` for the proof)
@@ -18,23 +16,12 @@ HARD SAFETY INVARIANT  (non-negotiable — see ``self_test`` for the proof)
         scan_cap            → how many strings a *display* batch shows (cosmetic)
         info_drop_occupancy → when INFO (noise) is shed from the bus ring
 
-    The detection hot path reads NONE of these. HIGH / CRITICAL events are
-    ALWAYS admitted to the bus regardless of ``info_drop_occupancy``. The
-    governor is behaviour-preserving for the security path, always.
-
-Threat-aware priority inversion (the important one):
-    Today, when threat goes critical, *everything* slows — including
-    detection. Overdrive inverts that: under a threat spike it sheds cheap
-    UI work FIRST so the detection hot path keeps its cycles. Priority order
-    is detection > response > UI > cosmetics. The SOC speeds up exactly when
-    it matters, instead of grinding.
+    Only refresh_ms is applied here. The EventBus, storage and all response
+    timers retain their own policies. Other profile fields remain advisory.
 
 Gated & additive:
-    Nothing in this module runs at import time. It is wired into nothing.
-    A caller must construct / fetch a :class:`PerfGovernor` and call
-    :meth:`PerfGovernor.sample`. Defaults OFF behind
-    ``config.perf_governor_enabled`` (default ``False``). Local-first,
-    stdlib-only (``psutil`` optional and degraded-safe).
+    Overdrive remains opt-in behind ``config.perf_governor_enabled``. It
+    adds no polling thread, timer or blocking GUI sample.
 
 Contract mirrors the other core infra singletons (``gpu_entropy``,
 ``flow_metrics``): a ``get_governor()`` / ``init_governor()`` factory, a
@@ -46,6 +33,8 @@ import time
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Callable, Optional
+
+from angerona.core.background_pacing import HostLoad, get_pacing_controller
 
 try:  # optional — governor degrades to neutral vitals without it
     import psutil  # type: ignore
@@ -124,12 +113,13 @@ class Vitals:
     eps_norm: float = 0.0           # bus events/sec vs soft ceiling
     threat_pressure: float = 0.0    # 0..1 from threat state / inverted Angerona Score
     raw: Optional[dict] = None      # untouched source numbers, for narration
+    host: HostLoad = HostLoad()     # host-wide percentages and available bytes
 
 
 class PerfGovernor:
     """Adaptive, read-only performance governor.
 
-    Usage (all opt-in; wired into nothing by default)::
+    Usage (opt-in)::
 
         gov = get_governor()
         gov.sample(vitals_provider=my_provider)   # call on a slow cadence
@@ -152,12 +142,15 @@ class PerfGovernor:
         *,
         enabled: bool = False,
         emit: Optional[Callable[[str, str], None]] = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """``enabled`` mirrors ``config.perf_governor_enabled`` (default False).
         ``emit`` is an optional ``(message, severity)`` sink used only for
         narration — the governor never emits security events itself."""
         self.enabled = enabled
         self._emit = emit
+        self._clock = clock
+        self._expires_at = float("inf")
         self.band: Band = Band.NOMINAL
         self._last_vitals: Vitals = Vitals()
         self._load: float = 0.0          # smoothed composite load
@@ -175,8 +168,8 @@ class PerfGovernor:
     def profile(self) -> TuningProfile:
         """The current cosmetic tuning profile. Safe to call from the GUI
         thread every tick; it is a cheap dict lookup, never blocks."""
-        if not self.enabled:
-            return _PROFILES[Band.NOMINAL]  # OFF == today's behaviour, exactly
+        if not self.enabled or self._clock() > self._expires_at:
+            return _PROFILES[Band.NOMINAL]
         return _PROFILES[self.band]
 
     @property
@@ -197,17 +190,25 @@ class PerfGovernor:
         vitals: Optional[Vitals] = None,
         *,
         vitals_provider: Optional[Callable[[], Vitals]] = None,
+        valid_for_s: float | None = None,
     ) -> TuningProfile:
         """Take one vitals sample, update the band (with hysteresis), and
         return the resulting profile. Pass an explicit ``vitals`` (tests,
         replay) or a ``vitals_provider`` callable; if neither is given the
         governor reads what it can from ``psutil`` and otherwise stays
-        NOMINAL. Never raises on a bad sample — degrades to neutral."""
+        NOMINAL. A caller supplying periodic observations can bound how long
+        its last profile affects the display with ``valid_for_s``."""
         if vitals is None:
             try:
                 vitals = vitals_provider() if vitals_provider else self._default_vitals()
             except Exception:
                 vitals = Vitals()  # graceful degradation is first-class
+        now = self._clock()
+        if now > self._expires_at:
+            # A resumed collector must not revive pressure from before the gap.
+            self.band = Band.NOMINAL
+            self._load = 0.0
+        self._expires_at = now + valid_for_s if valid_for_s is not None else float("inf")
         self._last_vitals = vitals
 
         raw_load = self._composite_load(vitals)
@@ -222,6 +223,7 @@ class PerfGovernor:
         """Best-effort self-telemetry from psutil. Any failure → 0.0 (NOMINAL)."""
         if not _HAVE_PSUTIL:
             return Vitals()
+        host = HostLoad.collect(psutil)
         try:
             if self._process is None:
                 self._process = psutil.Process()
@@ -229,11 +231,11 @@ class PerfGovernor:
             cpu = p.cpu_percent(interval=None) / 100.0
             rss = p.memory_info().rss
             rss_norm = min(1.0, rss / (1024 * 1024 * 1024))  # soft ceiling 1 GiB
-            return Vitals(cpu_pct=min(1.0, cpu), rss_norm=rss_norm,
+            return Vitals(cpu_pct=min(1.0, cpu), rss_norm=rss_norm, host=host,
                           raw={"cpu_pct": cpu, "rss_bytes": rss})
         except Exception:
             self._process = None
-            return Vitals()
+            return Vitals(host=host)
 
     @staticmethod
     def _composite_load(v: Vitals) -> float:
@@ -253,7 +255,10 @@ class PerfGovernor:
             0.10 * v.eps_norm
         )
         resource = max(0.0, min(1.0, resource))
-        return max(resource, max(0.0, min(1.0, v.threat_pressure)))
+        # Host pressure must still register when other processes own the CPU
+        # or consume the last free RAM. Do not average it away with idle fields.
+        host_floor = (0.0, 0.70, 1.0)[v.host.pressure]
+        return max(resource, host_floor, max(0.0, min(1.0, v.threat_pressure)))
 
     def _update_band(self, load: float) -> None:
         """Move at most one band per sample, respecting rise/fall hysteresis.
@@ -307,16 +312,12 @@ class PerfGovernor:
         """One-line, human summary of what the governor just did, for ARIA to
         voice or print. Contrasts the active profile against full fidelity so
         the recovered UI headroom is visible."""
-        base = _PROFILES[Band.NOMINAL]
         cur = self.profile()
         if cur.band == Band.NOMINAL:
-            return "Load nominal — full fidelity, no throttling."
-        headroom = int(round((1 - base.refresh_ms / cur.refresh_ms) * 100))
+            return "Overdrive load nominal. No extra display delay requested."
         return (
-            f"Load {cur.band.label} — stretched refresh {base.refresh_ms}->{cur.refresh_ms}ms, "
-            f"capped alerts {base.panel_cap}->{cur.panel_cap}, shed INFO earlier "
-            f"({base.info_drop_occupancy:.0%}->{cur.info_drop_occupancy:.0%}) to protect "
-            f"detection; ~{headroom}% UI refresh headroom recovered. Detection path untouched."
+            f"Load {cur.band.label}. Requesting at least {cur.refresh_ms} ms "
+            "between routine panel refreshes. Detection and response keep their normal cadence."
         )
 
     # ── Self-test ─────────────────────────────────────────────────────────────
@@ -410,6 +411,23 @@ class PerfGovernor:
             return False, f"FAIL — {exc}"
         except Exception as exc:  # pragma: no cover
             return False, f"ERROR — {type(exc).__name__}: {exc}"
+
+
+def panel_refresh_stride(base_ms: int, governor: PerfGovernor | None = None) -> int:
+    """Number of ordinary panel ticks per expensive display update.
+
+    Reuse the existing timer. Apply the stronger of the two policies once,
+    leaving the dashboard's already-sparse Chill and hidden periods intact.
+    """
+    if base_ms >= _PROFILES[Band.CRITICAL].refresh_ms:
+        return 1
+    factor = get_pacing_controller().multiplier()
+    band = {2: Band.ELEVATED, 4: Band.HIGH, 8: Band.CRITICAL}.get(factor, Band.NOMINAL)
+    if governor is not None:
+        band = max(band, governor.profile().band)
+    if band == Band.NOMINAL or base_ms <= 0:
+        return 1
+    return (_PROFILES[band].refresh_ms + base_ms - 1) // base_ms
 
 
 # ── Singleton factory (mirrors gpu_entropy.get_pipeline / flow_metrics) ────────

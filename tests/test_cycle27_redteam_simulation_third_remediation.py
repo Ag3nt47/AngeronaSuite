@@ -350,6 +350,19 @@ def test_wall_clock_rollback_does_not_revive_expired_lease(
 def test_marker_hardlinks_are_rejected_before_and_after_consumption(
     tmp_path: Path, monkeypatch
 ) -> None:
+    # Only marker custody is under test. Supply the same bounded inventory
+    # as the offline validation-lease tests so unrelated runner processes
+    # cannot prevent the real guard from checking either filesystem alias.
+    from angerona.modules import process_monitor
+    from angerona.telemetry.sensors import ProcessSnapshot
+
+    def inventory(*, max_age=None):
+        return ProcessSnapshot(
+            processes=(), collected_at=time.time(), complete=True, enumerated=0,
+            skipped=0, unreadable=0, identity_incomplete=0, error="", enumeration_complete=True,
+        )
+
+    monkeypatch.setattr(process_monitor, "process_snapshot", inventory)
     target = tmp_path / "target"
     target.mkdir()
     outside = tmp_path / "outside.txt"
