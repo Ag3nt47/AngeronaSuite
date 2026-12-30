@@ -1,0 +1,41 @@
+{
+  "source_commit": "81048d137456bcf0cc5ba3eb5f5ec54e1a6594b4",
+  "github_run": 52775645102,
+  "github_job": 163351384968,
+  "step": 9,
+  "step_conclusion": "success",
+  "platform": "windows-latest",
+  "python": "3.12",
+  "duration_seconds": 20.47,
+  "passed": 3,
+  "scope": "Inert simulation contracts and verified test-target responses. No independent native analytic detections credited.",
+  "counts": [
+    {
+      "comprehensive": false,
+      "cycles": 1,
+      "denominator": 13,
+      "native": 0,
+      "response": 13,
+      "unscored": 1,
+      "validated": 13
+    },
+    {
+      "comprehensive": true,
+      "cycles": 1,
+      "denominator": 37,
+      "native": 0,
+      "response": 37,
+      "unscored": 1,
+      "validated": 37
+    },
+    {
+      "comprehensive": true,
+      "cycles": 2,
+      "denominator": 50,
+      "native": 0,
+      "response": 50,
+      "unscored": 2,
+      "validated": 50
+    }
+  ]
+}

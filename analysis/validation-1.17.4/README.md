@@ -121,8 +121,11 @@ completed successfully on [81048d1](https://github.com/Ag3nt47/AngeronaSuite/com
 The [parameterized regression](https://github.com/Ag3nt47/AngeronaSuite/blob/81048d137456bcf0cc5ba3eb5f5ec54e1a6594b4/tests/test_redteam_live_scoring_regression.py)
 requires an eligible after-action report, unique plan and execution IDs,
 the expected number of validation receipts and all target postconditions.
-The counts below come from those exact passing assertions. Test success
-does not imply a particular native analytic count or a completed CI matrix.
+The [aggregate log records](simulation/windows.json) show three passes in
+20.47 seconds. All three reports recorded **zero native analytic detections**.
+The dedicated test uses Purple Guard and Adversary Combat with the validation
+lease. An independent native sensor evaluation needs a separate measurement.
+The subsequent documentation push superseded the wider job after this step passed.
 
 | Profile | Mandatory steps | Unmonitored | Simulation validation | Verified response |
 | --- | ---: | ---: | ---: | ---: |

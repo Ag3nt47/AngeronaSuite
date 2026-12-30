@@ -145,15 +145,17 @@ response authority and actual live coverage differ.
 [Windows CI campaign step](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52775645102/job/163351384968#step:9:1)
 passed on [1.17.4 source](https://github.com/Ag3nt47/AngeronaSuite/commit/81048d137456bcf0cc5ba3eb5f5ec54e1a6594b4).
 The [test](tests/test_redteam_live_scoring_regression.py) requires both
-authenticated simulation detections and independently verified response
+authenticated simulation validations and verified response
 outcomes for every expected-positive step.
 
-| Inert Windows campaign | Validated | Verified responses | Unmonitored steps |
-| --- | ---: | ---: | ---: |
-| Base, one cycle | 13/13 | 13/13 | 1 |
-| Comprehensive, one cycle | 37/37 | 37/37 | 1 |
-| Comprehensive, two cycles | **50/50** | **50/50** | 2 |
+| Inert Windows campaign | Simulation validations | Verified responses | Native analytic detections | Unmonitored steps |
+| --- | ---: | ---: | ---: | ---: |
+| Base, one cycle | 13/13 | 13/13 | 0 | 1 |
+| Comprehensive, one cycle | 37/37 | 37/37 | 0 | 1 |
+| Comprehensive, two cycles | **50/50** | **50/50** | **0** | 2 |
 
+The [Windows log counts](analysis/validation-1.17.4/simulation/windows.json)
+show all detection credit came from simulation contracts.
 The plans overlap. The two-cycle test covers 48 files and two process
 steps across 37 distinct contracts. It uses fixed inert markers, owned
 test processes, zero jitter and no random noise. The result measures the
