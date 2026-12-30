@@ -182,25 +182,67 @@ class UpdateEmblem(QAbstractButton):
         if self._phase == "current":
             painter.drawLine(-5, 0, -2, 3)
             painter.drawLine(-2, 3, 5, -4)
-        elif self._phase in {"downloading", "available", "ready", "installing"}:
-            if self._phase in {"installing", "ready"}:
+        elif self._phase == "checking":
+            painter.drawEllipse(QPointF(-1, -1), 4.5, 4.5)
+            painter.drawLine(2, 2, 6, 6)
+            painter.rotate(self._frame * 22.5)
+            painter.drawPoint(0, -2)
+        elif self._phase in {"reviewing", "ready"}:
+            if self._phase == "ready":
+                painter.drawRoundedRect(QRectF(-6, -6, 12, 12), 2, 2)
+            else:
+                painter.drawArc(QRectF(-6, -6, 12, 12), self._frame * 360, 270 * 16)
+            painter.drawLine(-3, 0, -1, 2)
+            painter.drawLine(-1, 2, 3, -2)
+        elif self._phase in {"downloading", "available", "installing"}:
+            if self._phase == "installing":
                 painter.rotate(180)
             painter.drawLine(-5, 5, 5, 5)
+            if self._phase == "available":
+                painter.drawLine(-5, 5, -5, 2)
+                painter.drawLine(5, 5, 5, 2)
             if self._phase in _MOVING:
                 painter.translate(0, (self._frame % 8) * .35 - 1.2)
             painter.drawLine(0, -6, 0, 2)
             painter.drawLine(-3, -1, 0, 2)
             painter.drawLine(3, -1, 0, 2)
-        elif self._phase in {"held", "unavailable", "unsupervised", "retry"}:
+        elif self._phase == "held":
             painter.drawEllipse(QPointF(), 6, 6)
             painter.drawLine(0, -3, 0, 0)
             painter.drawPoint(0, 3)
-        elif self._phase in {"waiting", "queued"}:
+        elif self._phase == "unavailable":
+            painter.drawEllipse(QPointF(), 6, 6)
+            painter.drawLine(-4, 4, 4, -4)
+        elif self._phase == "unsupervised":
+            painter.drawRoundedRect(QRectF(-6, -5, 12, 10), 1, 1)
+            painter.drawLine(-6, -2, 6, -2)
+            painter.drawLine(-1, 1, 1, 1)
+        elif self._phase == "retry":
+            painter.drawArc(QRectF(-5, -5, 10, 10), 45 * 16, 290 * 16)
+            painter.drawLine(4, -6, 4, -3)
+            painter.drawLine(4, -3, 1, -3)
+        elif self._phase == "waiting":
             painter.drawEllipse(QPointF(), 6, 6)
             painter.drawLine(0, -3, 0, 0)
             painter.drawLine(0, 0, 3, 1)
-        else:
+        elif self._phase == "queued":
+            for y in (-5, 5):
+                painter.drawLine(-4, y, 4, y)
+                painter.drawLine(-4, y, 4, -y)
+        elif self._phase == "queueing":
+            for y in (-4, 0, 4):
+                painter.drawPoint(-5, y)
+                painter.drawLine(-2, y, 5 if y != 4 else 1 + self._frame % 5, y)
+        elif self._phase == "approving":
+            painter.drawRoundedRect(QRectF(-5, -1, 10, 7), 1.5, 1.5)
+            painter.drawArc(QRectF(-3, -6, 6, 9), 0, 180 * 16)
+            painter.drawLine(0, 2, 0, 3 + self._frame % 2)
+        elif self._phase == "restarting":
+            painter.drawArc(QRectF(-5.5, -5, 11, 11), 135 * 16, 270 * 16)
+            painter.drawLine(0, -6, 0, 0)
             painter.rotate(self._frame * 22.5)
+            painter.drawPoint(0, 5)
+        else:
             for _ in range(2):
                 painter.drawArc(QRectF(-5.5, -5.5, 11, 11), 21 * 16, 136 * 16)
                 painter.drawLine(5, -5, 5, -2)

@@ -116,3 +116,21 @@ def test_wide_system_spaces_reserve_room_for_the_divider(badge):
     metrics = QFontMetrics(badge._label_font)
     assert badge.width() >= metrics.horizontalAdvance(badge.text()) + 41
     assert badge.width() >= badge._version_width + badge._caption_width + 58
+
+
+def test_each_state_has_a_distinct_glyph_even_without_text_or_motion(badge, monkeypatch):
+    monkeypatch.setattr(update_emblem, "motion_allowed", lambda _config: False)
+    seen = {}
+    for phase in update_emblem._STATES:
+        badge.set_phase(phase)
+        QApplication.processEvents()
+        # Only the fixed 14x14 glyph region. The caption, divider and
+        # label width cannot distinguish states on behalf of the icon.
+        image = badge.grab().toImage()
+        scale = image.devicePixelRatio()
+        icon = image.copy(round(9 * scale), round(image.height() / 2 - 7 * scale),
+                          round(14 * scale), round(14 * scale))
+        pixels = bytes(icon.constBits())
+        assert pixels not in seen, (phase, seen.get(pixels))
+        seen[pixels] = phase
+    assert len(seen) == 17

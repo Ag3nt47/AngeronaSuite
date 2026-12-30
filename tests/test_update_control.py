@@ -83,7 +83,9 @@ def gui(monkeypatch, tmp_path):
         return {"status": "requested", "activation_id": identity, "plan_sha256": plan, "request_sha256": "f" * 64}
 
     def answer(box):
-        obj.questions.append(box.windowTitle())
+        # macOS returns an empty native dialog title. Inspect the actual
+        # question, revision and default decision on every platform.
+        obj.questions.append((box.objectName(), box.text(), box.defaultButton() == box.button(QMessageBox.No)))
         return obj.answer
 
     monkeypatch.setattr(badge, "set_phase", show)
@@ -115,7 +117,11 @@ def test_manual_offer_can_be_reopened_then_declined_and_rechecked(gui):
     g.window._update_now_action.trigger()
     g.wait("idle")
     assert "downloading" in g.seen and "reviewing" in g.seen
-    assert g.questions == ["Apply and restart Angerona"] and not g.approvals
+    assert len(g.questions) == 1 and not g.approvals
+    name, question, defaults_no = g.questions[0]
+    assert name == "SourceActivationConfirmation" and defaults_no
+    assert question.startswith("Apply the reviewed source update and restart Angerona?")
+    assert f"Target: {g.result.remote_revision}" in question
     assert "installing" not in g.seen
     g.result = report(source="same")
     g.badge.click()
@@ -191,6 +197,8 @@ def test_queue_state_requires_durable_writer_ack_and_supported_launcher(gui, mon
         assert "macOS" in g.window.messages[-1][1] and not g.questions and not proposals
     else:
         assert g.badge.phase == "queueing"
+        assert len(g.questions) == 1 and g.questions[0][2]
+        assert g.questions[0][1].startswith("Queue this reviewed source update for confirmation")
         g.wait(phase)
         assert len(proposals) == 1 and ("queued" in g.seen) == (phase == "queued")
     assert not g.approvals and "installing" not in g.seen
