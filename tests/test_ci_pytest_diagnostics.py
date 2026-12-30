@@ -83,14 +83,17 @@ def test_windows_ci_streams_test_ids_and_opt_in_stages_without_changing_job_poli
     assert job["strategy"]["fail-fast"] is False
     assert job["strategy"]["matrix"]["python-version"] == ["3.10", "3.11", "3.12", "3.13"]
     steps = [step for step in job["steps"] if "tools.ci_pytest" in step.get("run", "")]
-    assert len(steps) == 2
+    assert len(steps) == 3
     for step in steps:
         assert step["env"]["ANGERONA_PYTEST_CONSOLE_DIAGNOSTICS"] == "1"
         command = next(line.strip() for line in step["run"].splitlines() if "-m tools.ci_pytest" in line)
         arguments = shlex.split(command)
         assert arguments[:7] == ["python", "-u", "-X", "faulthandler", "-m", "tools.ci_pytest", "-v"]
         assert "-q" not in arguments
-    recovery, full = steps
+    recovery, drills, full = steps
+    assert drills["if"] == "matrix.python-version == '3.12'"
+    assert drills["env"]["ANGERONA_REPORT_TEST_COUNTS"] == "1"
+    assert "test_live_redteam_marker_custody_allows_verified_containment" in drills["run"]
     assert shlex.split(recovery["run"].splitlines()[-2])[-1] == "@recoveryTests"
     assert "-p tools.pytest_execution_trace --durations=25 --durations-min=1.0" in full["run"]
     assert "exit $pytestExit" in full["run"] and "exit $LASTEXITCODE" in recovery["run"]

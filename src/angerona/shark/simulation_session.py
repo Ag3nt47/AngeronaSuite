@@ -227,6 +227,62 @@ class _WorkflowSettlementBudget:
     basis: str
 
 
+class _RecorderSettlement:
+    """Wait for the submitted FIFO prefix. Counters never establish evidence."""
+
+    def __init__(self, recorder, *, timeout=0.05):
+        from angerona.core.storage import AsyncFlightRecorder
+
+        self.worker = getattr(recorder, "_storage_runtime", None)
+        self.through = None
+        self.baseline = None
+        worker = self.worker
+        if type(worker) is AsyncFlightRecorder and worker._recorder is recorder:
+            # Bind before engine publication. Old losses remain visible in
+            # lifetime diagnostics, but cannot invalidate every future run.
+            if worker._metrics_lock.acquire(timeout=min(0.05, timeout)):
+                try:
+                    self.baseline = self._scope()
+                finally:
+                    worker._metrics_lock.release()
+
+    def _scope(self):
+        worker = self.worker
+        return (worker._worker_generation, worker._overflow_queued,
+                worker._storage_dlq, worker._admission_rejected,
+                worker._dlq_failures, worker._storage_user_discarded)
+
+    def poll(self, recorder):
+        worker = self.worker
+        if getattr(recorder, "_storage_runtime", None) is not worker:
+            return "unavailable"
+        if worker is None:
+            return "complete"  # Inline recorder has no asynchronous batch.
+        if self.baseline is None or worker._recorder is not recorder:
+            return "unavailable"
+        # Queue depth excludes a dequeued, uncommitted batch. Full metrics
+        # also enumerate the spool. Only sample in-memory counters here.
+        if not worker._metrics_lock.acquire(blocking=False):
+            return "pending"
+        try:
+            if (worker._starting or worker._stop.is_set() or worker._thread is None
+                    or not worker._thread.is_alive() or self._scope() != self.baseline):
+                return "unavailable"
+            # New admissions must all stay in the single SQLite FIFO. With
+            # the other counters frozen, no later write can pass a run item.
+            admissions = (worker._accepted, worker._overflow_queued)
+            finished = (worker._persisted, worker._storage_dlq, worker._overflow_dlq,
+                        worker._dlq_failures, worker._storage_user_discarded)
+            if (any(type(n) is not int or n < 0 for n in admissions + finished)
+                    or sum(finished) > sum(admissions)):
+                return "unavailable"
+            if self.through is None:
+                self.through = sum(admissions)
+            return "complete" if sum(finished) >= self.through else "pending"
+        finally:
+            worker._metrics_lock.release()
+
+
 def _workflow_settlement_budget(prepared=None):
     """Freeze scheduling metadata only; this never extends evidence or a lease."""
     if prepared is None:
@@ -853,6 +909,8 @@ class SimulationSession:
         self._workflow_current_budget = None
         self._workflow_settlements = {}
         self._workflow_producer_state = "unrequested"
+        self._workflow_recorder = None
+        self._workflow_recorder_state = "unrequested"
         self._execution_completed = 0
         self._execution_current_finished = 0
         self._reports = []
@@ -906,6 +964,8 @@ class SimulationSession:
             self._workflow_current_budget = None
             self._workflow_settlements.clear()
             self._workflow_producer_state = "unrequested"
+            self._workflow_recorder = None
+            self._workflow_recorder_state = "unrequested"
             self._execution_completed = 0
             self._execution_current_finished = 0
             self._cache.update(completed_reports=0, execution_finished=0, settled_steps=0,
@@ -1187,7 +1247,8 @@ class SimulationSession:
             'elapsed_seconds': elapsed, 'responses_drained': drained, 'pending': pending,
             'outcome': outcome, 'baseline_exceeded': exceeded, 'warning': warning,
             'response_authorized': False, 'diagnostic_published': False,
-            'producer_observation_state': self._workflow_producer_state}
+            'producer_observation_state': self._workflow_producer_state,
+            'recorder_state': self._workflow_recorder_state}
         # The warning is retained even if later reporting/custody reaches Completed.
         if exceeded:
             try:
@@ -1256,6 +1317,8 @@ class SimulationSession:
         # Never renew the original admitted run expiry, including after STOP.
         deadline = min(self._run_deadline, started + budget.seconds)
         allowance = max(0.0, deadline - started)
+        recorder = self._workflow_recorder or _RecorderSettlement(self.recorder, timeout=allowance)
+        self._workflow_recorder_state = "unrequested"
         pending = None
         try:
             observation = self._begin_final_producer_observation(budget.run_id)
@@ -1285,6 +1348,14 @@ class SimulationSession:
                 return self._record_workflow_settlement(budget, allowance,
                     max(0.0, time.monotonic() - started), False, pending, 'unavailable')
             pending = snapshot.get('queue_pending')
+            if type(pending) is int and pending == 0 and producer_state == "complete":
+                # Capture once after the final inline publications. Later
+                # background telemetry must not move this run's finish line.
+                self._workflow_recorder_state = recorder.poll(self.recorder)
+            else:
+                # If response work resumes, include its publications too.
+                recorder.through = None
+                self._workflow_recorder_state = "unrequested"
             now = time.monotonic()
             elapsed = max(0.0, now - started)
             with self._lock:
@@ -1297,8 +1368,9 @@ class SimulationSession:
             if now > deadline or allowance <= 0:
                 return self._record_workflow_settlement(budget, allowance,
                     elapsed, False, pending, 'expired')
-            if pending == 0 and producer_state == "complete":
-                if not combat_scope_current():
+            if (pending == 0 and producer_state == "complete"
+                    and self._workflow_recorder_state != "pending"):
+                if not combat_scope_current() or self._workflow_recorder_state != "complete":
                     return self._record_workflow_settlement(budget, allowance,
                         elapsed, False, pending, 'unavailable')
                 return self._record_workflow_settlement(budget, allowance,
@@ -1415,6 +1487,7 @@ class SimulationSession:
                 self._active_lease = lease
                 self._lease_release_attempted = False
                 self._run_deadline = time.monotonic() + current.admitted_ttl_seconds
+                self._workflow_recorder = _RecorderSettlement(self.recorder)
                 engine = self.shark_engine if current.kind == "shark" else self.red_team_engine
                 with self._lock:
                     self._active_engine = engine

@@ -1,4 +1,4 @@
-"""Cross-check the 1.17.3 fixtures directly, without importing the benchmark."""
+"""Cross-check the 1.17.4 reports directly, without importing the benchmark."""
 import hashlib
 import json
 import ntpath
@@ -10,7 +10,13 @@ from angerona.core import sentinel_lens
 from angerona.core.spyware_behavior import SpywareBehaviorEngine
 
 
-DATA = Path(__file__).resolve().parents[1] / "analysis/validation-1.17.3/detection"
+ANALYSIS = Path(__file__).resolve().parents[1] / "analysis"
+HISTORICAL = ANALYSIS / "validation-1.17.3/detection"
+CURRENT = ANALYSIS / "validation-1.17.4/detection"
+INITIAL = HISTORICAL / "cases.jsonl"
+PREVIOUS = HISTORICAL / "holdout.jsonl"
+FRESH = CURRENT / "fresh.jsonl"
+FINAL = CURRENT / "final.jsonl"
 RULES = {
     "office": "SL-OFFICE-SCRIPT",
     "http": "cleartext_advertising_identifier",
@@ -60,11 +66,11 @@ def _check_score(counts, report):
 def _input_key(case):
     family, data = case["family"], case["input"]
     if family != "office":
-        return family, json.dumps(data, sort_keys=True).lower()
+        return family, json.dumps(data, sort_keys=True, allow_nan=False).casefold()
 
     def basename(*aliases):
         path = next((data[name] for name in aliases if name in data), "")
-        return ntpath.basename(path).lower()
+        return ntpath.basename(path).casefold()
 
     return (
         family,
@@ -105,35 +111,75 @@ def _check_report(raw, saved, calls, counts, expected_size):
     return pooled
 
 
-def test_independent_replay():
-    raw = (DATA / "cases.jsonl").read_text(encoding="utf-8")
-    calls, counts = _replay(map(json.loads, raw.splitlines()))
-    # Read the recorded calls only once all independent decisions are complete.
-    saved = json.loads((DATA / "results.json").read_text(encoding="utf-8"))
-    pooled = _check_report(raw, saved, calls, counts, 72)
-    assert pooled == {"tp": 16, "fn": 8, "fp": 9, "tn": 39}
-
-
-def test_independent_holdout_replay():
-    reference = (DATA / "cases.jsonl").read_text(encoding="utf-8")
+def _verify_set(path, references, report, submitted, overlaps):
+    # Include every prior submission, even earlier exclusions. The latest matching
+    # submission supplies the reference ID when a normalized input occurs again.
+    reference = "".join(p.read_text(encoding="utf-8") for p in references)
     original = {_input_key(c): c["id"] for c in map(json.loads, reference.splitlines())}
-    assert len(original) == 72
-    raw = (DATA / "holdout.jsonl").read_text(encoding="utf-8")
+    raw = path.read_text(encoding="utf-8")
     cases = list(map(json.loads, raw.splitlines()))
-    assert len(cases) == len({c["id"] for c in cases}) == 36
-    assert len({_input_key(c) for c in cases}) == 36
+    assert len(cases) == len({c["id"] for c in cases}) == submitted
+    assert len({_input_key(c) for c in cases}) == submitted
     excluded = {}
     retained = []
     for case in cases:
+        assert type(case["label"]) is bool
         key = _input_key(case)
         if key in original:
             excluded[case["id"]] = original[key]
         else:
             retained.append(case)
 
+    assert excluded == overlaps
     calls, counts = _replay(retained)
-    saved = json.loads((DATA / "holdout-results.json").read_text(encoding="utf-8"))
-    assert saved["reference_sha256_lf"] == hashlib.sha256(reference.encode("utf-8")).hexdigest()
-    assert saved["excluded_overlap"] == excluded == {"Z01": "P01", "Z06": "P09"}
-    pooled = _check_report(raw, saved, calls, counts, 34)
-    assert pooled == {"tp": 6, "fn": 11, "fp": 1, "tn": 16}
+    # Read the recorded calls only once all independent decisions are complete.
+    saved = json.loads((CURRENT / report).read_text(encoding="utf-8"))
+    if references:
+        assert saved["reference_sha256_lf"] == hashlib.sha256(reference.encode("utf-8")).hexdigest()
+        assert saved["excluded_overlap"] == excluded
+    else:
+        assert "reference_sha256_lf" not in saved and "excluded_overlap" not in saved
+    return _check_report(raw, saved, calls, counts, submitted - len(overlaps))
+
+
+def test_independent_replay():
+    pooled = _verify_set(INITIAL, (), "initial-1.17.4.json", 72, {})
+    assert pooled == {"tp": 18, "fn": 6, "fp": 7, "tn": 41}
+
+
+def test_independent_holdout_replay():
+    pooled = _verify_set(PREVIOUS, (INITIAL,), "previous-1.17.4.json", 36, {
+        "Z01": "P01", "Z06": "P09",
+    })
+    assert pooled == {"tp": 10, "fn": 7, "fp": 1, "tn": 16}
+
+
+def test_independent_fresh_replay():
+    pooled = _verify_set(FRESH, (INITIAL, PREVIOUS), "fresh-1.17.4.json", 90, {
+        "B005": "P13", "B010": "Z10", "B014": "P04", "B037": "Z08",
+        "B038": "Z06", "B059": "Z01", "B083": "Z09",
+    })
+    assert pooled == {"tp": 22, "fn": 20, "fp": 1, "tn": 40}
+
+
+def test_independent_final_replay():
+    pooled = _verify_set(FINAL, (INITIAL, PREVIOUS, FRESH), "final-1.17.4.json", 120, {
+        "F003": "B015", "F009": "P18", "F040": "B068", "F049": "Z12",
+        "F069": "B071", "F082": "B055", "F088": "P05", "F089": "Z11",
+        "F094": "B059", "F104": "B024", "F109": "B089",
+    })
+    assert pooled == {"tp": 29, "fn": 22, "fp": 4, "tn": 54}
+
+
+def test_independent_sealed_replay():
+    pooled = _verify_set(CURRENT / "sealed.jsonl", (INITIAL, PREVIOUS, FRESH, FINAL),
+                         "sealed-1.17.4.json", 180, {
+        "S013": "F062", "S026": "B037", "S042": "F111", "S050": "F082",
+        "S054": "P10", "S056": "P02", "S061": "F092", "S064": "F094",
+        "S065": "F005", "S075": "F004", "S079": "P03", "S082": "B017",
+        "S087": "F109", "S089": "P06", "S090": "Z04", "S099": "F024",
+        "S105": "Z02", "S113": "P07", "S116": "B038", "S124": "F069",
+        "S133": "P11", "S137": "F003", "S148": "F088", "S155": "F049",
+        "S156": "F089", "S163": "P12", "S179": "B014",
+    })
+    assert pooled == {"tp": 38, "fn": 37, "fp": 1, "tn": 77}

@@ -87,6 +87,15 @@ jobs:
           )
           python -u -X faulthandler -m tools.ci_pytest -v @recoveryTests
           exit $LASTEXITCODE
+      - name: Verify inert Red Team campaigns and report aggregate counts
+        if: matrix.python-version == '3.12'
+        shell: pwsh
+        env:
+          ANGERONA_PYTEST_CONSOLE_DIAGNOSTICS: "1"
+          ANGERONA_REPORT_TEST_COUNTS: "1"
+        run: >-
+          python -u -X faulthandler -m tools.ci_pytest -v
+          tests/test_redteam_live_scoring_regression.py::test_live_redteam_marker_custody_allows_verified_containment
       - name: Test
         shell: pwsh
         env:

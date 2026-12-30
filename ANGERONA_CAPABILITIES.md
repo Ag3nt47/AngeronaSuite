@@ -1,11 +1,18 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.3**. This is a present-tense capability and boundary
+Current development version: **v1.17.4**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+In [1.17.4](docs/releases/v1.17.4.md), SentinelLens checks direct process
+relationships between document applications and script hosts across more
+event formats. The spyware detector recognizes additional advertising ID
+fields in cleartext HTTP. Both findings call for review. Offline Red Team
+and Shark replays measure observations separately from verified detections
+and containment. The release notes describe independent replay and its limits.
 
 The [1.17.3 version badge](docs/releases/v1.17.3.md) shows the running
 version and update progress in the top-left corner of the dashboard.

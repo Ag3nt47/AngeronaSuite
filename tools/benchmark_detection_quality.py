@@ -10,12 +10,37 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+CASES = ROOT / "analysis/validation-1.17.3/detection/cases.jsonl"
+UPDATE = ROOT / "analysis/validation-1.17.4/detection"
+SETS = {
+    "initial": CASES, "holdout": CASES.with_name("holdout.jsonl"),
+    "fresh": UPDATE / "fresh.jsonl", "final": UPDATE / "final.jsonl",
+    "sealed": UPDATE / "sealed.jsonl",
+}
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=ROOT / "src", help="Trusted checkout src directory")
+    parser.add_argument("--output", type=Path, help="Write a JSON report instead of printing it")
+    selection = parser.add_mutually_exclusive_group()
+    for key in list(SETS)[1:]:
+        selection.add_argument("--" + key, dest="choice", action="store_const", const=key,
+                               help=f"Replay {key} after excluding all preceding sets")
+    selection.add_argument("--all-sealed", dest="choice", action="store_const", const="all-sealed",
+                           help="Sensitivity check including all earlier overlaps in the sealed set")
+    args = parser.parse_args()
+    if not (args.source / "angerona/__init__.py").is_file():
+        parser.error("Expected a trusted Angerona source directory")
+    if args.output and (args.output.suffix != ".json" or args.output.resolve() in
+                        {path.resolve() for path in SETS.values()}):
+        parser.error("Choose a JSON output path distinct from the fixtures")
+    sys.path.insert(0, str(args.source.resolve()))
+else:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from angerona.core.sentinel_lens import analyze_events
 from angerona.core.spyware_behavior import SpywareBehaviorEngine
 
-CASES = ROOT / "analysis/validation-1.17.3/detection/cases.jsonl"
 RULES = {
     "office": "SL-OFFICE-SCRIPT",
     "http": "cleartext_advertising_identifier",
@@ -67,10 +92,23 @@ def score(rows):
 def input_key(case):
     data = case["input"]
     if case["family"] == "office":
+        # Independent of either version's rule table. A renamed collector
+        # field must not let the same pair into the unseen denominator twice.
         names = {k.replace("_", "").casefold(): v for k, v in data.items()}
-        return ("office", *(str(value).replace(chr(92), "/").split("/")[-1].casefold()
-                            for value in (names.get("parentimage", names.get("parentprocessname")),
-                                          names.get("image", names.get("newprocessname")))))
+
+        def basename(*aliases):
+            value = next((names[k] for k in aliases if k in names), None)
+            return str(value).strip().strip("\"'").replace(chr(92), "/").split("/")[-1].casefold()
+
+        return (
+            "office",
+            basename("parentimage", "parentprocessname", "creatorprocessname", "parentexe",
+                     "parentexecutable", "parentpath", "process.parent.executable",
+                     "process.parent.name", "parentname", "parent"),
+            basename("image", "newprocessname", "processname", "exe", "processimage",
+                     "processpath", "executable", "process.executable", "childimage",
+                     "childexe", "process.name", "childname", "path", "name"),
+        )
     return case["family"], json.dumps(data, sort_keys=True, allow_nan=False).casefold()
 
 
@@ -80,9 +118,13 @@ def benchmark(path=CASES, *, exclude=None):
     ids, inputs = set(), set()
     known, omitted = {}, {}
     if exclude is not None:
-        for line in exclude.read_text(encoding="utf-8").splitlines():
-            original = json.loads(line)
-            known[input_key(original)] = original["id"]
+        references = (exclude,) if isinstance(exclude, Path) else tuple(exclude)
+        parts = [p.read_text(encoding="utf-8") for p in references]
+        reference = "".join(parts)
+        for part in parts:
+            for line in part.splitlines():
+                original = json.loads(line)
+                known[input_key(original)] = original["id"]
     for line in lines.splitlines():
         case = json.loads(line)
         family, payload = case["family"], case["input"]
@@ -107,27 +149,27 @@ def benchmark(path=CASES, *, exclude=None):
         "pooled": score(rows),
         "rows": rows,
         **({"excluded_overlap": omitted,
-            "reference_sha256_lf": hashlib.sha256(exclude.read_text(encoding="utf-8").encode()).hexdigest()}
+            "reference_sha256_lf": hashlib.sha256(reference.encode()).hexdigest()}
            if exclude is not None else {}),
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, help="Write full JSON instead of printing it")
-    parser.add_argument("--holdout", action="store_true", help="Exclude overlaps with the initial fixtures")
-    args = parser.parse_args()
-    held = CASES.with_name("holdout.jsonl")
-    if args.output and args.output.resolve() in {CASES.resolve(), held.resolve()}:
-        parser.error("Output must differ from the fixture")
-    report = benchmark(held, exclude=CASES) if args.holdout else benchmark()
+def replay(choice="initial"):
+    if choice == "all-sealed":
+        return benchmark(SETS["sealed"])
+    preceding = tuple(SETS.values())[:list(SETS).index(choice)]
+    return benchmark(SETS[choice], exclude=preceding or None)
+
+
+if __name__ == "__main__":
+    import angerona
+
+    if Path(angerona.__file__).resolve().parents[1] != args.source.resolve():
+        parser.error("Loaded a different checkout")
+    report = replay(args.choice or "initial")
     text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
     if args.output:
         args.output.write_text(text, encoding="utf-8", newline="\n")
         print(json.dumps(report["pooled"], sort_keys=True))
     else:
         print(text, end="")
-
-
-if __name__ == "__main__":
-    main()

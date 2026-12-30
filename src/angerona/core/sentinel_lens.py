@@ -56,6 +56,41 @@ _PARENT_KEYS = ("ParentImage", "ParentProcessName", "parent_image")
 _PID_KEYS = ("ProcessId", "NewProcessId", "pid", "process_id")
 _PPID_KEYS = ("ParentProcessId", "ppid", "parent_pid")
 
+# Native EventBus producers, Windows exports and flattened process telemetry
+# use different names for the two ends of the same direct lineage relation.
+_CHILD_IMAGES = _PROCESS_KEYS + (
+    "process_image", "process_path", "executable", "process.executable", "child_image",
+    "child_exe", "new_process_name", "process_name", "process.name", "child_name",
+)
+_PARENT_IMAGES = _PARENT_KEYS + (
+    "CreatorProcessName", "parent_exe", "parent_executable", "parent_path", "parent_process_name",
+    "process.parent.executable", "process.parent.name", "parent_name", "parent",
+)
+_PROCESS_CREATION = frozenset({
+    "process-create", "process-creation", "process-start", "process-created", "process-started",
+})
+
+# Some sensors report the executable basename without the Windows suffix.
+# Keep names exact. In particular a viewer, launcher or editor mentioning a
+# shell or opening a script does not establish execution of that script.
+_DOCUMENT_APPS = frozenset({
+    "winword", "excel", "outlook", "powerpnt", "onenote", "msaccess", "mspub",
+    "visio", "winproj", "wordview", "xlview", "pptview", "soffice", "swriter", "scalc",
+    "simpress", "acrobat", "acrord32", "foxitreader", "foxitpdfreader", "sumatrapdf",
+})
+_DOCUMENT_IMAGES = _DOCUMENT_APPS | {f"{app}.exe" for app in _DOCUMENT_APPS} | {
+    "olk.exe", "wps.exe", "soffice.bin", "libreoffice",
+    "microsoft word", "microsoft excel", "microsoft outlook",
+    "microsoft powerpoint", "microsoft onenote", "adobe acrobat", "adobe acrobat reader",
+    "pages", "numbers", "keynote",
+}
+_SCRIPT_HOSTS = frozenset({
+    "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "bash", "sh",
+})
+_SCRIPT_IMAGES = _SCRIPT_HOSTS | {f"{host}.exe" for host in _SCRIPT_HOSTS} | {
+    "dash", "zsh", "osascript", "rscript", "rscript.exe",
+}
+
 
 class SentinelLensInputError(ValueError):
     """A standardized log record was malformed or exceeded a safety bound."""
@@ -567,23 +602,57 @@ def _event_value(event: Any) -> tuple[str, str, int, float, dict[str, Any], str]
     return module, message, severity, stamp, details, identity
 
 
+def _image_basename(value: object) -> str:
+    """Normalize a bounded image field, never a command line or a log message."""
+    if not isinstance(value, str) or len(value) > MAX_TEXT_CHARS:
+        return ""
+    path = value.strip()
+    if path and path[0] in "\"'" and path[-1] == path[0]:
+        path = path[1:-1]
+    path = path.replace("\\", "/")
+    if '"' in path or "://" in path or " /" in path or ".exe " in path.lower():
+        return ""
+    name = path.rsplit("/", 1)[-1]
+    return name.lower() if name.isascii() else ""
+
+
+def _document_script_pair(details: dict[str, Any], event_type: str) -> tuple[str, str] | None:
+    raw_parent = _first(details, _PARENT_IMAGES)
+    parent = _image_basename(raw_parent)
+    # The short WPS executable names also occur outside the office suite.
+    wps = (parent in {"et.exe", "wpp.exe"} and isinstance(raw_parent, str)
+           and "/wps office/" in raw_parent.replace(chr(92), "/").lower())
+    if parent not in _DOCUMENT_IMAGES and not wps:
+        return None
+    child = _first(details, _CHILD_IMAGES)
+    # ETW also publishes generic name/path fields. On a file event those
+    # could name a document or attachment, so require process creation here.
+    if child is None and (
+        _positive_int(details.get("eid")) == 4688
+        or event_type.replace("_", "-") in _PROCESS_CREATION
+    ):
+        child = _first(details, ("path", "name"))
+    image = _image_basename(child)
+    return (parent, image) if image in _SCRIPT_IMAGES else None
+
+
 def analyze_events(events: Iterable[Any]) -> tuple[AnomalyFinding, ...]:
     findings: list[AnomalyFinding] = []
     auth_failures: dict[str, list[tuple[float, str]]] = {}
-    office = {"winword.exe", "excel.exe", "outlook.exe", "powerpnt.exe"}
-    script = {"cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe"}
     lateral = {"wmiprvse.exe", "wsmprovhost.exe", "psexesvc.exe"}
     for event in events:
         module, message, severity, stamp, details, identity = _event_value(event)
         graph_event_id = f"EV:{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]}"
         image = _bounded_text(_first(details, _PROCESS_KEYS), 1_024).replace("/", "\\").split("\\")[-1].casefold()
-        parent = _bounded_text(_first(details, _PARENT_KEYS), 1_024).replace("/", "\\").split("\\")[-1].casefold()
         event_type = _bounded_text(details.get("event_type"), 80).casefold()
         candidates: list[tuple[str, int, str, str, tuple[str, ...]]] = []
-        if image in script and parent in office:
+        pair = _document_script_pair(details, event_type)
+        if pair:
+            parent, child = pair
             candidates.append((
-                "SL-OFFICE-SCRIPT", 92, "Office application spawned a script host",
-                f"{parent or 'office process'} created {image}; this uncommon parent/child relation can begin a multi-step execution chain.",
+                "SL-OFFICE-SCRIPT", 92, "Document application spawned a script host",
+                f"{parent} created {child}. Review the originating document and verify "
+                "whether this direct parent/child relationship was expected.",
                 (
                     "Capture the exact process tree and command line for analyst review.",
                     "If the process identity is still live, stage an exact-object suspend proposal in Adversary Combat.",

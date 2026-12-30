@@ -42,6 +42,72 @@ _MULTIPART_SUFFIXES = frozenset({"co.uk", "com.au", "co.jp", "co.nz", "com.br"})
 _MAX_AGE = 300.0
 _MAX_FUTURE = 5.0
 
+# Match complete field names, including common camelCase spellings. An
+# unqualified advertising ID does not establish which platform generated it.
+_AD_FIELDS = {
+    spelling: kind
+    for kind, aliases in {
+        "idfa": ("idfa", "ios_idfa", "apple_idfa", "ios_advertising_id",
+                 "apple_advertising_id", "identifier_for_advertising",
+                 "identifier_for_advertisers"),
+        "gaid": ("gaid", "aaid", "gps_adid", "android_ad_id", "google_ad_id",
+                 "android_advertising_id", "google_advertising_id",
+                 "google_play_advertising_id"),
+        "advertising_id": ("advertising_id", "advertising_identifier",
+                           "mobile_advertising_id", "mobile_ad_id"),
+    }.items()
+    for alias in aliases
+    for spelling in (alias, alias.replace("_", ""))
+}
+_AMBIGUOUS_AD_FIELDS = frozenset({"maid", "ifa", "device.ifa", "device[ifa]"})
+_AD_UUID = re.compile(r"(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+# Unexpanded SDK templates describe slots, not transmitted identifiers.
+_AD_TEMPLATE = re.compile(r"(?:[$%]?\{\{?[^{}]+\}\}?|\[[^\[\]]+\]|%%?[^%]+%%?|<[^<>]+>)")
+_EMPTY_AD_VALUES = frozenset({
+    "", "null", "none", "undefined", "unknown", "n/a", "true", "false", "disabled",
+    "1", "yes", "no", "on", "off", "optout", "opt-out", "unavailable", "unset",
+    "redacted", "denied", "not_available", "not_set", "limited",
+})
+
+
+def _ad_key(name: str) -> str:
+    return name.lower().removeprefix("x-").replace("-", "_") if name.isascii() else ""
+
+
+def _typed_identifier(fields: list) -> str | None:
+    # A generic ad_id may identify a campaign. Require an explicit device
+    # identifier type in the same field collection and one nonzero UUID.
+    kinds = [v for k, v in fields if _ad_key(k) in {"id_type", "identifier_type"}]
+    values = [v for k, v in fields if _ad_key(k) in {"id", "identifier", "ad_id", "adid", "device_id"}]
+    if len(kinds) == len(values) == 1 and isinstance(kinds[0], str) and isinstance(values[0], str):
+        if _AD_UUID.fullmatch(values[0].lower()) and values[0].replace("-", "").strip("0"):
+            return _AD_FIELDS.get(_ad_key(kinds[0]))
+    return None
+
+
+def _ad_type(name: str, value: object = None, *, names_only: bool = False) -> str | None:
+    key = _ad_key(name)
+    kind = _AD_FIELDS.get(key)
+    if names_only:
+        return kind
+    if not kind and key not in _AMBIGUOUS_AD_FIELDS:
+        return None
+    # parse_qs-style mappings may carry repeated values. Inspect one level
+    # only. Do not search arbitrary values or retain identifiers as evidence.
+    for item in value if isinstance(value, (list, tuple)) else (value,):
+        if not isinstance(item, str):
+            continue
+        token = item.strip().lower()
+        if (token in _EMPTY_AD_VALUES or not token.replace("-", "").strip("0")
+                or _AD_TEMPLATE.fullmatch(token) or not token.isprintable() or "\ufffd" in token):
+            continue
+        if kind:
+            return kind
+        # Short names also identify campaigns and unrelated non-device data.
+        if _AD_UUID.fullmatch(token):
+            return "advertising_id"
+    return None
+
 
 def _number(value: object, *, positive: bool = False) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -133,6 +199,9 @@ def _bounded_payload(record: dict) -> str | None:
 @dataclass
 class _Process:
     last_seen: float = 0.0
+    # Last sample detects resets and stale inputs even within a rate window.
+    last_sample_ts: float = 0.0
+    last_sample_sent: int = 0
     egress_ts: float | None = None
     sent: int = 0
     intervals: int = 0
@@ -340,23 +409,24 @@ class SpywareBehaviorEngine:
         if identity is None or type(sent) is not int or not 0 <= sent <= 2**63 - 1:
             return []
         state = self._process(identity, ts)
+        if ts <= state.last_sample_ts:
+            return []
+        reset = sent < state.last_sample_sent
+        state.last_sample_ts, state.last_sample_sent = ts, sent
         if record.get("encrypted") is not True:
             state.egress_ts, state.intervals, state.rate = None, 0, 0.0
             return []
-        if state.egress_ts is None:
+        if state.egress_ts is None or reset or ts - state.egress_ts > 120:
             state.egress_ts, state.sent = ts, sent
+            state.intervals, state.rate = 0, 0.0
             return []
         interval = ts - state.egress_ts
-        if interval <= 0:
+        if interval < 1:
+            # Retain the cumulative counter anchor until one full second
+            # elapses. Faster collectors must not erase every byte delta.
             return []
         delta = sent - state.sent
         state.egress_ts, state.sent = ts, sent
-        if delta < 0 or interval > 120:
-            state.intervals, state.rate = 0, 0.0
-            return []
-        if interval < 1:
-            # Subsecond jitter cannot inflate the baseline or its warmup.
-            return []
         rate = delta / interval
         findings = []
         if (state.intervals >= 6 and delta >= 5 * 1024 * 1024
@@ -431,29 +501,60 @@ class SpywareBehaviorEngine:
 
     def _observe_http(self, record, identity, now):
         url = record.get("url", "")
+        if (not isinstance(url, str) or record.get("encrypted", False) is not False
+                or any(char in url for char in "\r\n\t\x00")):
+            return []
+        # urlsplit caches its arguments. Exclude query values, fragments,
+        # credentials and paths before handing it an authority to validate.
+        path, _, query = url.partition("#")[0].partition("?")
+        absolute = path[:7].lower() == "http://"
+        scheme = record.get("scheme", "http" if absolute else "")
+        if not isinstance(scheme, str) or scheme.lower() != "http":
+            return []
+        if absolute or path.startswith("//"):
+            host = path[7 if absolute else 2:].partition("/")[0].rsplit("@", 1)[-1]
+        elif ":" in path.partition("/")[0] or "://" in path:
+            return []
+        else:
+            host = record.get("host")
+        if not isinstance(host, str) or not host or any(c in host for c in "/?#@%\r\n\t"):
+            return []
         try:
-            parts = urlsplit(url) if isinstance(url, str) else None
-            scheme = parts.scheme.lower() if parts and parts.scheme else record.get("scheme")
-            host = parts.hostname if parts and parts.hostname else record.get("host")
-            names = [name for name, _value in parse_qsl(parts.query, max_num_fields=64)] if parts else []
+            if ":" in host and not self._ip_host(host):
+                parts = urlsplit("//" + host)
+                if not parts.hostname or parts.port == 0:
+                    return []
+                host = parts.hostname
+            host = self._ip_host(host) or (None if host.replace(".", "").isdigit() else _domain(host))
+            if host is None:
+                return []
+            fields = parse_qsl(query, max_num_fields=64, keep_blank_values=True)
+            types = {_typed_identifier(fields)}
+            for key in ("query", "query_string"):
+                raw = record.get(key)
+                if isinstance(raw, str):
+                    extra = parse_qsl(raw.removeprefix("?").partition("#")[0],
+                                      max_num_fields=64 - len(fields), keep_blank_values=True)
+                    types.add(_typed_identifier(extra))
+                    fields.extend(extra)
         except (ValueError, TypeError):
             return []
-        if scheme != "http" or not isinstance(host, str):
-            return []
-        host = _domain(host) or self._ip_host(host)
-        if host is None:
-            return []
+        for key in ("fields", "query", "headers"):
+            mapping = record.get(key)
+            if isinstance(mapping, dict):
+                types.add(_typed_identifier(list(mapping.items())))
+                fields.extend(mapping.items())
+        types.update(_ad_type(name, value) for name, value in fields)
         field_names = record.get("field_names", [])
         if isinstance(field_names, (list, tuple)):
-            names.extend(name for name in field_names if isinstance(name, str))
-        for key in ("fields", "query", "headers"):
-            fields = record.get(key)
-            if isinstance(fields, dict):
-                names.extend(fields.keys())
-        types = sorted({name.lower() for name in names if name.lower() in {"idfa", "gaid"}})
+            # An explicit empty or opted-out value overrides a name-only hint.
+            observed = {_ad_key(name) for name, _ in fields}
+            types.update(_ad_type(name, names_only=True)
+                         for name in field_names if isinstance(name, str) and _ad_key(name) not in observed)
+        types.discard(None)
         if types:
             return self._finding("cleartext_advertising_identifier", "Advertising identifier fields were observed in cleartext HTTP telemetry.",
-                                 {"identifier_types": types, "host": host}, identity, now)
+                                 {"identifier_types": sorted(types), "host": host}, identity, now)
         return []
 
     @staticmethod

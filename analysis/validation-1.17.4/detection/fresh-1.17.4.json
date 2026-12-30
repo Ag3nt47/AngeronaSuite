@@ -1,0 +1,565 @@
+{
+  "by_family": {
+    "egress": {
+      "benign": 15,
+      "false_positive_rate": 0.0,
+      "fn": 15,
+      "fp": 0,
+      "positive": 15,
+      "precision": null,
+      "recall": 0.0,
+      "tn": 15,
+      "tp": 0
+    },
+    "http": {
+      "benign": 15,
+      "false_positive_rate": 0.0,
+      "fn": 2,
+      "fp": 0,
+      "positive": 15,
+      "precision": 1.0,
+      "recall": 0.8666666666666667,
+      "tn": 15,
+      "tp": 13
+    },
+    "office": {
+      "benign": 11,
+      "false_positive_rate": 0.09090909090909091,
+      "fn": 3,
+      "fp": 1,
+      "positive": 12,
+      "precision": 0.9,
+      "recall": 0.75,
+      "tn": 10,
+      "tp": 9
+    }
+  },
+  "cases_sha256_lf": "cdb9cf79d886d82db4d28aad1452d3c4eb50a165a957c93a4727464b2883820e",
+  "excluded_overlap": {
+    "B005": "P13",
+    "B010": "Z10",
+    "B014": "P04",
+    "B037": "Z08",
+    "B038": "Z06",
+    "B059": "Z01",
+    "B083": "Z09"
+  },
+  "pooled": {
+    "benign": 41,
+    "false_positive_rate": 0.024390243902439025,
+    "fn": 20,
+    "fp": 1,
+    "positive": 42,
+    "precision": 0.9565217391304348,
+    "recall": 0.5238095238095238,
+    "tn": 40,
+    "tp": 22
+  },
+  "reference_sha256_lf": "11d82c9255f1a5d0abec71ec230bd73f26f64e2c77f63e3b6e93b14c34a6960a",
+  "rows": [
+    {
+      "family": "egress",
+      "id": "B001",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B002",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B003",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B004",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B006",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B007",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B008",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B009",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B011",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B012",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B013",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B015",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B016",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B017",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B018",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B019",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B020",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B021",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B022",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B023",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B024",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B025",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B026",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B027",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B028",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B029",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B030",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B031",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "B032",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B033",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B034",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B035",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B036",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B039",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B040",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B041",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B042",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B043",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B044",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B045",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B046",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B047",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B048",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B049",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B050",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B051",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B052",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "B053",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "B054",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B055",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B056",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B057",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B058",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B060",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B061",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B062",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B063",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B064",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B065",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B066",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B067",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B068",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B069",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B070",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "B071",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B072",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B073",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B074",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B075",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B076",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B077",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B078",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B079",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B080",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B081",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "B082",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B084",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "B085",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "B086",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "B087",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "egress",
+      "id": "B088",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "B089",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "B090",
+      "label": false,
+      "predicted": false
+    }
+  ],
+  "rules": {
+    "egress": "encrypted_egress_spike",
+    "http": "cleartext_advertising_identifier",
+    "office": "SL-OFFICE-SCRIPT"
+  },
+  "scope": "Synthetic challenge set. One binary outcome per case. No fleet inference."
+}

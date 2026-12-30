@@ -143,6 +143,10 @@ class StepVerdict:
     verification_run_id: str = ""
     verification_receipt_id: Optional[str] = None
     verification_error: str = ""
+    # Report labels from the manifest only. Repeated stages can execute in
+    # shuffled order with optional steps interleaved. Neither ID grants credit.
+    step_id: Optional[str] = None
+    plan_step_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -548,6 +552,13 @@ def _category_for_step(step: dict, categories: dict) -> str:
     if str(step.get("stage") or "") == "Custom (simulated)":
         return _custom_contract_category(step) or "informational"
     return str(categories.get(step.get("stage"), "detection"))
+
+
+def _report_step_id(value: object) -> str | None:
+    """Preserve bounded manifest tokens exactly. Truncation could alias two steps."""
+    if type(value) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}", value):
+        return value
+    return None
 
 
 def _load_history(path: Path) -> dict:
@@ -1068,6 +1079,9 @@ def evaluate(
                         description=step["description"], ts_start=step["ts_start"],
                         ok=step.get("ok", True),
                         category=_category_for_step(step, cats))
+        if history.get("kind") == "red_team":
+            v.step_id = _report_step_id(step.get("step_id"))
+            v.plan_step_id = _report_step_id(step.get("plan_step_id"))
         observation_index: Optional[int] = None
         native_index: Optional[int] = None
         verification_index: Optional[int] = None
@@ -1541,10 +1555,12 @@ def render(history: dict, verdicts: List[StepVerdict], title: str = "SHARK ATTAC
     lines.append(" TIMELINE")
     lines.append(_bar("-"))
     for v in verdicts:
+        plan_label = f" [Plan {v.plan_step_id}]" if v.plan_step_id else ""
         if not score_eligible:
             # A diagnostic plan includes placeholders for unattempted checks.
             # Neither a miss nor a successful benign check can be inferred.
-            lines.extend([f" [WITHHELD] {v.stage} — {v.technique}", f"           {v.description}", ""])
+            lines.extend([f" [WITHHELD] {v.stage} — {v.technique}{plan_label}",
+                          f"           {v.description}", ""])
             continue
         if v.category in {"unmonitored", "informational"}:
             status = "N/A    "
@@ -1552,7 +1568,7 @@ def render(history: dict, verdicts: List[StepVerdict], title: str = "SHARK ATTAC
             status = "FALSE-POS" if v.catch else "NO ALERT"
         else:
             status = "CAUGHT " if v.catch else "MISSED "
-        lines.append(f" [{status}] {v.stage} — {v.technique}")
+        lines.append(f" [{status}] {v.stage} — {v.technique}{plan_label}")
         lines.append(f"           {v.description}")
 
         if v.category == "informational":
@@ -2308,6 +2324,8 @@ def _write_report(data_dir: Path, history: dict, verdicts: List[StepVerdict], te
         "verified_detector_upgrades": verified_upgrades,
         "verdicts": [
             {
+                **({"step_id": v.step_id, "plan_step_id": v.plan_step_id}
+                   if history.get("kind") == "red_team" else {}),
                 "stage": v.stage,
                 "technique": v.technique,
                 "description": v.description,
@@ -2439,6 +2457,7 @@ def _incomplete_redteam_verdicts(history: dict) -> List[StepVerdict]:
         )
         verdicts.append(StepVerdict(
             stage=str(planned.get("stage") or "Mandatory simulation step"),
+            plan_step_id=_report_step_id(planned.get("plan_step_id")),
             technique=str(planned.get("technique") or "unrecorded"),
             description=reason,
             ts_start=float(actual.get("ts_start", fallback_ts)),

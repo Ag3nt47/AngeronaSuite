@@ -242,3 +242,42 @@ def test_no_response_or_observation_capabilities_are_claimed(detector):
     for capability in ("api_interception", "memory_inspection", "packet_capture",
                        "automatic_response", "vendor_attribution"):
         assert coverage[capability] is False
+
+
+@pytest.mark.parametrize("samples_per_second", [1, 2, 4, 8])
+def test_identical_cumulative_rate_at_different_collector_cadences(detector, samples_per_second):
+    engine, now = detector
+    total = 0
+    assert not sample_egress(engine, now, total, encrypted=True)
+    findings = []
+    for second in range(7):
+        for _ in range(samples_per_second):
+            now[0] += 1 / samples_per_second
+            total += (1024 if second < 6 else 8 * 1024 * 1024) // samples_per_second
+            findings.extend(sample_egress(engine, now, total, encrypted=True))
+    assert [item["kind"] for item in findings] == ["encrypted_egress_spike"]
+    assert findings[0]["evidence"] == {
+        "bytes_delta": 8388608, "interval_seconds": 1.0,
+        "rate_bytes_per_second": 8388608, "baseline_bytes_per_second": 1024,
+        "warmup_intervals": 6,
+    }
+    assert findings[0]["response_authorized"] is False
+
+
+def test_partial_interval_counter_rollback_restores_cold_start(detector):
+    engine, now = detector
+    total = warmup(engine, now, encrypted=True)
+    # A reset can be higher than the window's original byte count.
+    for delta in (4096, 512, 10 * 1024 * 1024, 20 * 1024 * 1024, 30 * 1024 * 1024, 40 * 1024 * 1024):
+        now[0] += 0.25
+        assert not sample_egress(engine, now, total + delta, encrypted=True)
+
+
+def test_reordered_partial_interval_never_moves_counter_anchor(detector):
+    engine, now = detector
+    total = warmup(engine, now, encrypted=True)
+    for offset, delta in ((0.5, 2048), (0.25, 1024), (0.5, 8192)):
+        assert not engine.observe(event("network_egress", ts=now[0] + offset,
+                                        bytes_sent=total + delta, encrypted=True))
+    now[0] += 1
+    assert sample_egress(engine, now, total + 8 * 1024 * 1024, encrypted=True)

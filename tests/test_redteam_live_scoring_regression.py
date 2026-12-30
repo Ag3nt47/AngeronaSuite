@@ -85,15 +85,17 @@ def workspace_tmp_path() -> Path:
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows pinned-file handoff regression")
 @pytest.mark.parametrize(
-    "comprehensive, expected_steps, expected_count, expected_file_count",
-    [(False, 14, 13, 12), (True, 38, 37, 36)],
-    ids=["base", "comprehensive"],
+    "comprehensive, cycles, expected_steps, expected_count, expected_file_count",
+    [(False, 1, 14, 13, 12), (True, 1, 38, 37, 36), (True, 2, 52, 50, 48)],
+    ids=["base", "comprehensive", "two-cycle"],
 )
 def test_live_redteam_marker_custody_allows_verified_containment(
     workspace_tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     live_owned_process_context,
+    capsys,
     comprehensive: bool,
+    cycles: int,
     expected_steps: int,
     expected_count: int,
     expected_file_count: int,
@@ -162,10 +164,13 @@ def test_live_redteam_marker_custody_allows_verified_containment(
             manager, bus, recorder, root, target, timeout=10.0,
             comprehensive=comprehensive,
         )
-        assert lease.readiness["policy_count"] == expected_count
+        # The second cycle repeats base policies. Every occurrence still
+        # needs its own authenticated evidence and verified response.
+        policy_count = 37 if comprehensive else 13
+        assert lease.readiness["policy_count"] == policy_count
         engine.hold_evidence_for_aar()
         assert engine.start(
-            jitter_range=(0.0, 0.0), noise_chance=0.0, complexity=1,
+            jitter_range=(0.0, 0.0), noise_chance=0.0, complexity=cycles,
             campaign=True, comprehensive=comprehensive,
             target_dir=target, validation_lease=lease,
         )
@@ -179,7 +184,7 @@ def test_live_redteam_marker_custody_allows_verified_containment(
             ],
             "guard": guard.operational_snapshot(),
             "combat": combat.response_snapshot(),
-        }  # one is unmonitored
+        }  # one per cycle is unmonitored
 
         expected_paths = {
             os.path.normcase(os.path.abspath(path))
@@ -226,7 +231,7 @@ def test_live_redteam_marker_custody_allows_verified_containment(
                         if type(pid) is int:
                             verified_pids.add(pid)
             if (
-                len(validated) == expected_count
+                len(validated) == policy_count
                 and expected_paths <= verified_paths
                 and expected_pids <= verified_pids
             ):
@@ -240,7 +245,7 @@ def test_live_redteam_marker_custody_allows_verified_containment(
             "missing_terminations": sorted(expected_pids - verified_pids),
             "combat": combat.response_snapshot(),
         }
-        assert len(validated) == expected_count
+        assert len(validated) == policy_count
 
         result = generate_aar(
             root, history_name="redteam_history.json",
@@ -253,7 +258,23 @@ def test_live_redteam_marker_custody_allows_verified_containment(
         report = json.loads((root / "redteam_aar.json").read_text(encoding="utf-8"))
         taxonomy = report["evidence_taxonomy"]
         assert report["coverage_score_eligible"] is True
+        # Aggregate only. Do not put paths, process IDs, bus data or keys in logs.
+        if os.environ.get("ANGERONA_REPORT_TEST_COUNTS") == "1":
+            with capsys.disabled():
+                print("ANGERONA_DRILL_COUNTS " + json.dumps({
+                    "cycles": cycles, "comprehensive": comprehensive,
+                    "denominator": taxonomy["denominator"],
+                    "validated": taxonomy["simulation_contract_validation"]["count"],
+                    "native": taxonomy["native_analytic_detection"]["count"],
+                    "response": taxonomy["successful_response"]["count"],
+                    "unscored": taxonomy["unscored_steps"],
+                }, sort_keys=True))
         assert taxonomy["denominator"] == expected_count
+        assert taxonomy["unscored_steps"] == cycles
+        scored = [row for row in report["verdicts"] if row["category"] == "detection"]
+        for field in ("step_id", "plan_step_id"):
+            assert all(row[field] for row in scored)
+            assert len({row[field] for row in scored}) == expected_count
         assert taxonomy["simulation_contract_validation"]["count"] == expected_count
         assert taxonomy["simulation_contract_validation"]["simulation_only"] is True
         assert taxonomy["successful_response"]["count"] == expected_count, {

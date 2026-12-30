@@ -1,11 +1,24 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.17.3
-Date: 2026-12-29
+Version: 1.17.4
+Date: 2026-12-30
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.17.3 — Version badge, source updates and Apple Silicon CI)
+## LATEST (v1.17.4 — Detector coverage, Red Team evidence and independent replay)
+
+- Read docs/releases/v1.17.4.md for the replay method and validation limits.
+  Report each detector and test set separately. Preserve exclusions, false
+  positives and misses. Independent replay checks reproducibility on those
+  inputs. Field accuracy requires separate evidence.
+- Check the direct parent and child images for SL-OFFICE-SCRIPT. Keep
+  cleartext HTTP advertising identifier findings free of raw identifiers.
+  Transfer volume alone cannot establish authorization.
+- In Red Team and Shark reports, distinguish published observations,
+  verified detections and containment. Keep unmeasured steps visible.
+  Offline marker matches cannot establish a live detection or containment rate.
+
+## PREVIOUS (v1.17.3 — Version badge, source updates and Apple Silicon CI)
 
 - Read docs/releases/v1.17.3.md and docs/github-updates.md. A 1.17.2
   checkout can reject the 76 MB promo video before it receives the fix.

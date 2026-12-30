@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.17.4 — Detection coverage and Red Team evidence (2026-12-30)
+
+- Recognize more document applications and script hosts using structured
+  process fields. Reject lookalikes and command-line mentions.
+- Check explicit cleartext advertising-ID aliases and typed UUIDs, omit raw
+  identifiers and skip unexpanded templates, empty and opted-out values.
+- Accumulate subsecond encrypted traffic samples over a full measurement
+  interval. Keep the six-interval warmup and existing alert thresholds.
+- Retain campaign and execution IDs in signed Red Team verdicts. Exercise
+  repeated steps and verify file observations through the signed recorder.
+  Wait for already accepted recorder writes within the existing report deadline.
+- Publish the [blind replay and limitations](analysis/validation-1.17.4/README.md)
+  and put the video, downloads and capabilities ahead of release news.
+
 ## 1.17.3 — Version badge, source updates and Apple Silicon CI (2026-12-29)
 
 - Show the running version and update phase in a glass badge at the

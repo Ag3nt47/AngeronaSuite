@@ -1,3 +1,17 @@
+**1.17.4 homelab update · December 30, 2026**
+
+For a SentinelLens document alert, check which application started the
+script host and whether the user expected it. For a cleartext advertising
+ID alert, check the destination and the sending process. Keep the identifier
+itself out of shared reports.
+
+In the Red Team after-action report, open **Diagnostics / Explain failures**.
+Check whether the sensor saw the step, whether Angerona verified a detection
+and whether it confirmed containment. A marker can appear in the event
+stream without earning either credit. The [1.17.4 replay notes](releases/v1.17.4.md)
+explain which results an independent reviewer can reproduce offline and
+which still require a live run.
+
 **1.17.3 homelab update · December 29, 2026**
 
 Click the glass badge at the top left to check for updates. The version

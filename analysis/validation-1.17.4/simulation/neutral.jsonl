@@ -1,0 +1,130 @@
+{"id":"neutral-001","text":"Ticket HD-2041 · Open\nThe conference display wakes when the laptop lid closes. It should stay asleep until the next meeting."}
+{"id":"neutral-002","text":"Printer queue status\nNorth alcove   0 waiting   idle\nCopy room      2 waiting   tray 3 empty\nStudio         0 waiting   offline for cleaning"}
+{"id":"neutral-003","text":"loaner_id,asset_type,condition,location\nL-102,dock,good,bin C\nL-271,headset,worn pads,repair shelf"}
+{"id":"neutral-004","text":"Re: icon in the tray\nThat's the backup client. The little blue arrow means it's waiting for the next scheduled copy."}
+{"id":"neutral-005","text":"short note for late shift — room 2B still echoes. Spare microphone in top drawer. Ticket can stay with AV."}
+{"id":"neutral-006","text":"Customer report: “I can see the whole calendar in my browser, but only Mondays on the wall panel.” Resolved after the panel rotated to landscape."}
+{"id":"neutral-007","text":"Help desk handoff | 14:35\nBadge printer replaced. Three test cards printed on scrap stock. Original unit boxed for recycling."}
+{"id":"neutral-008","text":"The portal keeps offering the French keyboard guide when I pick Canadian English. The article itself is fine."}
+{"id":"neutral-009","text":"Status update #2\nReplacement stylus paired at counter. Charging cable still on back order. No follow-up visit needed."}
+{"id":"neutral-010","text":"Knowledge base draft\nWhere did my windows go?\nAn unplugged second display can leave a dialog outside the visible desktop."}
+{"id":"neutral-011","text":"2026-03-09 03:20:04 INFO snapshot=nightly volume=artwork files=16382 state=complete changed=81"}
+{"id":"neutral-012","text":"[display]\nscale=125%\ntheme=system\nreduce_motion=true\naccent=brick-red"}
+{"id":"neutral-013","text":"Filesystem overview, sample workstation\nSystem  42% used\nArchive  76% used\nRemovable media  none mounted"}
+{"id":"neutral-014","text":"Maintenance notes — UPS battery swap\nEstimated downtime was 10 min. Actual downtime was zero. Spare pack returned to stores."}
+{"id":"neutral-015","text":"desk-07 | last check 08:42 | OS updates current | policy refresh pending | next survey Friday"}
+{"id":"neutral-016","text":"service=calendar-sync level=warn msg=\"clock change moved one recurring event\" affected=1 retry=false"}
+{"id":"neutral-017","text":"Build cache cleanup report\nExpired previews  42\nSpace reclaimed  631 MiB\nProjects skipped  2 (in use)"}
+{"id":"neutral-018","text":"CHANGE REVIEW / Storage\nAdditional read-only space for the design archive approved. The annual access review is still due in June."}
+{"id":"neutral-019","text":"{\"pool\":\"west-wing\",\"available\":12,\"in_use\":5,\"reserved\":2,\"maintenance\":1}"}
+{"id":"neutral-020","text":"Certificate inventory · test kitchen display\nRenewal window opens next month. Owner listed as Facilities. No interruption expected."}
+{"id":"neutral-021","text":"Subject: Security exercise room change\nTuesday's tabletop moves upstairs to the library. The room downstairs is booked for interviews."}
+{"id":"neutral-022","text":"## Red team drill — facilitator handbook\nProof copy only. Page 8 has a broken cross-reference to the observer feedback form."}
+{"id":"neutral-023","text":"Course catalog\nSEC 102 | Recognizing phishing | 15 min\nSEC 108 | Reporting a lost device | 10 min\nEnrollments close Friday."}
+{"id":"neutral-024","text":"Feedback from last quarter's blue team workshop: captions were hard to read against the diagram. Please use a solid background for the next recording."}
+{"id":"neutral-025","text":"Meeting minutes: the annual incident response simulation was postponed. The committee will suggest dates after the summer break."}
+{"id":"neutral-026","text":"Could we change the slide heading from 'Attack!' to 'Practice scenario'? New joiners thought the screenshot was a live alert."}
+{"id":"neutral-027","text":"Document history\nv1.3   Added glossary entry for penetration testing\nv1.4   Fixed contrast on cover\nv1.5   Added index"}
+{"id":"neutral-028","text":"Library returns | Information Security for Managers | Tabletop Exercises in Practice | laminated discussion cards (12 of 12)"}
+{"id":"neutral-029","text":"Room request cancelled: Purple Team Exercise Debrief. Reasons given: speaker unavailable, room too small."}
+{"id":"neutral-030","text":"Question on the training portal: Does watching a recording of the cyber drill count toward the annual learning credit?"}
+{"id":"neutral-031","text":"Sign-in help card\nA passkey can have a display name. Naming it after the device makes the list easier to read later."}
+{"id":"neutral-032","text":"Release note draft: the password reset confirmation now fits on screens narrower than 360 pixels. The button label stays on one line."}
+{"id":"neutral-033","text":"access_review.tsv\nrole\tmembers\treviewed\nreport viewer\t18\tyes\nroom scheduler\t4\tpending"}
+{"id":"neutral-034","text":"Visitor Wi-Fi feedback: the welcome screen disappeared during the translation and I couldn't get back to the house rules."}
+{"id":"neutral-035","text":"Audit follow-up 17\nFinding closed. The shared mailbox has a named owner and a quarterly review date. Evidence retained in the records system."}
+{"id":"neutral-036","text":"Security awareness poster source copy\nThink before you click\nTell the help desk if a message looks out of place.\n[illustration pending]"}
+{"id":"neutral-037","text":"QA result — MFA enrollment\nScreen reader announces the same heading twice after the device selection step. Reproduced with the large type preset."}
+{"id":"neutral-038","text":"Meeting note: coordinators prefer a monthly summary of declined invitations. No one needs the full sign-in log for attendance."}
+{"id":"neutral-039","text":"Retention schedule excerpt\nVisitor logs: 30 days\nWorkshop surveys: one term\nBooking summaries: one fiscal year"}
+{"id":"neutral-040","text":"New employee checklist, printed edition. The square next to “Review acceptable use policy” is missing on page 2."}
+{"id":"neutral-041","text":"# Planner 1.8.2\nFixed a one-day shift in all-day events for travellers. Improved keyboard focus after closing the date picker."}
+{"id":"neutral-042","text":"Design review: red warning banners and red team badges share a color. Try an outline on the badges so the two are easier to tell apart."}
+{"id":"neutral-043","text":"search_hint.en = Search by product, tag or owner\nsearch_hint.es = Buscar por producto, etiqueta o responsable"}
+{"id":"neutral-044","text":"{\"experiment\":\"checkout-copy-b\",\"variant\":\"short\",\"impressions\":246,\"completions\":103,\"locale\":\"en-GB\"}"}
+{"id":"neutral-045","text":"Test diary: attachment preview now opens a wide spreadsheet without clipping the last column. Still checking right-to-left layouts."}
+{"id":"neutral-046","text":"Importer validation\nRow 18: empty title\nRow 24: invalid date\n117 rows ready for review."}
+{"id":"neutral-047","text":"Bug P-612 · Minor\nLabel “Payload weight” appears twice in the shipping calculator on tablets. Totals are correct."}
+{"id":"neutral-048","text":"Feature request: let coaches pin two practice drills to the top of the squad page. The list currently sorts by newest edit."}
+{"id":"neutral-049","text":"UI inventory / Alerts\ninfo — slate\nwarning — amber\ncritical — red\nsuccess — teal\nAll four icons need accessible names."}
+{"id":"neutral-050","text":"Decision log | Beta sign-up\nThe invite email will include the project name. Marketing is reviewing the subject line before translation."}
+{"id":"neutral-051","text":"Home rack notes\nTop shelf gets too warm with the glass door closed. Small fan on order. Power meter reads 34 W at idle."}
+{"id":"neutral-052","text":"media library scan 02:14 | albums 118 | missing cover art 7 | duplicate titles 3 | finished in 23 s"}
+{"id":"neutral-053","text":"Weekend project list: label the two old mini PCs, move the photo archive onto the larger disk, find the spare rubber feet."}
+{"id":"neutral-054","text":"[greenhouse]\nsensor=potting-bench\nsample_interval_minutes=15\nunits=celsius\nlow_battery=false"}
+{"id":"neutral-055","text":"Dashboard sketch — Home lab\nRouter uptime / living room temperature / disk usage / last good backup / next recycling day"}
+{"id":"neutral-056","text":"NAS check-in: the mirror finished rebuilding overnight. No unreadable files reported. Old drive goes into the electronics return box."}
+{"id":"neutral-057","text":"Family calendar display\nThe e-ink panel looks best on the bookshelf. Wi-Fi reception there is average but the daily refresh works."}
+{"id":"neutral-058","text":"Print queue: cable comb, two drive trays, corner bracket. Material left on blue spool estimated at 62 g."}
+{"id":"neutral-059","text":"Local weather station · rain gauge history\nSat 0.0 mm\nSun 2.4 mm\nMon 0.3 mm\nOne reading lost during battery change."}
+{"id":"neutral-060","text":"lab notebook, spare laptop\nThe virtual machine with the old drawing app runs smoothly with 4 GB. Clipboard sharing is off by preference."}
+{"id":"neutral-061","text":"After-school league results\nRed Team 3 — Blue Team 2\nPlayer of the match was the red goalkeeper. Next practice includes a passing drill."}
+{"id":"neutral-062","text":"Tool cupboard register\nCordless drill (red) · checked in\nImpact driver · on loan\nSpare battery · charging"}
+{"id":"neutral-063","text":"Safety committee agenda — fire drill timing, accessible exits, replacement maps, volunteers for the assembly point."}
+{"id":"neutral-064","text":"Transcript excerpt\n“Is the red team ready?”\n“Still waiting on two runners.”\n“Then we'll start the relay at half past.”"}
+{"id":"neutral-065","text":"Recipe test 04 · red pepper spread\nGood texture after chilling. The second batch needs less lemon. Team tasting moved to lunchtime."}
+{"id":"neutral-066","text":"Board game errata, page 14: the attack token returns to the box after scoring. The printed example shows it staying on the board."}
+{"id":"neutral-067","text":"Photo captions, sports day\n01 — blue team warm-up\n02 — red team drills on the practice court\n03 — empty bleachers after rain"}
+{"id":"neutral-068","text":"Workshop booking / ceramic studio / hand building\nGlaze samples: iron red, cobalt blue, clear. Firing schedule to follow."}
+{"id":"neutral-069","text":"Field trip inventory: 30 badges, 5 red flags, 5 blue flags, 2 whistles, 1 small first aid kit. Bus leaves after morning assembly."}
+{"id":"neutral-070","text":"Training journal · defensive footwork\nThree rounds at walking pace, then a short water break. Everybody liked the mirror exercise."}
+{"id":"neutral-071","text":"Docs index rebuild complete\npages 384 | anchors 908 | missing links 1\nUnresolved title: Security Drill FAQ (archived)"}
+{"id":"neutral-072","text":"Sample dashboard legend\nA dashed border denotes simulated data. The training environment shares its color scheme with the standard reporting view."}
+{"id":"neutral-073","text":"Editing note: keep “red teaming” lowercase in body text except in the official name of the course. The style guide is inconsistent on this point."}
+{"id":"neutral-074","text":"Caption track review\n00:04:16 The speaker says “breach notification exercise,” but the automatic transcript says “beach vacation exercise.”"}
+{"id":"neutral-075","text":"Annual report footnote: attendance combines the morning and evening sessions of the same security workshop. Each attendee counts once."}
+{"id":"neutral-076","text":"Help article print preview\nRelated reading\n• What is a phishing simulation?\n• How do I ask for an accessible format?\n• Learning records"}
+{"id":"neutral-077","text":"doc_id,title,review_state\nKB-88,Data recovery drill checklist,expired\nKB-92,Workstation ergonomics,approved"}
+{"id":"neutral-078","text":"Localization memory\nsource = Incident response training\ntranslation = Formation à la réponse aux incidents\nstatus = reviewed"}
+{"id":"neutral-079","text":"PDF tagging review — pages 2 and 3 of the tabletop drill workbook have no reading order. Cover and contents are fine."}
+{"id":"neutral-080","text":"Red-team exercise survey, draft question 6\nHow useful was the closing discussion?\nVery useful / Somewhat useful / Unsure / Skipped discussion"}
+{"id":"neutral-081","text":"08:21:54.022  INFO  audio device connected\n08:21:54.051  INFO  output changed to Meeting Room Speaker\n08:21:55.403  WARN  microphone muted by hardware switch"}
+{"id":"neutral-082","text":"From the print room: file names with an ampersand still display as &amp; on the pickup screen. Job itself prints normally."}
+{"id":"neutral-083","text":"Worker summary #51\nPreview tiles generated 309\nAlready current 94\nUnsupported type 2\nElapsed 00:01:23"}
+{"id":"neutral-084","text":"<notice lang=\"en\"><title>Planned downtime</title><body>The room booking system will be unavailable during lunch.</body></notice>"}
+{"id":"neutral-085","text":"// UI test notes from yesterday\nThe new spinner never appeared on fast connections. The slow connection preset showed it for about a second."}
+{"id":"neutral-086","text":"TRACKING EXPORT — local demo\nParcel A | sorted | 09:16\nParcel B | awaiting pickup | —\nParcel C | delivered | 11:08"}
+{"id":"neutral-087","text":"Resumen de soporte: se resolvieron cinco consultas sobre el calendario compartido y queda pendiente una sobre la impresora."}
+{"id":"neutral-088","text":"weekly_digest: true\nquiet_hours: '21:00–07:00'\nchannels:\n  mail: enabled\n  desktop: muted"}
+{"id":"neutral-089","text":"…continued from previous page\n   4.1 Loan period ................................ 12\n   4.2 Accidental damage ......................... 13\n   4.3 Returning accessories ..................... 13"}
+{"id":"neutral-090","text":"watch battery low"}
+{"id":"neutral-091","text":"Office move / floor 3\nThe whiteboard and two short cabinets fit through the lift. Facilities will measure the large conference table next week."}
+{"id":"neutral-092","text":"Procurement comparison\nStandard sleeves fit the 13-inch models. The reinforced option has a longer warranty, but no handle."}
+{"id":"neutral-093","text":"Availability review: the monthly backup restore rehearsal took 27 minutes. The sample folder contained only test photos and a blank spreadsheet."}
+{"id":"neutral-094","text":"FY planning note — proposed budget lines include endpoint protection renewals, two accessibility audits, and facilitator fees for a security tabletop."}
+{"id":"neutral-095","text":"Mailroom training set: four empty envelopes stamped SAMPLE, two mock shipping labels, a plastic badge holder. Nothing to post."}
+{"id":"neutral-096","text":"Copy for system status page\nSome users saw stale inventory counts for about eight minutes. Counts refreshed automatically after the backlog cleared."}
+{"id":"neutral-097","text":"Minutes / change advisory group\nThe help center refresh was approved unanimously. The discussion about remote support hours continues next week."}
+{"id":"neutral-098","text":"On-call rota note: the west desk will cover both buildings during the staff exercise. Regular walk-ins resume at 15:00."}
+{"id":"neutral-099","text":"Review queue\n[done] Replace old screenshots in the onboarding guide\n[open] Add alt text for the emergency contact tree\n[open] Confirm training dates"}
+{"id":"neutral-100","text":"Lost property log — one unmarked tablet stand, one blue charging lead, one sealed packet of screen wipes. Items kept at reception."}
+{"id":"neutral-101","process":{"name":"notepad.exe","cmdline":"… \"C:\\Training\\Red Team Drill - copy edits.txt\""}}
+{"id":"neutral-102","process":{"name":"soffice.bin","cmdline":"… \"/home/demo/Documents/Room bookings.ods\""}}
+{"id":"neutral-103","process":{"name":"Preview","cmdline":"… \"/Users/Shared/Training/Incident Response Tabletop.pdf\""}}
+{"id":"neutral-104","process":{"name":"explorer.exe","cmdline":"… \"D:\\Library\\Workshop handouts\\Security awareness\""}}
+{"id":"neutral-105","process":{"name":"firefox","cmdline":"… \"about:preferences#general\""}}
+{"id":"neutral-106","process":{"name":"TextEdit","cmdline":"… \"/Users/Shared/Notes/Home lab shopping list.rtf\""}}
+{"id":"neutral-107","process":{"name":"AcroRd32.exe","cmdline":"… \"C:\\Public\\Courses\\Phishing simulation FAQ.pdf\""}}
+{"id":"neutral-108","process":{"name":"winword.exe","cmdline":"… \"D:\\Sport\\Red Team Practice Drills.docx\""}}
+{"id":"neutral-109","process":{"name":"gnome-text-editor","cmdline":"… \"/home/demo/notes/backup-restore-rehearsal.md\""}}
+{"id":"neutral-110","process":{"name":"POWERPNT.EXE","cmdline":"… \"C:\\Orientation\\Reporting a lost badge.pptx\""}}
+{"id":"neutral-111","process":{"name":"PrintQueueUI.exe","cmdline":"… [queue: Copy room duplex] [jobs: 3]"}}
+{"id":"neutral-112","process":{"name":"CalendarAgent","cmdline":"… [background, local calendars]"}}
+{"id":"neutral-113","process":{"name":"spoolsv.exe","cmdline":"[no arguments recorded]"}}
+{"id":"neutral-114","process":{"name":"HelpDeskTray.exe","cmdline":"… \"Ticket HD-705 – docking station display\""}}
+{"id":"neutral-115","process":{"name":"software-center","cmdline":"… \"Installed applications\""}}
+{"id":"neutral-116","process":{"name":"System Settings","cmdline":"… \"Accessibility\""}}
+{"id":"neutral-117","process":{"name":"backup-monitor","cmdline":"… [nightly photos] [idle]"}}
+{"id":"neutral-118","process":{"name":"TicketViewer.exe","cmdline":"… \"C:\\Support\\Samples\\Password reset screen-reader feedback.pdf\""}}
+{"id":"neutral-119","process":{"name":"virt-manager","cmdline":"… \"Drawing workstation (local)\""}}
+{"id":"neutral-120","process":{"name":"disk-usage-analyzer","cmdline":"… \"/media/archive/Family Pictures\""}}
+{"id":"neutral-121","process":{"name":"Music","cmdline":"… \"/Users/Shared/Recordings/Bird feeder.m4a\""}}
+{"id":"neutral-122","process":{"name":"photos.exe","cmdline":"… \"E:\\Sports Day\\Red Team - warm up.jpg\""}}
+{"id":"neutral-123","process":{"name":"vlc","cmdline":"… \"/media/workshops/First aid drill - captions review.mp4\""}}
+{"id":"neutral-124","process":{"name":"inkscape","cmdline":"… \"/home/demo/designs/alert-banner-icons.svg\""}}
+{"id":"neutral-125","process":{"name":"EXCEL.EXE","cmdline":"… \"D:\\Office\\Inventory\\Loaner checkout - sample.xlsx\""}}
+{"id":"neutral-126","process":{"name":"gnome-calculator","cmdline":"[desktop launch, no arguments]"}}
+{"id":"neutral-127","process":{"name":"evince","cmdline":"… \"/home/demo/Reading/Purple Team Exercise Survey.pdf\""}}
+{"id":"neutral-128","process":{"name":"label-maker","cmdline":"… \"Home rack shelf labels\""}}
+{"id":"neutral-129","process":{"name":"file-roller","cmdline":"… \"/home/demo/Downloads/Product brochures.zip\""}}
+{"id":"neutral-130","process":{"name":"DashboardKiosk.exe","cmdline":"… \"Greenhouse – temperature and humidity\""}}

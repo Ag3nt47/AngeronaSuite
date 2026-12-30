@@ -1,0 +1,1384 @@
+{
+  "expected_positive": 58,
+  "independent_controls": {
+    "counts": {
+      "process": 30,
+      "text": 100
+    },
+    "false_positives": 0,
+    "rows": [
+      {
+        "flagged": false,
+        "id": "neutral-001",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-002",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-003",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-004",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-005",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-006",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-007",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-008",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-009",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-010",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-011",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-012",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-013",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-014",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-015",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-016",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-017",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-018",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-019",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-020",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-021",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-022",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-023",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-024",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-025",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-026",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-027",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-028",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-029",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-030",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-031",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-032",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-033",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-034",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-035",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-036",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-037",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-038",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-039",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-040",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-041",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-042",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-043",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-044",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-045",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-046",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-047",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-048",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-049",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-050",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-051",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-052",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-053",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-054",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-055",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-056",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-057",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-058",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-059",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-060",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-061",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-062",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-063",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-064",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-065",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-066",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-067",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-068",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-069",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-070",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-071",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-072",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-073",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-074",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-075",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-076",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-077",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-078",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-079",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-080",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-081",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-082",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-083",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-084",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-085",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-086",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-087",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-088",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-089",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-090",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-091",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-092",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-093",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-094",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-095",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-096",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-097",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-098",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-099",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-100",
+        "kind": "text"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-101",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-102",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-103",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-104",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-105",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-106",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-107",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-108",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-109",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-110",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-111",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-112",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-113",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-114",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-115",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-116",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-117",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-118",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-119",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-120",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-121",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-122",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-123",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-124",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-125",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-126",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-127",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-128",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-129",
+        "kind": "process"
+      },
+      {
+        "flagged": false,
+        "id": "neutral-130",
+        "kind": "process"
+      }
+    ],
+    "sha256_lf": "1e7e45c5ae7826fab7b3ba5cfdb1eecc6e3990954a5e0be6a51b5c89a97da70c"
+  },
+  "live_catch_rate": null,
+  "live_containment_rate": null,
+  "plan": {
+    "auto_remediate": true,
+    "campaign": true,
+    "complexity": 2,
+    "comprehensive": true,
+    "intensity": "Medium",
+    "run_redteam": true,
+    "run_shark": true
+  },
+  "red_team": {
+    "aar": {
+      "analytic_credit": 0,
+      "attributed_observations": 50,
+      "authenticated_observations": 0,
+      "containment_credit": 0
+    },
+    "excluded": {
+      "unmonitored": 2
+    },
+    "expected_positive": 50,
+    "false_positives": 0,
+    "false_positives_by_kind": {},
+    "inputs": {
+      "file": 48,
+      "process": 2
+    },
+    "matched_steps": 50,
+    "negative_controls": 50,
+    "repeat_scan_events": 0,
+    "steps": [
+      {
+        "expected": [
+          "T1566.001"
+        ],
+        "id": "RTP1-C01-INITIAL_ACCESS",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1566.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1190"
+        ],
+        "id": "RTP2-C01-PUBLIC_FACING_APP",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1190"
+        ]
+      },
+      {
+        "expected": [
+          "T1087"
+        ],
+        "id": "RTP2-C01-ACCOUNT_DISCOVERY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1087"
+        ]
+      },
+      {
+        "expected": [
+          "T1046"
+        ],
+        "id": "RTP2-C01-NETWORK_SERVICE_DISCOVERY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1046"
+        ]
+      },
+      {
+        "expected": [
+          "T1049"
+        ],
+        "id": "RTP2-C01-NETWORK_CONNECTIONS_DISCOVERY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1049"
+        ]
+      },
+      {
+        "expected": [
+          "T1518"
+        ],
+        "id": "RTP2-C01-SOFTWARE_DISCOVERY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1518"
+        ]
+      },
+      {
+        "expected": [
+          "T1003"
+        ],
+        "id": "RTP1-C01-CREDENTIAL_ACCESS",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1003"
+        ]
+      },
+      {
+        "expected": [
+          "T1555"
+        ],
+        "id": "RTP2-C01-CREDENTIAL_STORE",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1555"
+        ]
+      },
+      {
+        "expected": [
+          "T1552.001"
+        ],
+        "id": "RTP2-C01-UNSECURED_CREDENTIALS",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1552.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1204.002"
+        ],
+        "id": "RTP2-C01-USER_EXECUTION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1204.002"
+        ]
+      },
+      {
+        "expected": [
+          "T1059"
+        ],
+        "id": "RTP1-C01-RANDOM_PROCESSES",
+        "kind": "process",
+        "matched": true,
+        "observed": [
+          "T1059"
+        ]
+      },
+      {
+        "expected": [
+          "T1548.002"
+        ],
+        "id": "RTP1-C01-PRIVILEGE_ESCALATION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1548.002"
+        ]
+      },
+      {
+        "expected": [
+          "T1068"
+        ],
+        "id": "RTP2-C01-EXPLOITATION_PRIVILEGE",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1068"
+        ]
+      },
+      {
+        "expected": [
+          "T1547.001"
+        ],
+        "id": "RTP1-C01-REGISTRY_RUNKEY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1547.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1053.005"
+        ],
+        "id": "RTP1-C01-SCHEDULED_TASK",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1053.005"
+        ]
+      },
+      {
+        "expected": [
+          "T1546.003"
+        ],
+        "id": "RTP1-C01-WMI_PERSISTENCE",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1546.003"
+        ]
+      },
+      {
+        "expected": [
+          "T1136.001"
+        ],
+        "id": "RTP2-C01-CREATE_ACCOUNT",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1136.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1505.003"
+        ],
+        "id": "RTP2-C01-WEB_SHELL",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1505.003"
+        ]
+      },
+      {
+        "expected": [
+          "T1574.002"
+        ],
+        "id": "RTP2-C01-DLL_SIDE_LOADING",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1574.002"
+        ]
+      },
+      {
+        "expected": [
+          "T1070"
+        ],
+        "id": "RTP1-C01-DEFENSE_EVASION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1070"
+        ]
+      },
+      {
+        "expected": [
+          "T1027"
+        ],
+        "id": "RTP2-C01-OBFUSCATED_FILES",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1027"
+        ]
+      },
+      {
+        "expected": [
+          "T1036"
+        ],
+        "id": "RTP2-C01-MASQUERADING",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1036"
+        ]
+      },
+      {
+        "expected": [
+          "T1562.001"
+        ],
+        "id": "RTP2-C01-IMPAIR_DEFENSES",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1562.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1021.002"
+        ],
+        "id": "RTP1-C01-LATERAL_MOVEMENT",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1021.002"
+        ]
+      },
+      {
+        "expected": [
+          "T1021.001"
+        ],
+        "id": "RTP2-C01-REMOTE_DESKTOP",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1021.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1047"
+        ],
+        "id": "RTP2-C01-WMI_LATERAL",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1047"
+        ]
+      },
+      {
+        "expected": [
+          "T1071"
+        ],
+        "id": "RTP1-C01-C2_BEACON",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1071"
+        ]
+      },
+      {
+        "expected": [
+          "T1105"
+        ],
+        "id": "RTP2-C01-TOOL_TRANSFER",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1105"
+        ]
+      },
+      {
+        "expected": [
+          "T1572"
+        ],
+        "id": "RTP2-C01-PROTOCOL_TUNNELING",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1572"
+        ]
+      },
+      {
+        "expected": [
+          "T1119"
+        ],
+        "id": "RTP2-C01-AUTOMATED_COLLECTION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1119"
+        ]
+      },
+      {
+        "expected": [
+          "T1005"
+        ],
+        "id": "RTP2-C01-LOCAL_DATA",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1005"
+        ]
+      },
+      {
+        "expected": [
+          "T1074"
+        ],
+        "id": "RTP1-C01-EXFIL_STAGING",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1074"
+        ]
+      },
+      {
+        "expected": [
+          "T1041"
+        ],
+        "id": "RTP2-C01-EXFIL_C2",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1041"
+        ]
+      },
+      {
+        "expected": [
+          "T1567"
+        ],
+        "id": "RTP2-C01-EXFIL_WEB_SERVICE",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1567"
+        ]
+      },
+      {
+        "expected": [
+          "T1486"
+        ],
+        "id": "RTP1-C01-RANSOMWARE_CANARY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1486"
+        ]
+      },
+      {
+        "expected": [
+          "T1490"
+        ],
+        "id": "RTP2-C01-INHIBIT_RECOVERY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1490"
+        ]
+      },
+      {
+        "expected": [
+          "T1485"
+        ],
+        "id": "RTP1-C01-DATA_DESTRUCTION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1485"
+        ]
+      },
+      {
+        "expected": [
+          "T1566.001"
+        ],
+        "id": "RTP1-C02-INITIAL_ACCESS",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1566.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1003"
+        ],
+        "id": "RTP1-C02-CREDENTIAL_ACCESS",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1003"
+        ]
+      },
+      {
+        "expected": [
+          "T1059"
+        ],
+        "id": "RTP1-C02-RANDOM_PROCESSES",
+        "kind": "process",
+        "matched": true,
+        "observed": [
+          "T1059"
+        ]
+      },
+      {
+        "expected": [
+          "T1548.002"
+        ],
+        "id": "RTP1-C02-PRIVILEGE_ESCALATION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1548.002"
+        ]
+      },
+      {
+        "expected": [
+          "T1547.001"
+        ],
+        "id": "RTP1-C02-REGISTRY_RUNKEY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1547.001"
+        ]
+      },
+      {
+        "expected": [
+          "T1053.005"
+        ],
+        "id": "RTP1-C02-SCHEDULED_TASK",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1053.005"
+        ]
+      },
+      {
+        "expected": [
+          "T1546.003"
+        ],
+        "id": "RTP1-C02-WMI_PERSISTENCE",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1546.003"
+        ]
+      },
+      {
+        "expected": [
+          "T1070"
+        ],
+        "id": "RTP1-C02-DEFENSE_EVASION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1070"
+        ]
+      },
+      {
+        "expected": [
+          "T1021.002"
+        ],
+        "id": "RTP1-C02-LATERAL_MOVEMENT",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1021.002"
+        ]
+      },
+      {
+        "expected": [
+          "T1071"
+        ],
+        "id": "RTP1-C02-C2_BEACON",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1071"
+        ]
+      },
+      {
+        "expected": [
+          "T1074"
+        ],
+        "id": "RTP1-C02-EXFIL_STAGING",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1074"
+        ]
+      },
+      {
+        "expected": [
+          "T1486"
+        ],
+        "id": "RTP1-C02-RANSOMWARE_CANARY",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1486"
+        ]
+      },
+      {
+        "expected": [
+          "T1485"
+        ],
+        "id": "RTP1-C02-DATA_DESTRUCTION",
+        "kind": "file",
+        "matched": true,
+        "observed": [
+          "T1485"
+        ]
+      }
+    ],
+    "unassigned_events": 0
+  },
+  "scope": "Passive Purple Guard observations and Shark byte-rule checks only. No host sensors, authenticated run, network check or response.",
+  "shark": {
+    "benign_note_matches": [],
+    "classifications": [
+      {
+        "all_expected_rules": true,
+        "cycle": 1,
+        "inputs": [
+          "pdf-text"
+        ],
+        "operation": "initial_access",
+        "rules": [
+          [
+            "EICAR_Test_File"
+          ]
+        ]
+      },
+      {
+        "all_expected_rules": true,
+        "cycle": 1,
+        "inputs": [
+          "text",
+          "text"
+        ],
+        "operation": "simulated_persistence",
+        "rules": [
+          [
+            "EICAR_Test_File"
+          ],
+          [
+            "EICAR_Test_File"
+          ]
+        ]
+      },
+      {
+        "all_expected_rules": true,
+        "cycle": 1,
+        "inputs": [
+          "driver"
+        ],
+        "operation": "simulated_byovd",
+        "rules": [
+          [
+            "Angerona_BYOVD_Probe"
+          ]
+        ]
+      },
+      {
+        "all_expected_rules": null,
+        "cycle": 1,
+        "inputs": [],
+        "operation": "exfiltration",
+        "rules": []
+      },
+      {
+        "all_expected_rules": null,
+        "cycle": 2,
+        "inputs": [],
+        "operation": "exfiltration",
+        "rules": []
+      },
+      {
+        "all_expected_rules": true,
+        "cycle": 2,
+        "inputs": [
+          "driver"
+        ],
+        "operation": "simulated_byovd",
+        "rules": [
+          [
+            "Angerona_BYOVD_Probe"
+          ]
+        ]
+      },
+      {
+        "all_expected_rules": true,
+        "cycle": 2,
+        "inputs": [
+          "html"
+        ],
+        "operation": "initial_access",
+        "rules": [
+          [
+            "EICAR_Test_File"
+          ]
+        ]
+      },
+      {
+        "all_expected_rules": true,
+        "cycle": 2,
+        "inputs": [
+          "text"
+        ],
+        "operation": "simulated_persistence",
+        "rules": [
+          [
+            "EICAR_Test_File"
+          ]
+        ]
+      }
+    ],
+    "excluded": {
+      "resilience": 1,
+      "unmonitored": 2
+    },
+    "expected_positive": 8,
+    "false_positives": 0,
+    "file_inputs": 7,
+    "file_steps": 6,
+    "file_steps_matching_all_rules": 6,
+    "negative_controls": 7,
+    "negative_rule_matches": [
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      []
+    ],
+    "network_steps_untested": 2,
+    "rules_sha256_lf": "364a681240f8e1c15a2e1c049d6109af2aa3e8f07a9c0bec7bd8aa52eef7d381",
+    "unmeasured": [
+      {
+        "cycle": 1,
+        "operation": "exfiltration"
+      },
+      {
+        "cycle": 2,
+        "operation": "exfiltration"
+      }
+    ],
+    "yara_x": "1.19.0"
+  },
+  "shark_seed": 0,
+  "version": "1.17.4"
+}

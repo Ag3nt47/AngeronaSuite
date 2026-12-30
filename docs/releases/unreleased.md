@@ -1,6 +1,8 @@
-# Unreleased changes after 1.17.3
+# Desktop and local AI changes between 1.17.3 and 1.17.4
 
-This main-branch update follows the [1.17.3 source notes](v1.17.3.md). Native Windows validation and packaged release approval are pending.
+These changes followed the [1.17.3 source update](v1.17.3.md). See the
+[1.17.4 source notes](v1.17.4.md) for detector coverage, Red Team evidence
+and replay. Native Windows validation and packaged release approval are pending.
 
 ## Operator changes
 

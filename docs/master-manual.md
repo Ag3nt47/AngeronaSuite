@@ -2,13 +2,27 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.17.3** · **29 December 2026**
+Current source maintenance **1.17.4** · **30 December 2026**
 
-[Latest 1.17.3 source companion](releases/v1.17.3.md) · [1.17.2 source preview](releases/v1.17.2.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.17.4 source companion](releases/v1.17.4.md) · [1.17.3 source preview](releases/v1.17.3.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
 The Word/PDF manual covers **1.15.0** · **9 November 2026**. The readable export of that edition follows the source notes below. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
+
+**1.17.4 homelab update · December 30, 2026**
+
+For a SentinelLens document alert, check which application started the
+script host and whether the user expected it. For a cleartext advertising
+ID alert, check the destination and the sending process. Keep the identifier
+itself out of shared reports.
+
+In the Red Team after-action report, open **Diagnostics / Explain failures**.
+Check whether the sensor saw the step, whether Angerona verified a detection
+and whether it confirmed containment. A marker can appear in the event
+stream without earning either credit. The [1.17.4 replay notes](releases/v1.17.4.md)
+explain which results an independent reviewer can reproduce offline and
+which still require a live run.
 
 **1.17.3 homelab update · December 29, 2026**
 

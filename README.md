@@ -2,67 +2,191 @@
 
 # Angerona Security Suite
 
-Angerona is an open-source security suite combining endpoint detection and
-response (EDR), network detection and response (NDR), and security orchestration,
-automation, and response (SOAR) for local monitoring, investigation and governed
-incident response.
+Angerona brings endpoint detection and response (EDR), network detection and
+response (NDR), and security orchestration, automation, and response (SOAR)
+to a local desktop. Investigate alerts, scan files, follow a process tree
+and review a proposed response from one dashboard.
 
-Its desktop dashboard connects host and network evidence, spyware scans,
-defensive validation and policy-controlled actions. Available sensors and
-response capabilities depend on the platform, configuration and installed
-authority.
-
-Built for home labs, defenders, researchers, and security engineering portfolios.
-The suite runs deterministic checks locally and offers optional local AI to
-explain evidence and propose next steps.
+Built for home labs and security research. Core checks run locally. Optional
+AI explains findings. Sensor coverage and permission to act depend on your
+platform and installation.
 
 [![CI](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/ci.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/ci.yml)
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Current source preview: 1.17.3** · [Maintenance release notes](docs/releases/v1.17.3.md)
+**Source preview 1.17.4** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1174) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
 
-**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1173)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1173)**
+<a id="see-angerona-in-action"></a>
 
-[Measured results](#measured-results) · [Latest changes on main](#desktop-and-local-ai-on-main) · [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
+## Video overview
 
-**Homelab update 1.17.3** · [Validation](docs/releases/v1.17.3.md#validation) · [1.16.3 walkthrough checks](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
+[![Angerona promotional video: a quick feature tour, then a simulated breach with synthetic data and no host actions](docs/media/promo/angerona-promo-poster.png)](docs/media/promo/angerona-promo.mp4)
 
-## Desktop and local AI on main
+[Watch on YouTube](https://youtu.be/STuzIoArZh4) · [Download the narrated tour](docs/media/promo/angerona-promo.mp4) (3½ minutes, 73 MiB) · [30-second preview](docs/media/promo/angerona-promo-preview.gif) · [Captions](docs/media/promo/angerona-promo.en.srt)
 
-**Choose your workspace.** Open **Settings → General → Appearance** or the
-setup wizard to try GlassOS, Retro '84 or Netrunner from Consilium. The
-original Modern Cyber, Retro CRT Terminal and Dark Slate choices are still
-available. Pick a swatch and save. The current theme and custom accent stay
-in place until you change them.
+The video follows a simulated breach using synthetic data. No host actions
+take place. [Follow the walkthrough](docs/video-walkthrough.md) or open
+**Help → Take the interactive tour**. [View screenshots](#more-application-views)
+or [play the title animation](assets/angerona-intro.gif).
 
-| GlassOS | Retro '84 | Netrunner |
+## Downloads
+
+[Download the current source ZIP](https://github.com/Ag3nt47/AngeronaSuite/archive/refs/heads/main.zip) ·
+[Release downloads](https://github.com/Ag3nt47/AngeronaSuite/releases)
+
+### Choose your installation
+
+| Platform and purpose | Start here | Authority and availability |
 | --- | --- | --- |
-| ![GlassOS settings with blue glass panels](docs/media/themes/glass.png) | ![Retro 84 settings with violet panels and pink borders](docs/media/themes/retro84.png) | ![Netrunner settings with dark panels and cyan details](docs/media/themes/netrunner.png) |
+| Windows signed installed release | [Check Releases for an accepted signed package](https://github.com/Ag3nt47/AngeronaSuite/releases) | Use an available trusted-publisher `Angerona-<version>-win64.msix` and its adjacent SHA-256 file. It needs no Python or terminal setup. Signed Protect, native service acceptance and clean-VM release gates remain separate requirements. |
+| Windows source development | [Clone this repository](https://github.com/Ag3nt47/AngeronaSuite), then run `Install-Angerona.bat` as your ordinary user | Unelevated Observe/development in Chill Mode. Source startup cannot create signed installed Protect authority. |
+| macOS 14+ source | [Start-Angerona-macOS.command](Start-Angerona-macOS.command) | Observe preview; Intel, Apple Silicon and Rosetta detection. [Prerequisites](docs/NATIVE_INSTALL.md). |
+| Intel macOS 13 source development | [Start-Angerona-macOS.command](Start-Angerona-macOS.command) | Explicitly unsupported Observe/test build. The guided launcher offers compensating pinned YARA-X and cryptography source builds; it never claims installed Protect authority. [Limits and prerequisites](docs/NATIVE_INSTALL.md#intel-macos-13-ventura-unsupported-development-path). |
+| Linux source | [Start-Angerona-Linux.sh](Start-Angerona-Linux.sh) | Observe with optional explicitly configured eBPF. [Prerequisites and native scope](docs/NATIVE_INSTALL.md). |
 
-*Settings overview, captured offscreen with an isolated Qt test profile.
-The native themes use local fonts and painted effects.*
+<details>
+<summary>Estimated download and disk space</summary>
 
-- **Find a setting.** Search for “USB PIN”, “live debug” or “Netrunner”.
-  Enter navigates without saving. The Overview table shows what each area
-  controls and when saved changes apply.
-- **Ask ARIA.** Type `security guide`, `Ollama offline` or `review an alert`
-  for an immediate local checklist. These exact matches require no model.
-  For optional AI Triage explanations, critical events go first. The original
-  evidence remains available even when an explanation is skipped.
-- **Review with Consilium.** The approved `angerona_read` analysis operation
-  returns aggregate counts and coverage limits from a bounded sample.
-  It cannot authorize containment. Review the [local consent and data
-  sharing rules](docs/operator-review.md) before pairing.
-- **Check module health.** A failed binding holds the affected module out
-  of the runnable set. Inspect the reported stage and verify recovery
-  before relying on that module.
+These planning ranges cover the app and
+its runtime in decimal gigabytes (GB). Optional models, accumulated security data
+and separate installation staging require additional space.
 
-See the [source changes after 1.17.3](docs/releases/unreleased.md) for
-implementation details and validation limits. An update to main does
-not install a signed desktop package.
+| Installation | Estimated first download | Estimated app/runtime disk use |
+| --- | --- | --- |
+| Windows signed package, when available | Pending a measured release build; use the accepted asset's listed size | Pending measurement; allow several GB for separate runtime extraction and installation/upgrade staging |
+| Windows source setup | 0.35–0.60 GB | 1–2 GB |
+| macOS source setup | 0.50–0.75 GB | 1.5–3 GB |
+| Linux source setup | 0.30–0.50 GB | 1–2 GB |
+
+</details>
+
+<a id="suite-at-a-glance"></a>
+
+## Capabilities
+
+| Task | Tools and coverage |
+| --- | --- |
+| Monitor a device | Follow processes, files, persistence, identity and removable media. [Check module health](#check-module-health) for gaps. |
+| Inspect the network | Review connections, protocol activity, wireless changes and beacon patterns using available sensors. |
+| Scan files and devices | Use Scan Center, YARA, memory checks, [SpywareGuard](docs/spyware-guard.md) and the [Mini Scanner companion](docs/mini-scanner.md). |
+| Investigate a case | Follow evidence through SentinelLens, MITRE ATT&CK, breach timelines and [after-action reports](docs/security-flow.md). |
+| Review a response | Use the SOAR queue for target-specific actions and available rollback. Managed lockdown requires installed authority. |
+| Validate defenses | Run fixed inert Red Team checks. Review observations, authenticated detections and verified containment separately. |
+| Customize the suite | Review [rules and playbooks](docs/rules-playbooks.md), [tool adapters](docs/zero-breach-toolkit.md), [desktop themes and local AI](#desktop-and-local-ai-on-main). |
+
+Static discovery includes **86 modules**. Declared platforms, modes, dependencies,
+response authority and actual live coverage differ.
+[Capability register](ANGERONA_CAPABILITIES.md) ·
+[Complete built-in source inventory](docs/security-flow.md#built-in-capability-source-inventory).
+
+<details>
+<summary>More about modules, governance and recovery</summary>
+
+- **Endpoint evidence:** process, file, memory, identity, persistence and
+  removable-media observations, with explicit missing or stale coverage.
+- **Network visibility:** connection, protocol, wireless, ARP and beacon
+  analysis through the available platform sensors.
+- **Scans and detection:** Scan Center, YARA matching, memory-injection checks,
+  behavioral rules and correlated exposure or tradecraft evidence.
+- **Investigation and forensics:** SentinelLens graphs, MITRE ATT&CK technique
+  and evidence views, cases, timelines and supported captures connect observations.
+- **Governed response.** SOAR queues supported quarantine, process and network
+  actions for specific targets under policy and records outcomes and available
+  undo actions.
+- **SpywareGuard:** surveillanceware evidence review and governed response,
+  subject to its published preview and platform prerequisites.
+- **GitHub Tools:** daily maintained-repository checks, suggested compatible
+  adapters, pinned scanners, source review, self-checks, editable copies,
+  managed uninstall/revert and credits.
+- **Rules & Playbooks:** review and batch-import compatible YARA data and
+  declarative SOAR tactics; validate, sample-test, activate and roll back.
+- **Suite Map · 3D:** orbit, zoom and select modules, EventBus, drives,
+  host-visible devices and observed endpoints, then open their owning controls.
+- **Spyware Scan:** selected native and toolkit checks with priority, resource
+  and privilege-coverage controls; unavailable collection remains visible.
+- **Breach review:** qualified native evidence, persistent case visibility and
+  Investigate/Trace/Isolate/Patch/Kill next steps with explicit action holds.
+  Managed network lockdown and Lift require the accepted installed authority.
+- **Integrity and provenance:** source, model, audit, IPC and enrolled UGCAP
+  checks; independent witness authority requires its own deployment.
+- **Independent Red Team:** a separate tool window runs fixed inert probes
+  while Core retains detector validation, response policy and report authority.
+  Native evidence and exact enrolled canary proofs govern credited actions.
+- **Optional AI:** local Ollama explanations and manual sanitized preview/Send
+  assist review; model text has no response authority.
+- **Operations and recovery:** resource controls, watchdogs, storage warnings,
+  component heartbeat EKGs, safe startup alternatives and preserved-edit recovery
+  decisions.
+- **Integration and review:** module contracts, optional intelligence/fleet/SIEM
+  connections and bounded read-only Live AI Review.
+
+</details>
+
+## What's new in 1.17.4
+
+- **Red Team reports** identify each occurrence in a repeated or shuffled
+  campaign. Before reading the ledger, the session waits for the recorder
+  to finish its last batch within the existing deadline.
+- **SentinelLens** recognizes more direct document-to-script launches across
+  Windows, macOS and Linux telemetry formats.
+- **SpywareGuard** checks more cleartext advertising-ID fields, filters empty
+  and opted-out values, and accumulates encrypted traffic from fast collectors.
+- **Desktop and AI** include three Consilium themes, settings search and
+  ARIA checklists that work without a running model.
+
+[Release notes](docs/releases/v1.17.4.md) · [Changelog](CHANGELOG.md) · [Updating from 1.17.2](docs/github-updates.md#moving-from-1172) · [Development status](#current-development-v1174)
 
 ## Measured results
+
+### Red Team validation
+
+The [isolated file test](tests/test_guard_file_pipeline.py) verified **48/48**
+file markers through Purple Guard, the signed bus, the recorder and the report
+evaluator. None of **48 controls** triggered. A repeat scan added zero events.
+Releasing the lease removed all 48 validation credits. This Linux test
+supplied empty process inventory, left the two process checks unmeasured
+and ran no response worker.
+
+A separate [passive replay](analysis/validation-1.17.4/simulation/observations.json)
+observed **50/50** planned Red Team inputs, including two synthetic process
+records. Those observations earned **zero** authenticated detections. Shark
+matched all six file checks. Its two network checks remain unmeasured.
+There were no alerts on 50 paired Red Team controls, seven Shark controls or
+[130 independent benign inputs](analysis/validation-1.17.4/simulation/neutral.jsonl).
+
+The [previous Windows run](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52699218736/job/163094408399)
+passed the authenticated **13/13 base** and **37/37 comprehensive** one-cycle
+simulation checks and their response assertions on 1.17.3. These overlap.
+The 1.17.4 [Windows regression](tests/test_redteam_live_scoring_regression.py)
+also requires a two-cycle **50-check** run. The test exercises inert markers
+and owned test processes. It cannot establish a field catch rate.
+
+### Detection on unseen telemetry
+
+On the [sealed set](analysis/validation-1.17.4/detection/sealed-1.17.4.json),
+recall rose from **14.67% to 50.67%**, below the 90% target. Precision was
+**38/39 (97.44%)**. Of 37 misses, 30 were encrypted transfers. The input
+provides byte counts and timing without the destination or permission to
+send. The only false alarm was new, an approved Access export that looked
+like an unexpected script launch.
+
+| Synthetic set | 1.17.3 recall | 1.17.4 recall | False positives before | False positives after |
+| --- | ---: | ---: | ---: | ---: |
+| [Original](analysis/validation-1.17.4/detection/initial-1.17.4.json) | 16/24 (66.67%) | 18/24 (75.00%) | 9/48 (18.75%) | 7/48 (14.58%) |
+| [Previous holdout](analysis/validation-1.17.4/detection/previous-1.17.4.json) | 6/17 (35.29%) | 10/17 (58.82%) | 1/17 (5.88%) | 1/17 (5.88%) |
+| [Development A](analysis/validation-1.17.4/detection/fresh-1.17.4.json) | 6/42 (14.29%) | 22/42 (52.38%) | 4/41 (9.76%) | 1/41 (2.44%) |
+| [Development B](analysis/validation-1.17.4/detection/final-1.17.4.json) | 11/51 (21.57%) | 29/51 (56.86%) | 5/58 (8.62%) | 4/58 (6.90%) |
+| [Sealed blind](analysis/validation-1.17.4/detection/sealed-1.17.4.json) | 11/75 (14.67%) | 38/75 (50.67%) | 4/78 (5.13%) | 1/78 (1.28%) |
+
+Each comparison used identical inputs. Only the last set stayed unseen
+through the final changes. Two development rounds exposed ambiguous ad
+identifiers and unfilled templates. [First-pass results, exclusions and rerun instructions](analysis/validation-1.17.4/README.md)
+are available for review. These are three specific rules tested on synthetic
+data. Accuracy on real endpoints remains unknown.
+
+<details>
+<summary>Earlier measurements from 1.17.3, including performance, detection and stability</summary>
 
 **Exporting all 86 module contracts took 69.16% less time** in the median
 paired comparison. The new implementation was faster in all 20 pairs.
@@ -148,132 +272,41 @@ checks appear as withheld. Existing consent and evidence requirements apply.
   The [external review packet](analysis/validation-1.17.3/independent-review.md)
   lists remaining evidence gaps. No external audit has been completed.
 
-## See Angerona in action
+</details>
 
-[![Angerona promotional video: a quick feature tour, then a simulated breach with synthetic data and no host actions](docs/media/promo/angerona-promo-poster.png)](docs/media/promo/angerona-promo.mp4)
+## Desktop and local AI on main
 
-[Watch on YouTube](https://youtu.be/STuzIoArZh4) · [Download the full 3½-minute feature tour and simulated breach](docs/media/promo/angerona-promo.mp4)
-(2560×1440 MP4 with narration, 73 MiB) · [30-second silent preview](docs/media/promo/angerona-promo-preview.gif)
-(7.4 MiB GIF) · [English captions](docs/media/promo/angerona-promo.en.srt) · [title animation](assets/angerona-intro.gif).
-The breach in the video is a simulation built from synthetic data; no real system
-is attacked, scanned or changed, and simulation outcomes do not establish
-real-world detection coverage. [Follow each step in the desktop app](docs/video-walkthrough.md).
+**Choose your workspace.** Open **Settings → General → Appearance** or the
+setup wizard to try GlassOS, Retro '84 or Netrunner from Consilium. The
+original Modern Cyber, Retro CRT Terminal and Dark Slate choices are still
+available. Pick a swatch and save. The current theme and custom accent stay
+in place until you change them.
 
-To find the tools in the video, open **Help → Take the interactive tour**.
-When the dashboard turns red, click **Breached** for the case report.
-Use **Timeline** to check the leads, **SOAR Queue** to review containment and
-**Review file** to check the quarantine target. **Startup entries** shows the
-location for manual review. **Re-scan** opens Scan Center so you can choose
-the folder and start the check. The case stays open until you review it.
-Find closed cases in **Defense → Forensics → After-action reports**.
-The [walkthrough](docs/video-walkthrough.md) lists prerequisites for each step.
-
-[![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
-
-The demo covers Current Assessment, the notification badge, scrolling alerts,
-SpywareGuard and Research Wire, MITRE ATT&CK, curated tools, breach review,
-Settings, scan progress, Auto Adapt, Red Team scoring and component heartbeats.
-[Play the 70-second application demonstration](assets/demo/angerona-demo.gif)
-(9.3 MiB GIF).
-
-**Demo data.** All displayed telemetry, identifiers, timestamps and counts are
-synthetic.
-
-| Suggested community tools | Rules & Playbooks | Suite Map · 3D |
+| GlassOS | Retro '84 | Netrunner |
 | --- | --- | --- |
-| [![DEMO: Suggested GitHub tools with install, uninstall, self-check and credits controls](docs/screenshots/suggested-tools-demo.png)](docs/community-tools.md) | [![DEMO: YARA and SOAR authoring with the X/O tactics board and explicit validation controls](docs/screenshots/rules-playbooks-demo.png)](docs/rules-playbooks.md) | [![DEMO: interactive 3D modules, EventBus, local volumes and observed endpoints](docs/screenshots/suite-map-3d-demo.png)](docs/suite-map.md) |
+| ![GlassOS settings with blue glass panels](docs/media/themes/glass.png) | ![Retro 84 settings with violet panels and pink borders](docs/media/themes/retro84.png) | ![Netrunner settings with dark panels and cyan details](docs/media/themes/netrunner.png) |
 
-[Play the 18-second community workspace tour](docs/media/community-suite-tour-demo.gif):
-Suggested tools, separate editable source copies, Rules & Playbooks and the
-3D Suite Map (371 KiB GIF). All four chapters use synthetic DEMO data and
-perform no host actions.
+*Settings overview, captured offscreen with an isolated Qt test profile.
+The native themes use local fonts and painted effects.*
 
-| Curated tools | Integrated toolkit |
-| --- | --- |
-| [![GitHub Tools hub with synthetic demonstration state](assets/screenshots/github-tools-demo.png)](docs/zero-breach-toolkit.md) | [![Native Zero Breach Toolkit tab with synthetic demonstration state](assets/screenshots/zero-breach-demo.png)](docs/zero-breach-toolkit.md) |
-| [![Priority Spyware Scan controls with synthetic resource and privilege state](assets/screenshots/spyware-scan-demo.png)](docs/zero-breach-toolkit.md#priority-spyware-scan) | [![Synthetic verified-breach and network-lockdown review demonstration](assets/screenshots/breach-lockdown-demo.png)](docs/security-flow.md#verified-breach-review-and-lockdown) |
-| [![After-action investigation and response choices using a synthetic case](assets/screenshots/after-action-demo.png)](docs/security-flow.md#verified-breach-review-and-lockdown) | [![Auto Adapt change review, history and rollback with synthetic data](assets/screenshots/auto-adapt-demo.png)](docs/security-flow.md) |
-| [![Independent recorder integrity controls with synthetic signed-history and bounded-storage status](assets/screenshots/recorder-integrity-demo.png)](docs/releases/v1.15.0.md) | [![Read-only installed protection service console with synthetic lifecycle status and explicitly unverified detector coverage](assets/screenshots/protection-service-console-demo.png)](docs/releases/v1.15.0.md) |
-| [![Telemetry storage controls with synthetic DEMO sizes, pending work and explicit gaps](assets/screenshots/telemetry-storage-demo.png)](docs/releases/v1.15.0.md#telemetry-storage-and-dialog-recovery) | DEMO only: synthetic data; no recorded history or host policy changed. |
+- **Find a setting.** Search for “USB PIN”, “live debug” or “Netrunner”.
+  Enter navigates without saving. The Overview table shows what each area
+  controls and when saved changes apply.
+- **Ask ARIA.** Type `security guide`, `Ollama offline` or `review an alert`
+  for an immediate local checklist. These exact matches require no model.
+  For optional AI Triage explanations, critical events go first. The original
+  evidence remains available even when an explanation is skipped.
+- **Review with Consilium.** The approved `angerona_read` analysis operation
+  returns aggregate counts and coverage limits from a bounded sample.
+  It cannot authorize containment. Review the [local consent and data
+  sharing rules](docs/operator-review.md) before pairing.
+- **Check module health.** A failed binding holds the affected module out
+  of the runnable set. Inspect the reported stage and verify recovery
+  before relying on that module.
 
-| Red Team progress | Verified step diagnostics |
-| --- | --- |
-| [![Red Team overall progress and caught versus missed checks with synthetic demonstration data](assets/screenshots/red-team-progress-demo.png)](docs/security-flow.md) | [![Verified step diagnostics and proposed next steps with synthetic demonstration data](assets/screenshots/red-team-diagnostics-demo.png)](docs/security-flow.md) |
-| [![Final Red Team outcome badge with synthetic demonstration data](assets/screenshots/red-team-passing-demo.png)](docs/security-flow.md) | [![Component heartbeat EKGs with synthetic demonstration data](assets/screenshots/component-heartbeats-demo.png)](docs/live-debug-harness.md) |
-| [![Stable heartbeat detail review with synthetic demonstration data](assets/screenshots/heartbeat-details-demo.png)](docs/live-debug-harness.md) | DEMO only: simulation outcomes do not establish real-world detection coverage. |
-
-### Mini Scanner companion in SpywareGuard
-
-Run the standalone companion’s scanners from **SpywareGuard → Mini Scanner**
-or open the companion for detailed review and response.
-[Install and link Mini Scanner](docs/mini-scanner.md).
-
-[![Synthetic Mini Scanner progress in the Angerona SpywareGuard menu](assets/screenshots/mini-scanner-spywareguard-demo.png)](docs/mini-scanner.md)
-
-<details>
-<summary>Session STOP, lock and Unlock controls on main (DEMO)</summary>
-
-[![Synthetic Angerona STOP controls: modeless session lock, separate unlock and stop confirmation, and owned-process shutdown scope](assets/screenshots/stop-controls-demo.png)](docs/operator-review.md#lock-the-stop-controls)
-
-Synthetic UI preview rendered from the actual dialog code. No host data or running
-security engine is shown. On main, a session passphrase protects Unlock in the
-dashboard and tray. Operating-system termination remains available.
-
-</details>
-
-<details>
-<summary>New in 1.15.1: optional watchdog heartbeat and signing controls (DEMO)</summary>
-
-[![Synthetic 1.15.1 watchdog demo with an opted-in unsigned monitor, separate heartbeat and signature indicator, explicit reduced protection and signing-review controls](assets/screenshots/watchdog-signing-demo.png)](docs/releases/v1.15.1.md#third-watchdog-modes)
-
-Synthetic values only. The unsigned monitor is off by default and has no independent Core recovery or privileged authority.
-
-</details>
-
-## Suite at a glance
-
-- **Endpoint evidence:** process, file, memory, identity, persistence and
-  removable-media observations, with explicit missing or stale coverage.
-- **Network visibility:** connection, protocol, wireless, ARP and beacon
-  analysis through the available platform sensors.
-- **Scans and detection:** Scan Center, YARA matching, memory-injection checks,
-  behavioral rules and correlated exposure or tradecraft evidence.
-- **Investigation and forensics:** SentinelLens graphs, MITRE ATT&CK technique
-  and evidence views, cases, timelines and supported captures connect observations.
-- **Governed response.** SOAR queues supported quarantine, process and network
-  actions for specific targets under policy and records outcomes and available
-  undo actions.
-- **SpywareGuard:** surveillanceware evidence review and governed response,
-  subject to its published preview and platform prerequisites.
-- **GitHub Tools:** daily maintained-repository checks, suggested compatible
-  adapters, pinned scanners, source review, self-checks, editable copies,
-  managed uninstall/revert and credits.
-- **Rules & Playbooks:** review and batch-import compatible YARA data and
-  declarative SOAR tactics; validate, sample-test, activate and roll back.
-- **Suite Map · 3D:** orbit, zoom and select modules, EventBus, drives,
-  host-visible devices and observed endpoints, then open their owning controls.
-- **Spyware Scan:** selected native and toolkit checks with priority, resource
-  and privilege-coverage controls; unavailable collection remains visible.
-- **Breach review:** qualified native evidence, persistent case visibility and
-  Investigate/Trace/Isolate/Patch/Kill next steps with explicit action holds.
-  Managed network lockdown and Lift require the accepted installed authority.
-- **Integrity and provenance:** source, model, audit, IPC and enrolled UGCAP
-  checks; independent witness authority requires its own deployment.
-- **Independent Red Team:** a separate tool window runs fixed inert probes
-  while Core retains detector validation, response policy and report authority.
-  Native evidence and exact enrolled canary proofs govern credited actions.
-- **Optional AI:** local Ollama explanations and manual sanitized preview/Send
-  assist review; model text has no response authority.
-- **Operations and recovery:** resource controls, watchdogs, storage warnings,
-  component heartbeat EKGs, safe startup alternatives and preserved-edit recovery
-  decisions.
-- **Integration and review:** module contracts, optional intelligence/fleet/SIEM
-  connections and bounded read-only Live AI Review.
-
-Static discovery includes **86 modules**. Declared platforms, modes, dependencies,
-response authority and actual live coverage differ.
-[Capability register](ANGERONA_CAPABILITIES.md) ·
-[Complete built-in source inventory](docs/security-flow.md#built-in-capability-source-inventory).
+See the [source changes after 1.17.3](docs/releases/unreleased.md) for
+implementation details and validation limits. An update to main does
+not install a signed desktop package.
 
 ## Check module health
 
@@ -300,41 +333,20 @@ Wi-Fi approval requires a current connected observation with the network name,
 access point, authentication and cipher. If collection fails, refresh the
 observation before approving.
 
-## Choose your installation
-
-[Download the current source ZIP](https://github.com/Ag3nt47/AngeronaSuite/archive/refs/heads/main.zip) ·
-[Release downloads](https://github.com/Ag3nt47/AngeronaSuite/releases)
-
-| Platform and purpose | Start here | Authority and availability |
-| --- | --- | --- |
-| Windows signed installed release | [Check Releases for an accepted signed package](https://github.com/Ag3nt47/AngeronaSuite/releases) | Use an available trusted-publisher `Angerona-<version>-win64.msix` and its adjacent SHA-256 file. It needs no Python or terminal setup. Signed Protect, native service acceptance and clean-VM release gates remain separate requirements. |
-| Windows source development | [Clone this repository](https://github.com/Ag3nt47/AngeronaSuite), then run `Install-Angerona.bat` as your ordinary user | Unelevated Observe/development in Chill Mode. Source startup cannot create signed installed Protect authority. |
-| macOS 14+ source | [Start-Angerona-macOS.command](Start-Angerona-macOS.command) | Observe preview; Intel, Apple Silicon and Rosetta detection. [Prerequisites](docs/NATIVE_INSTALL.md). |
-| Intel macOS 13 source development | [Start-Angerona-macOS.command](Start-Angerona-macOS.command) | Explicitly unsupported Observe/test build. The guided launcher offers compensating pinned YARA-X and cryptography source builds; it never claims installed Protect authority. [Limits and prerequisites](docs/NATIVE_INSTALL.md#intel-macos-13-ventura-unsupported-development-path). |
-| Linux source | [Start-Angerona-Linux.sh](Start-Angerona-Linux.sh) | Observe with optional explicitly configured eBPF. [Prerequisites and native scope](docs/NATIVE_INSTALL.md). |
-
-**Estimated download and disk space.** These planning ranges cover the app and
-its runtime in decimal gigabytes (GB). Optional models, accumulated security data
-and separate installation staging require additional space.
-
-| Installation | Estimated first download | Estimated app/runtime disk use |
-| --- | --- | --- |
-| Windows signed package, when available | Pending a measured release build; use the accepted asset's listed size | Pending measurement; allow several GB for separate runtime extraction and installation/upgrade staging |
-| Windows source setup | 0.35–0.60 GB | 1–2 GB |
-| macOS source setup | 0.50–0.75 GB | 1.5–3 GB |
-| Linux source setup | 0.30–0.50 GB | 1–2 GB |
-
-## Current development: v1.17.3
+## Current development: v1.17.4
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.3.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.4.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.17.3.md) and
+The [current source companion](docs/releases/v1.17.4.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
+
+<details>
+<summary>Earlier updates from 1.17.3 through 1.15.1</summary>
 
 ## What's new in 1.17.3
 
@@ -629,6 +641,8 @@ and data.
 - **Bounded evidence storage:** crash-snapshot admission and visible storage
   holds preserve existing history; held writes do not establish complete coverage.
 
+</details>
+
 ## Installation details
 
 The current Windows dependency wheels total about **300 MB downloaded / 840 MB
@@ -744,6 +758,77 @@ is active. [Recovery guide](docs/safe-startup-recovery.md).
 | [![Main dashboard public synthetic demonstration](docs/screenshots/dashboard-public-demo.png)](docs/screenshots/dashboard-public-demo.png) | [![SpywareGuard application with synthetic DEMO detections](docs/screenshots/angerona-spywareguard-preview.png)](docs/screenshots/angerona-spywareguard-preview.png) |
 | [![Human-reviewed SOAR queue](docs/screenshots/angerona-v1.11-soar-review.png)](docs/screenshots/angerona-v1.11-soar-review.png) | [![Scan Center](docs/screenshots/angerona-v1.11-scan-center.png)](docs/screenshots/angerona-v1.11-scan-center.png) |
 | [![Optional orbital dashboard with synthetic data](docs/screenshots/dashboard-orbital-demo.png)](docs/screenshots/dashboard-orbital-demo.png) | All views use synthetic public demonstrations. They are not live coverage, efficacy or scale benchmarks. |
+
+To find the tools in the video, open **Help → Take the interactive tour**.
+When the dashboard turns red, click **Breached** for the case report.
+Use **Timeline** to check the leads, **SOAR Queue** to review containment and
+**Review file** to check the quarantine target. **Startup entries** shows the
+location for manual review. **Re-scan** opens Scan Center so you can choose
+the folder and start the check. The case stays open until you review it.
+Find closed cases in **Defense → Forensics → After-action reports**.
+The [walkthrough](docs/video-walkthrough.md) lists prerequisites for each step.
+
+[![Angerona dashboard demonstration with fixed synthetic data and no host actions](assets/screenshots/dashboard-demo.png)](assets/demo/angerona-demo.gif)
+
+The demo covers Current Assessment, the notification badge, scrolling alerts,
+SpywareGuard and Research Wire, MITRE ATT&CK, curated tools, breach review,
+Settings, scan progress, Auto Adapt, Red Team scoring and component heartbeats.
+[Play the 70-second application demonstration](assets/demo/angerona-demo.gif)
+(9.3 MiB GIF).
+
+**Demo data.** All displayed telemetry, identifiers, timestamps and counts are
+synthetic.
+
+| Suggested community tools | Rules & Playbooks | Suite Map · 3D |
+| --- | --- | --- |
+| [![DEMO: Suggested GitHub tools with install, uninstall, self-check and credits controls](docs/screenshots/suggested-tools-demo.png)](docs/community-tools.md) | [![DEMO: YARA and SOAR authoring with the X/O tactics board and explicit validation controls](docs/screenshots/rules-playbooks-demo.png)](docs/rules-playbooks.md) | [![DEMO: interactive 3D modules, EventBus, local volumes and observed endpoints](docs/screenshots/suite-map-3d-demo.png)](docs/suite-map.md) |
+
+[Play the 18-second community workspace tour](docs/media/community-suite-tour-demo.gif):
+Suggested tools, separate editable source copies, Rules & Playbooks and the
+3D Suite Map (371 KiB GIF). All four chapters use synthetic DEMO data and
+perform no host actions.
+
+| Curated tools | Integrated toolkit |
+| --- | --- |
+| [![GitHub Tools hub with synthetic demonstration state](assets/screenshots/github-tools-demo.png)](docs/zero-breach-toolkit.md) | [![Native Zero Breach Toolkit tab with synthetic demonstration state](assets/screenshots/zero-breach-demo.png)](docs/zero-breach-toolkit.md) |
+| [![Priority Spyware Scan controls with synthetic resource and privilege state](assets/screenshots/spyware-scan-demo.png)](docs/zero-breach-toolkit.md#priority-spyware-scan) | [![Synthetic verified-breach and network-lockdown review demonstration](assets/screenshots/breach-lockdown-demo.png)](docs/security-flow.md#verified-breach-review-and-lockdown) |
+| [![After-action investigation and response choices using a synthetic case](assets/screenshots/after-action-demo.png)](docs/security-flow.md#verified-breach-review-and-lockdown) | [![Auto Adapt change review, history and rollback with synthetic data](assets/screenshots/auto-adapt-demo.png)](docs/security-flow.md) |
+| [![Independent recorder integrity controls with synthetic signed-history and bounded-storage status](assets/screenshots/recorder-integrity-demo.png)](docs/releases/v1.15.0.md) | [![Read-only installed protection service console with synthetic lifecycle status and explicitly unverified detector coverage](assets/screenshots/protection-service-console-demo.png)](docs/releases/v1.15.0.md) |
+| [![Telemetry storage controls with synthetic DEMO sizes, pending work and explicit gaps](assets/screenshots/telemetry-storage-demo.png)](docs/releases/v1.15.0.md#telemetry-storage-and-dialog-recovery) | DEMO only: synthetic data; no recorded history or host policy changed. |
+
+| Red Team progress | Verified step diagnostics |
+| --- | --- |
+| [![Red Team overall progress and caught versus missed checks with synthetic demonstration data](assets/screenshots/red-team-progress-demo.png)](docs/security-flow.md) | [![Verified step diagnostics and proposed next steps with synthetic demonstration data](assets/screenshots/red-team-diagnostics-demo.png)](docs/security-flow.md) |
+| [![Final Red Team outcome badge with synthetic demonstration data](assets/screenshots/red-team-passing-demo.png)](docs/security-flow.md) | [![Component heartbeat EKGs with synthetic demonstration data](assets/screenshots/component-heartbeats-demo.png)](docs/live-debug-harness.md) |
+| [![Stable heartbeat detail review with synthetic demonstration data](assets/screenshots/heartbeat-details-demo.png)](docs/live-debug-harness.md) | DEMO only: simulation outcomes do not establish real-world detection coverage. |
+
+### Mini Scanner companion in SpywareGuard
+
+Run the standalone companion’s scanners from **SpywareGuard → Mini Scanner**
+or open the companion for detailed review and response.
+[Install and link Mini Scanner](docs/mini-scanner.md).
+
+[![Synthetic Mini Scanner progress in the Angerona SpywareGuard menu](assets/screenshots/mini-scanner-spywareguard-demo.png)](docs/mini-scanner.md)
+
+<details>
+<summary>Session STOP, lock and Unlock controls on main (DEMO)</summary>
+
+[![Synthetic Angerona STOP controls: modeless session lock, separate unlock and stop confirmation, and owned-process shutdown scope](assets/screenshots/stop-controls-demo.png)](docs/operator-review.md#lock-the-stop-controls)
+
+Synthetic UI preview rendered from the actual dialog code. No host data or running
+security engine is shown. On main, a session passphrase protects Unlock in the
+dashboard and tray. Operating-system termination remains available.
+
+</details>
+
+<details>
+<summary>New in 1.15.1: optional watchdog heartbeat and signing controls (DEMO)</summary>
+
+[![Synthetic 1.15.1 watchdog demo with an opted-in unsigned monitor, separate heartbeat and signature indicator, explicit reduced protection and signing-review controls](assets/screenshots/watchdog-signing-demo.png)](docs/releases/v1.15.1.md#third-watchdog-modes)
+
+Synthetic values only. The unsigned monitor is off by default and has no independent Core recovery or privileged authority.
+
+</details>
 
 ## Guides and current work
 
