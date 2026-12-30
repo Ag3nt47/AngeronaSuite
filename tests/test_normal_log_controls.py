@@ -237,7 +237,7 @@ def test_warning_block_does_not_persist_and_busy_result_opens_settings(inert, mo
     monkeypatch.setattr(gui, "configure_normal_log_budget", lambda **_policy: {"accepted": False, "reason": "writer-busy"})
     controller.poll()
     _click(controller._warning, "Block")
-    assert opened == ["General"]
+    assert opened == ["System"]
     controls = gui.NormalLogControls(config, parent)
     assert "not applied" in controls.result.text()
     controller.close()
@@ -250,7 +250,7 @@ def test_change_and_close_do_not_mutate_writer_policy(inert):
     state["targets"][0]["reason"] = "file-limit"
     controller.poll()
     _click(controller._warning, "change limits")
-    assert opened == ["General"] and not calls
+    assert opened == ["System"] and not calls
     state["targets"][0]["reason"] = "io-uncertain"
     controller.poll()
     controller.close()
@@ -362,7 +362,7 @@ def test_busy_explicit_retry_opens_settings_with_current_failure_note(inert, mon
     controller = gui.NormalLogWarningController(config, parent, opened.append)
     controller.poll()
     _click(controller._warning, "Retry saved")
-    assert opened == ["General"] and config._normal_log_policy_pending is True
+    assert opened == ["System"] and config._normal_log_policy_pending is True
     reopened = gui.NormalLogControls(config, parent)
     assert "not applied" in reopened.result.text()
     controller.poll()

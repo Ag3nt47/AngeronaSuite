@@ -303,7 +303,7 @@ def test_change_opens_settings_and_never_bypasses_disk_reserve(setup):
     config, module, _, controller, opened, _ = setup
     controller._apply((module.storage_status(), 1, 2))
     _click(controller._warning, "Allow")
-    assert opened == ["General"]
+    assert opened == ["System"]
     assert config.shadow_cache_enabled is True
     assert module.policies[-1]["cache_enabled"] is False
     assert module.policies[-1]["min_free_mib"] == 2048

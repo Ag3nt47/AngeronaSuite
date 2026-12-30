@@ -470,14 +470,15 @@ def data_dir(create: bool = True) -> Path:
     elevated source custody remains the canonical sibling ``AngeronaData`` root.
     Frozen Windows releases prefer protected ``D:\\AngeronaData``. Linux follows
     ``XDG_STATE_HOME`` and macOS uses the current user's Application Support
-    directory. ``ANGERONA_DATA`` remains an explicit override on every platform.
+    directory. Service and elevated source custody take precedence
+    over the optional ``ANGERONA_DATA`` override.
     """
     path, frozen, elevated_source, service_custody = _data_dir_selection()
     if service_custody:
         return path
     if frozen and str(path).casefold().startswith("d:\\"):
-        # Relocate any legacy per-user C: spill into the canonical fixed data
-        # drive on the Storage Hygiene module's first pass (collision-safe).
+        # Retain the compatibility hint. SHYG only proposes relocation.
+        # It never moves or deletes files.
         os.environ.setdefault("ANGERONA_STORAGE_AUTOMIGRATE", "1")
     if frozen and sys.platform.startswith("win"):
         if not path.parent.is_dir() or _is_reparse_point(path.parent):

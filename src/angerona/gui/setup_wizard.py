@@ -23,12 +23,14 @@ from angerona.core.config import (
     SPYWARE_SCAN_AUTO_SCOPES,
     scanner_report_count,
 )
+from angerona.gui.theme import available_themes, theme_swatch
 
 
 CONFIG_KINDS = frozenset({
     "check", "text", "multiline", "secret_config", "combo", "mic", "spin", "double",
 })
 SECRET_KINDS = frozenset({"password_env", "provider_secret"})
+_THEME_LABELS = dict(available_themes())
 
 
 @dataclass(frozen=True)
@@ -170,7 +172,7 @@ STEPS: tuple[Step, ...] = (
         "Appearance and accessibility",
         "Choose the dashboard presentation and motion level.",
         (
-            Field("combo", "theme", "Theme", options=("cyber", "crt", "slate")),
+            Field("combo", "theme", "Theme", options=tuple(_THEME_LABELS)),
             Field(
                 "combo", "dashboard_mode", "Startup dashboard",
                 options=("classic", "flow"),
@@ -363,8 +365,9 @@ STEPS: tuple[Step, ...] = (
             ),
             Field("text", "mobile_host_number", "This device's registered Signal number"),
             Field("text", "mobile_dest_number", "Approved operator Signal number"),
-            Field("password_env", "ANGERONA_MOBILE_PIN", "Four-digit response PIN",
-                  note="Stored only in the operating-system protected credential store."),
+            Field("password_env", "ANGERONA_MOBILE_PIN", "Response PIN (6–12 digits)",
+                  note="Stored in the operating-system credential store. Setup cannot rearm commands. "
+                       "After saving the connection, use Settings > Mobile Integration > Save PIN and rearm remote commands."),
         ),
     ),
     Step(
@@ -590,7 +593,7 @@ STEPS: tuple[Step, ...] = (
         "witness. This is off by default. Setup stages only public enrollment settings and "
         "local TLS file paths; it never generates a signing key, contacts the authority or "
         "requires witness availability for local protection.\n\n"
-        "After the dashboard opens, go to Settings > General > Independent recorder integrity > "
+        "After the dashboard opens, go to Settings > System > Independent recorder integrity > "
         "Create or show this host's public enrollment key. Enroll that public key and the host "
         "IDs with the independent authority before enabling this option. An unavailable or full "
         "witness archive pauses witnessing while local protection continues.",
@@ -721,7 +724,7 @@ STEPS: tuple[Step, ...] = (
                        "External scanner leads do not trigger lockdown; Lift Lockdown restores only the case's owned controls."),
             Field("check", "shadow_cache_enabled", "Allow bounded Shadow Shield recovery copies",
                   note="Defaults to a 2 GiB total cache ceiling and 2 GiB free-space reserve. "
-                       "Block stops new copying; deleting existing copies needs separate confirmation in General."),
+                       "Block stops new copying; deleting existing copies needs separate confirmation in Settings > System."),
             Field("spin", "shadow_cache_max_mib", "Maximum Shadow Shield cache (MiB)", minimum=64, maximum=16384),
             Field("spin", "shadow_min_free_mib", "Minimum free space before recovery copying (MiB)", minimum=512, maximum=65536),
             Field("check", "shadow_vss_enabled", "Allow automatic Windows shadow-copy requests",
@@ -729,7 +732,7 @@ STEPS: tuple[Step, ...] = (
             Field("info", "data_dir", "Evidence and settings location"),
             Field("check", "normal_log_paused", "Block normal Python / Qt crash-log writes",
                   note="Off by default. Saves the preference for startup; existing logs are preserved. "
-                       "Settings > General can also apply it to the current run."),
+                       "Settings > System can also apply it to the current run."),
             Field("spin", "normal_log_max_mib", "Normal crash-log file and process allowance (MiB)",
                   minimum=1, maximum=64,
                   note="Default: 8 MiB per target, for both its file ceiling and this process's cumulative append allowance. "
@@ -984,7 +987,7 @@ def validate_setup(values: dict[str, object]) -> list[str]:
     except (ValueError, RuntimeError, TypeError):
         errors.append("Independent recorder enrollment is invalid or incomplete. Review its remote HTTPS "
                       "endpoint, public pins, IDs, independent custody, local TLS file paths and archive "
-                      "limit in Settings > General > Independent recorder integrity.")
+                      "limit in Settings > System > Independent recorder integrity.")
 
     try:
         interval = int(values.get("aria_inbox_interval_min", 0))
@@ -1075,11 +1078,14 @@ def validate_secret_requirements(
         errors.append("Mailbox triage requires a protected mailbox password.")
     if values.get("teams_bot_enabled") and not available("ANGERONA_TEAMS_APP_PASSWORD"):
         errors.append("The Teams bot requires a protected application secret.")
+    staged_pin = secret_updates.get("ANGERONA_MOBILE_PIN")
+    if staged_pin and not re.fullmatch(r"[0-9]{6,12}", staged_pin):
+        errors.append("Enter 6–12 ASCII digits for the Signal response PIN.")
     if values.get("mobile_enabled") and not (
         available("ANGERONA_MOBILE_PIN")
         or available("ANGERONA_MOBILE_PIN_DPAPI")
     ):
-        errors.append("The Signal bridge requires a protected four-digit response PIN.")
+        errors.append("The Signal bridge requires a protected response PIN of 6–12 digits.")
     if values.get("jarvis_control_enabled"):
         # Do not consult ``environment`` for this authority: setup and runtime
         # deliberately reject inherited elevation-environment control tokens.
@@ -1155,7 +1161,7 @@ def self_test() -> tuple[bool, str]:
 
 
 try:
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QSize, Qt
     from PySide6.QtWidgets import (
         QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout,
         QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
@@ -1260,13 +1266,17 @@ if _HAVE_QT:
                 return widget
             if field.kind in {"combo", "profile"}:
                 widget = QComboBox()
-                widget.addItems([str(item) for item in field.options])
-                current = str(getattr(self._cfg, field.key, "")) if field.kind == "combo" else str(field.options[0])
-                found = widget.findText(current)
-                if found >= 0:
-                    widget.setCurrentIndex(found)
+                if field.key == "theme":
+                    widget.setIconSize(QSize(44, 16))
+                    for key in field.options:
+                        widget.addItem(theme_swatch(key), _THEME_LABELS[key], key)
+                    widget.setProperty("useData", True)
+                else:
+                    widget.addItems([str(item) for item in field.options])
                 if field.kind == "profile":
                     self._profile_combo = widget
+                else:
+                    self._select_combo(widget, getattr(self._cfg, field.key, ""))
                 return widget
             if field.kind == "mic":
                 widget = QComboBox()
@@ -1277,10 +1287,8 @@ if _HAVE_QT:
                         widget.addItem(f"Microphone — {name}", str(index))
                 except Exception:
                     pass
-                current = str(getattr(self._cfg, field.key, "") or "")
-                found = widget.findData(current)
-                widget.setCurrentIndex(found if found >= 0 else 0)
                 widget.setProperty("useData", True)
+                self._select_combo(widget, getattr(self._cfg, field.key, "") or "")
                 return widget
             if field.kind == "spin":
                 widget = QSpinBox()
@@ -1341,6 +1349,13 @@ if _HAVE_QT:
             return None
 
         @staticmethod
+        def _select_combo(widget: QComboBox, value: object) -> None:
+            find = widget.findData if widget.property("useData") else widget.findText
+            found = find(str(value))
+            if found >= 0:
+                widget.setCurrentIndex(found)
+
+        @staticmethod
         def _widget_value(widget):
             if isinstance(widget, QCheckBox):
                 return widget.isChecked()
@@ -1381,9 +1396,7 @@ if _HAVE_QT:
                 if isinstance(widget, QCheckBox):
                     widget.setChecked(bool(value))
                 elif isinstance(widget, QComboBox):
-                    found = widget.findText(str(value))
-                    if found >= 0:
-                        widget.setCurrentIndex(found)
+                    self._select_combo(widget, value)
                 elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
                     widget.setValue(value)
                 elif isinstance(widget, QLineEdit):

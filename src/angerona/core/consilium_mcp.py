@@ -16,8 +16,12 @@ import time
 SESSION = "ANGERONA_CONSILIUM_SESSION"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 READS = {
-    "health": "Share counts by module health and the current scan activity.",
-    "events": "Share up to 32 recent signed event times, built-in codes and severities. Omit messages and details.",
+    "health": "Share module health counts, reported built-in codes and states, scan activity and automatic review status.",
+    "events": "Share up to 32 verified event times, severities, reported built-in codes and counts "
+              "of earlier or excluded events. Codes are labels only. Omit messages and details.",
+    "analysis": "Share an advisory verdict, severity and disposition counts, and counts of earlier "
+                "or excluded events. Review the last 10 minutes within the newest 32 events. "
+                "No event rows or action.",
     "results": "Share the last local scan summaries, finding counts and coverage status.",
     "history": "Share this pairing's recent operation names, times and decisions.",
 }

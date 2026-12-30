@@ -52,6 +52,19 @@ def test_empty_search_returns_the_full_stable_catalog():
     assert search_guides("") == GUIDES
 
 
+def test_every_functional_settings_owner_has_current_help_and_navigation():
+    from angerona.core.settings_catalog import AREAS
+
+    destinations = {guide.destination for guide in actionable_guides()
+                    if guide.destination_kind is DestinationKind.SETTINGS}
+    assert destinations == {area.title for area in AREAS}
+    assert search_guides("chill mode")[0].destination == "System"
+    assert search_guides("startup recovery")[0].destination == "General"
+    assert search_guides("remote bridge")[0].destination == "Integrations"
+    mobile = " ".join(get_guide("mobile").steps)
+    assert "6–12" in mobile and "rearm" in mobile
+
+
 def test_exact_intent_search_is_deterministic_and_specific():
     assert search_guides("audit export")[0].key == "audit-export"
     assert search_guides("fleet")[0].key == "fleet-preview"

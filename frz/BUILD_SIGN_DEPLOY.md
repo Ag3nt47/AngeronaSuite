@@ -26,14 +26,11 @@ configured, `resilience/manager.py` skips its internal Python watchdog.
 ```bat
 :: install Go from https://go.dev/dl/ (once), then:
 cd AngeronaSuite\frz
-go env -w GOOS=windows GOARCH=amd64
-go mod init angerona_watchdog 2>nul
-go get golang.org/x/sys/windows
-go build -ldflags="-s -w" -o ..\angerona_watchdog.exe angerona_watchdog.go
+call build-watchdog.bat
 ```
 
 Result: `AngeronaSuite\angerona_watchdog.exe`. `-s -w` strips symbols for a lean
-binary. (`frz\build-watchdog.bat` automates this.)
+binary. The wrapper uses the existing Go module and checksums. It leaves global Go settings unchanged.
 
 ## 2. Code-sign (required for real tamper resistance)
 

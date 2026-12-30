@@ -1,14 +1,14 @@
 """Theming engine — multiple appearance packages + custom accent tint.
 
 Themes are palette dicts fed into one QSS template, so adding a theme is just
-adding a palette. Two presets ship:
+adding a palette. The settings dropdown reads the same registry.
 
-  • cyber : Modern Cyber/Infosec — dark, sharp geometric edges, neon accents.
-  • crt   : Retro 1980s CRT — green phosphor on black, monospace.
-
-A custom accent colour can override either theme's accent for easy tinting.
+A custom accent colour can override any theme's accent for easy tinting.
 """
 from __future__ import annotations
+
+import re
+import sys
 
 from angerona.core.eventbus import Severity
 
@@ -44,14 +44,14 @@ def set_function_role(widget, role: str) -> None:
     widget.update()
 
 
-def _function_role_qss() -> str:
+def _function_role_qss(panel: str, text: str) -> str:
     return "\n".join(
         f'QPushButton[functionRole="{role}"], QToolButton[functionRole="{role}"] '
         f'{{border-left:2px solid {color};}}\n'
         f'QLabel[functionRole="{role}"], QLabel#SectionTitle[functionRole="{role}"], '
         f'QLabel#sectionTitle[functionRole="{role}"], QLabel#PageTitle[functionRole="{role}"], '
         f'QGroupBox[functionRole="{role}"]::title '
-        f'{{color:{color};}}'
+        f'{{color:{color if _contrast(color, panel) >= 4.5 else text};}}'
         for role, (color, _description) in FUNCTION_ROLES.items()
     )
 
@@ -100,12 +100,117 @@ THEMES = {
         "alt_row": "#06ffffff",
         "chip_h": "44px",
     },
+    # Consilium src/styles.css and src/App.tsx. Composite translucent surfaces
+    # over each theme's base so nested Qt views never depend on desktop blur.
+    "glass": {
+        "label": "GlassOS",
+        "bg": "#08101a", "panel": "#101927", "panel2": "#1a2436",
+        "border": "#343d4d", "text": "#f3f5fa", "dim": "#94a3b8",
+        "accent": "#72aaff", "accent2": "#93c5fd",
+        "font": "'SF Pro Text','Segoe UI','Helvetica Neue','Arial',sans-serif",
+        "radius": "18px", "alt_row": "#0bffffff", "chip_h": "44px",
+    },
+    "retro84": {
+        "label": "Retro '84",
+        "bg": "#1a0b2e", "panel": "#280c43", "panel2": "#390d52",
+        "border": "#9c1c67", "text": "#f8edff", "dim": "#b9a5c9",
+        "accent": "#ff2a85", "accent2": "#00f5d4",
+        "font": "'SF Mono','JetBrains Mono','Cascadia Code','Consolas',monospace",
+        "radius": "8px", "alt_row": "#128b5cf6", "chip_h": "44px",
+    },
+    "netrunner": {
+        "label": "Netrunner",
+        "bg": "#090b0e", "panel": "#0e1418", "panel2": "#121b20",
+        "border": "#294047", "text": "#d5f7f2", "dim": "#6f9098",
+        "accent": "#00f0ff", "accent2": "#2eff7b",
+        "font": "'Avenir Next','Segoe UI','Arial',sans-serif",
+        "radius": "2px", "alt_row": "#0b00f0ff", "chip_h": "44px",
+    },
 }
 
 
 def available_themes():
     """[(key, label), ...] for the settings dropdown."""
     return [(k, v["label"]) for k, v in THEMES.items()]
+
+
+def theme_swatch(key: str):
+    """Compact colour sample for a Qt chooser, with no global palette changes."""
+    from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+
+    palette = THEMES.get(key, THEMES["cyber"])
+    pixmap = QPixmap(88, 32)
+    pixmap.fill(QColor(palette["border"]))
+    painter = QPainter(pixmap)
+    try:
+        for x, width, item in ((2, 27, "bg"), (29, 17, "panel2"),
+                               (46, 22, "accent"), (68, 18, "accent2")):
+            painter.fillRect(x, 2, width, 28, QColor(palette[item]))
+    finally:
+        painter.end()
+    pixmap.setDevicePixelRatio(2.0)
+    return QIcon(pixmap)
+
+
+def _consilium_surfaces(name, palette, ink):
+    """Static Qt equivalents of Consilium's visual identities. No repaint loop."""
+    accent = palette["accent"]
+    if name == "glass":
+        return f"""
+        #Panel, #Card {{
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 #26354d, stop:0.42 #162238, stop:1 #0f1929);
+            border-top-color: #516482;
+        }}
+        QHeaderView::section {{
+            background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #273750,stop:1 #162338);
+            color: #d5e4fa;
+        }}
+        QTabBar::tab {{ border-top-left-radius: 10px; border-top-right-radius: 10px; }}
+        QTabBar::tab:selected {{
+            background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #314466,stop:1 #182840);
+            border-bottom-color: {ink};
+        }}
+        QMenu {{ border-radius: 12px; }}
+        QMenu::item {{ border-radius: 7px; }}
+        QLineEdit, QComboBox {{ border-radius: 12px; }}
+        QPushButton, QPushButton#Primary, QPushButton#Danger, QPushButton#Critical {{
+            border-radius: 13px;
+        }}
+        """
+    if name == "retro84":
+        return f"""
+        #Panel, #Card {{
+            background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
+                stop:0 #3b0d54,stop:0.65 #2a0c45,stop:1 #211039);
+            border-top-color: {accent};
+        }}
+        #Brand, #SectionTitle {{ color: #00f5d4; }}
+        QHeaderView::section {{ color: #ffd166; border-bottom-color: {accent}; }}
+        QTabBar::tab:selected {{ color: #00f5d4; border-bottom-color: {accent}; }}
+        QProgressBar::chunk {{ background: #6752a1; border-bottom-color: #00f5d4; }}
+        QMenu::item:selected {{ border-left-color: #00f5d4; }}
+        """
+    if name == "netrunner":
+        return f"""
+        #Brand, #CardValue {{ font-family: 'Bahnschrift Condensed','Arial Narrow','Consolas',monospace; }}
+        #Panel, #Card {{
+            border-top-color: {accent}; border-top-right-radius: 0px;
+            background: qlineargradient(x1:0,y1:1,x2:1,y2:0,stop:0 #0e1418,
+                stop:0.95 #121b20,stop:0.955 #294047,stop:0.96 #090b0e);
+        }}
+        QHeaderView::section {{
+            color: #baf4f5; border-bottom-color: {ink};
+            font-family: 'Cascadia Mono','Consolas',monospace;
+        }}
+        QProgressBar::chunk {{
+            width: 10px; margin-right: 3px; background: #19634d;
+            border-bottom-color: #2eff7b; border-radius: 0px;
+        }}
+        QTabBar::tab:selected {{ color: {ink}; border-bottom-color: #2eff7b; }}
+        QMenu::item:selected {{ border-left-color: #2eff7b; }}
+        """
+    return ""
 
 
 def clamp_scale(scale: float) -> float:
@@ -130,14 +235,62 @@ def _qt_alpha(color: str, alpha: str) -> str:
     return raw
 
 
+def _native_high_contrast() -> bool:
+    """Respect Qt's reported preference without starting Qt during imports."""
+    if "PySide6.QtGui" not in sys.modules:
+        return False
+    try:
+        from PySide6.QtCore import Qt, QThread
+        from PySide6.QtGui import QGuiApplication
+
+        app = QGuiApplication.instance()
+        if not isinstance(app, QGuiApplication) or QThread.currentThread() != app.thread():
+            return False
+        # Keep the owner alive while reading its borrowed accessibility hints.
+        style = app.styleHints()
+        return style.accessibility().contrastPreference() == Qt.ContrastPreference.HighContrast
+    except (ImportError, AttributeError, RuntimeError):
+        # Older platform plugins and applications partway through shutdown
+        # may have no style hints. The style builder also runs without a GUI.
+        return False
+
+
+def _contrast(first: str, second: str) -> float:
+    """Relative luminance contrast for opaque sRGB palette entries."""
+    def luminance(color):
+        components = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        linear = (c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+                  for c in components)
+        return sum(weight * c for weight, c in zip((.2126, .7152, .0722), linear))
+
+    low, high = sorted((luminance(first), luminance(second)))
+    return (high + .05) / (low + .05)
+
+
+def _on_fill(fill: str, preferred: str) -> str:
+    if _contrast(fill, preferred) >= 4.5:
+        return preferred
+    return "#ffffff" if _contrast(fill, "#ffffff") >= 4.5 else "#000000"
+
+
 def build_qss(name: str = "cyber", accent: str | None = None,
               scale: float = 1.0) -> str:
+    if _native_high_contrast():
+        return ""
     p = dict(THEMES.get(name, THEMES["cyber"]))
     # Fill in optional keys that older theme dicts may not have.
     p.setdefault("alt_row", "#08ffffff")
     p.setdefault("chip_h",  "44px")
-    if accent:
+    # Preserve custom fills, but fall back to a readable theme colour if the
+    # same tint would disappear against a panel, title or selection.
+    preset = p["accent"]
+    if isinstance(accent, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
         p["accent"] = accent
+    ink = next((color for color in (p["accent"], preset) if all(
+        _contrast(color, p[key]) >= 4.5 for key in ("bg", "panel", "panel2")
+    )), p["text"])
+    on_accent = _on_fill(p["accent"], p["bg"])
+    on_hover = _on_fill(p["accent2"], p["bg"])
     r = p["radius"]
 
     # ── Responsive scale ──────────────────────────────────────────────────
@@ -149,22 +302,26 @@ def build_qss(name: str = "cyber", accent: str | None = None,
     def px(v: float) -> str:
         return f"{max(1, round(v * s))}px"
 
-    fs_base   = px(13)   # global default text
+    fs_base   = f"{max(11, round(13 * s))}px"
     fs_brand  = px(26)
-    fs_tag    = px(11)
+    fs_tag    = f"{max(10, round(11 * s))}px"
     fs_page   = px(20)
     fs_sect   = px(13)
     fs_card_v = px(30)
-    fs_card_l = px(11)
-    fs_hdr    = px(11)   # table header sections
+    fs_card_l = fs_tag
+    fs_hdr    = fs_tag
     # Button paddings (vertical, horizontal) for normal + pressed states.
-    pad_pri   = f"{px(9)} {px(16)}"
-    pad_pri_p = f"{px(11)} {px(16)} {px(7)} {px(16)}"
+    # Reserve focus borders on filled buttons without growing their captions'
+    # original footprint, including the fixed allocation for STOP.
+    pad_pri   = f"{round(9 * s) - 2}px {round(16 * s) - 2}px"
+    pad_pri_p = f"{round(11 * s) - 2}px {round(16 * s) - 2}px {round(7 * s) - 2}px"
     pad_btn   = f"{px(7)} {px(14)}"
     pad_btn_p = f"{px(9)} {px(14)} {px(5)} {px(14)}"
     pad_pill  = f"{px(5)} {px(14)}"
     pad_input = px(7)
-    ind_wh    = px(18)   # checkbox indicator
+    ind_wh    = max(16, round(18 * s))
+    scroll_w  = f"{max(10, round(10 * s))}px"
+    thumb_min = f"{max(24, round(26 * s))}px"
     # Status-strip chip height scales too so chips don't clip larger text.
     try:
         chip_px = int(str(p['chip_h']).replace("px", "").strip())
@@ -193,11 +350,11 @@ QLabel {{ background: transparent; }}
 QScrollArea#DashboardViewport {{ border: none; }}
 
 /* ── Typography helpers ────────────────────────────────────────────────── */
-#Brand     {{ font-size: {fs_brand}; font-weight: 800; letter-spacing: 6px; color: {p['accent']}; }}
+#Brand     {{ font-size: {fs_brand}; font-weight: 800; letter-spacing: 6px; color: {ink}; }}
 #Tagline   {{ color: {p['dim']}; font-size: {fs_tag}; }}
 #PageTitle {{ font-size: {fs_page}; font-weight: 800; letter-spacing: 2px; color: {p['text']}; }}
 #SectionTitle {{ font-size: {fs_sect}; font-weight: 700; letter-spacing: 1px;
-                 color: {p['accent']}; padding: 2px 2px 6px 2px; }}
+                 color: {ink}; padding: 2px 2px 6px 2px; }}
 #Pill {{ border-radius: {r}; padding: {pad_pill}; font-weight: 700; }}
 
 /* ── Panels / cards ────────────────────────────────────────────────────── */
@@ -215,13 +372,38 @@ QLabel#HeaderTreeCaption {{ color: {p['dim']}; background: transparent; }}
 QMenu {{ background: {p['panel']}; color: {p['text']}; border: 1px solid {accent_55};
          border-top: 0; padding: 7px 0 5px 0; }}
 QMenu::item {{ padding: 6px 22px 6px 14px; border-left: 2px solid transparent; }}
-QMenu::item:selected {{ background: {accent_22}; border-left: 2px solid {p['accent']}; }}
+QMenu::item:selected {{ background: {accent_22}; border-left: 2px solid {ink}; }}
 QMenu::item:disabled {{ color: {p['dim']}; }}
 QMenu::separator {{ height: 1px; background: {p['border']}; margin: 5px 10px; }}
 #CardValue {{ font-size: {fs_card_v}; font-weight: 800; color: {p['text']}; }}
 #CardLabel {{ color: {p['dim']}; font-size: {fs_card_l}; letter-spacing: 1px; }}
 
+/* Reserve the same edges in every state so arrow-key navigation never
+   shifts adjacent tabs. Keep the native overflow buttons and key bindings. */
+QTabWidget::pane {{ border: 1px solid {p['border']}; }}
+QTabBar::tab {{
+    padding: {px(6)} {px(10)};
+    background: {p['panel']}; color: {p['text']};
+    border: 1px solid {p['panel']}; border-bottom: 3px solid transparent;
+}}
+QTabBar::tab:hover:!selected {{ background: {accent_15}; border-bottom-color: {p['dim']}; }}
+QTabBar::tab:selected {{ background: {p['panel2']}; border-bottom-color: {ink}; }}
+QTabBar::tab:selected:focus {{ border-color: {p['text']}; border-bottom-color: {ink}; }}
+QTabBar::tab:disabled {{ background: {p['bg']}; color: {p['dim']}; }}
+
 /* ── Tables — alternating zebra, compact header, hover row ────────────── */
+QTableView, QTreeView, QListView, QLineEdit, QComboBox, QAbstractSpinBox,
+QTextEdit, QPlainTextEdit {{
+    selection-background-color: {ink};
+    selection-color: {p['bg']};
+}}
+QTreeView, QListView, QTableView {{
+    background: {p['panel']}; border: 1px solid {p['border']};
+    alternate-background-color: {p['alt_row']};
+}}
+QListView::item:hover:!selected, QTreeView::item:hover:!selected {{
+    background: {accent_15};
+}}
 QTableWidget {{
     background: {p['panel']};
     border: 1px solid {p['border']};
@@ -240,8 +422,8 @@ QTableWidget::item:hover {{
     background: {accent_15};
 }}
 QTableWidget::item:selected {{
-    background: {accent_33};
-    color: {p['text']};
+    background: {ink};
+    color: {p['bg']};
 }}
 QHeaderView::section {{
     background: {p['panel2']};
@@ -257,15 +439,15 @@ QHeaderView::section {{
 
 /* ── Buttons ───────────────────────────────────────────────────────────── */
 QPushButton#Primary {{
-    background: {p['accent']}; color: {p['bg']};
-    border: none; border-radius: {r};
+    background: {p['accent']}; color: {on_accent};
+    border: 2px solid transparent; border-radius: {r};
     padding: {pad_pri}; font-weight: 700;
-    border-bottom: 2px solid {p['accent2']};   /* subtle raised edge */
+    border-bottom-color: {p['accent2']};
 }}
-QPushButton#Primary:hover {{ background: {p['accent2']}; }}
+QPushButton#Primary:hover {{ background: {p['accent2']}; color: {on_hover}; }}
 /* Pressed: content dips ~2px and the raised edge collapses → tactile "push". */
 QPushButton#Primary:pressed {{
-    background: {p['accent2']};
+    background: {p['accent2']}; color: {on_hover};
     padding: {pad_pri_p};
     border-bottom: 0px;
 }}
@@ -273,13 +455,13 @@ QPushButton#Primary:pressed {{
    here (not inline) so they scale with the rest of the surface. */
 QPushButton#Danger {{
     background: #dc2626; color: white; font-weight: 800;
-    border: none; border-radius: {r}; padding: {pad_pri};
+    border: 2px solid transparent; border-radius: {r}; padding: {pad_pri};
 }}
 QPushButton#Danger:hover {{ background: #ef4444; }}
 QPushButton#Danger:pressed {{ background: #b91c1c; padding: {pad_pri_p}; }}
 QPushButton#Critical {{
     background: #ef4444; color: white; font-weight: 800;
-    border: none; border-radius: {r}; padding: {pad_pri};
+    border: 2px solid transparent; border-radius: {r}; padding: {pad_pri};
 }}
 QPushButton#Critical:hover {{ background: #f87171; }}
 QPushButton#Critical:pressed {{ background: #dc2626; padding: {pad_pri_p}; }}
@@ -293,7 +475,7 @@ QPushButton {{
 }}
 QPushButton:hover {{
     background: {accent_22};
-    border-color: {p['accent']};
+    border-color: {ink};
 }}
 /* Every button visibly depresses on click: darker fill, label shifts down, and
    the raised bottom edge collapses so it reads as physically pushed in. */
@@ -305,36 +487,85 @@ QPushButton:pressed {{
 }}
 QPushButton:checked {{
     background: {accent_33};
-    border: 1px solid {p['accent']};
+    border-color: {ink};
 }}
+QToolButton#DashboardDisclosureToggle, QToolButton#DashboardPanelMinimize {{
+    border: 1px solid {p['border']}; border-radius: 4px;
+    padding: 0px 4px; font-weight: 700; background: transparent;
+}}
+QToolButton#DashboardDisclosureToggle {{ padding: {px(5)} {px(8)}; font-weight: 600; }}
+QToolButton:hover {{ background: {accent_22}; border-color: {ink}; }}
 
 /* ── Inputs ────────────────────────────────────────────────────────────── */
-QLineEdit, QComboBox, QPlainTextEdit {{
+QLineEdit, QComboBox, QPlainTextEdit, QTextEdit {{
     background: {p['bg']};
     border: 1px solid {p['border']};
     border-radius: {r};
     padding: {pad_input};
     color: {p['text']};
 }}
+QAbstractSpinBox QLineEdit, QComboBox QLineEdit {{
+    border: none; padding: 0px; background: transparent;
+}}
+QAbstractSpinBox {{ padding: {px(5)} {px(3)}; }}
+QAbstractSpinBox:focus {{ background: {p['panel2']}; }}
+QAbstractSpinBox:focus QLineEdit {{ color: {ink}; }}
+QLineEdit:hover, QComboBox:hover,
+QPlainTextEdit:hover, QTextEdit:hover {{ border-color: {p['dim']}; }}
 QComboBox QAbstractItemView {{
     background: {p['panel']};
     color: {p['text']};
     selection-background-color: {accent_44};
+    selection-color: {p['text']};
 }}
-QCheckBox::indicator {{ width: {ind_wh}; height: {ind_wh}; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: {ind_wh}px; height: {ind_wh}px; }}
+QCheckBox::indicator:unchecked, QRadioButton::indicator:unchecked {{
+    width: {ind_wh - 2}px; height: {ind_wh - 2}px;
+    border: 1px solid {p['dim']}; background: {p['bg']};
+}}
+QCheckBox::indicator:unchecked {{ border-radius: 3px; }}
+QRadioButton::indicator:unchecked {{ border-radius: {ind_wh // 2}px; }}
+
+/* A separate focus cue survives hover, checked states and custom accents.
+   Do not change control geometry or replace Qt's checkmark and radio dot. */
+QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus,
+QTextEdit:focus, QPlainTextEdit:focus, QAbstractSpinBox:focus,
+QTableView:focus, QListView:focus, QTreeView:focus {{ border-color: {p['text']}; }}
+QToolButton:focus, QCheckBox:focus, QRadioButton:focus {{
+    outline: 1px solid {p['text']};
+}}
+QPushButton#Primary:focus, QPushButton#Danger:focus, QPushButton#Critical:focus {{
+    border-color: #ffffff;
+}}
+QPushButton#Primary:focus {{ border-color: {on_accent}; }}
+QPushButton#Primary:hover:focus {{ border-color: {on_hover}; }}
+QPushButton:disabled, QPushButton#Primary:disabled, QPushButton#Danger:disabled,
+QPushButton#Critical:disabled {{
+    background: {p['bg']}; color: {p['dim']};
+    border-color: {p['border']}; border-style: dashed;
+}}
+QCheckBox:disabled, QRadioButton:disabled, QToolButton:disabled, QComboBox:disabled,
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QAbstractSpinBox:disabled,
+QListView::item:disabled, QTreeView::item:disabled, QTableView::item:disabled {{
+    color: {p['dim']};
+}}
 QProgressBar {{
     background: {p['bg']};
+    text-align: center;
     border: 1px solid {p['border']};
     border-radius: 3px;
 }}
 QProgressBar::chunk {{
-    background: {p['accent']};
+    background: {accent_44};
+    border-bottom: 2px solid {ink};
     border-radius: 2px;
 }}
-QScrollBar:vertical  {{ background: {p['panel']}; width: 10px; }}
-QScrollBar::handle:vertical {{ background: {p['border']}; border-radius: 5px; }}
-QScrollBar:horizontal {{ background: {p['panel']}; height: 8px; }}
-QScrollBar::handle:horizontal {{ background: {p['border']}; border-radius: 4px; }}
+QScrollBar:vertical  {{ background: {p['panel']}; width: {scroll_w}; }}
+QScrollBar::handle:vertical {{ min-height: {thumb_min}; }}
+QScrollBar:horizontal {{ background: {p['panel']}; height: {scroll_w}; }}
+QScrollBar::handle:horizontal {{ min-width: {thumb_min}; }}
+QScrollBar::handle {{ background: {p['dim']}; border-radius: 5px; }}
+QScrollBar::handle:hover, QScrollBar::handle:pressed {{ background: {ink}; }}
 
 /* ── StatusStrip — background; chips get per-chip inline QSS each tick. */
 #StatusStrip {{
@@ -347,6 +578,7 @@ QScrollBar::handle:horizontal {{ background: {p['border']}; border-radius: 4px; 
 /* ── Splitter handles: 3px visible grab lines ─────────────────────────── */
 QSplitter::handle:horizontal {{ background: {p['border']}; width: 3px; }}
 QSplitter::handle:vertical   {{ background: {p['border']}; height: 3px; }}
+QSplitter::handle:hover {{ background: {ink}; }}
 
 /* ── ToolTips ──────────────────────────────────────────────────────────── */
 QToolTip {{
@@ -356,9 +588,14 @@ QToolTip {{
     padding: 4px 8px;
     border-radius: 4px;
 }}
+{_consilium_surfaces(name, p, ink)}
+QLabel#SettingsSection {{
+    font-weight: 700; color: {ink}; border-bottom: 1px solid {p['border']};
+    padding-bottom: 3px; margin-top: 6px;
+}}
 /* Function accents supplement labels; severity/status colors remain owned by
    their original widgets. No function rule changes a button's background. */
-{_function_role_qss()}
+{_function_role_qss(p['panel2'], p['text'])}
 """
 
 

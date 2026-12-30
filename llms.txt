@@ -2727,7 +2727,7 @@ kernel component is a product capability.
   positives and misses; label independence and undeclared training are unproven.
 - AI/tool discovery and connection guide: docs/live-debug-harness.md. Opt-in
   Live Debug exposes a read-only local Windows named pipe for live EventBus
-  events and selected diagnostic copies. Under Settings > General > Live AI
+  events and selected diagnostic copies. Under Settings > System > Live AI
   debug and evidence review, enable same-user sharing and restart, or use the
   source launch flag --live-debug. No external
   AI provider, provider SDK or API key is required.

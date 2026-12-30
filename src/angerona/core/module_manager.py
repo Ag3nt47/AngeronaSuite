@@ -252,7 +252,15 @@ class ModuleManager:
                     f"{cls.__module__}.{cls.__name__}: duplicate module name {inst.name!r}"
                 )
                 continue
-            inst.bind(self.bus)
+            try:
+                inst.bind(self.bus)
+            except Exception as exc:
+                self.discovery_errors.append(
+                    f"{cls.__module__}.{cls.__name__}: bus binding: {type(exc).__name__}"
+                )
+                if isinstance(self.bus, EventBus):
+                    self.bus.discard_owner_subscriptions(inst)
+                continue
             if (self.platform == "windows" and module_identity(inst) == (
                     "angerona.modules.kernel_bridge", "KernelBridgeModule")):
                 self._kernel_installed = kernel_service_installed()
@@ -263,18 +271,23 @@ class ModuleManager:
                 inst.set_health(0, platform.reason)
             # Optional: give supervisor-type modules (e.g. Watchdog Monitor) a
             # handle to the manager so they can see/restart their siblings.
-            if hasattr(inst, "bind_manager"):
-                try:
+            # A module that declares a binding must finish it before it can
+            # join the runnable inventory. Preserve peer discovery and expose
+            # the failed stage without copying exception text into diagnostics.
+            stage = "manager"
+            try:
+                if hasattr(inst, "bind_manager"):
                     inst.bind_manager(self)
-                except Exception:
-                    pass
-            if self.recorder is not None and hasattr(inst, "bind_recorder"):
-                try:
+                stage = "recorder"
+                if self.recorder is not None and hasattr(inst, "bind_recorder"):
                     inst.bind_recorder(self.recorder)
-                except Exception as exc:
-                    self.discovery_errors.append(
-                        f"{cls.__module__}.{cls.__name__}: recorder binding: {exc}"
-                    )
+            except Exception as exc:
+                self.discovery_errors.append(
+                    f"{cls.__module__}.{cls.__name__}: {stage} binding: {type(exc).__name__}"
+                )
+                if isinstance(self.bus, EventBus):
+                    self.bus.discard_owner_subscriptions(inst)
+                continue
             manifest = getattr(cls, "_angerona_manifest", None)
             origin = "external" if manifest is not None else "builtin"
             trust = str(getattr(cls, "_angerona_trust", "release"))
@@ -287,6 +300,8 @@ class ModuleManager:
                 self.discovery_errors.append(
                     f"{cls.__module__}.{cls.__name__}: duplicate capability id {capability_id!r}"
                 )
+                if isinstance(self.bus, EventBus):
+                    self.bus.discard_owner_subscriptions(inst)
                 continue
             try:
                 contract = build_capability_contract(
@@ -302,6 +317,8 @@ class ModuleManager:
                 )
             except ContractError as exc:
                 self.discovery_errors.append(f"{cls.__module__}.{cls.__name__}: {exc}")
+                if isinstance(self.bus, EventBus):
+                    self.bus.discard_owner_subscriptions(inst)
                 continue
             setattr(inst, "_angerona_origin", origin)
             setattr(inst, "_angerona_trust", trust)
@@ -315,6 +332,8 @@ class ModuleManager:
                 except Exception as exc:
                     self.discovery_errors.append(f"{inst.name}: mesh enrollment {type(exc).__name__}")
                     self.modules.pop(inst.name, None)
+                    if isinstance(self.bus, EventBus):
+                        self.bus.discard_owner_subscriptions(inst)
                     continue
             try:
                 if getattr(inst, "CODE", "") == "CHAOS" and inst.name == "CHAOS":

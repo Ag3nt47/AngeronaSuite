@@ -53,6 +53,7 @@ htmlcov/
 .tox/
 
 # ── Go (compiled hypervisor watchdog — build artifact) ──────────────────────
+/angerona_watchdog.exe
 frz/angerona_watchdog.exe
 frz/frz_watchdog.exe
 frz/frz_watchdog_v2.exe
@@ -70,6 +71,16 @@ runtime-data/
 *.db
 *.sqlite
 *.sqlite3
+# SQLite sidecars can contain live evidence even when the base DB is ignored.
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 logs/
 *.log
 quarantine/

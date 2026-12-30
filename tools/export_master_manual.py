@@ -246,6 +246,38 @@ class Exporter:
         body = '\n\n'.join(blocks).rstrip()
         current_reference_updates = (
             (
+                '| Settings | General, System, Enterprise, ARIA, Trusted Processes, Mobile, API Keys | Configure the single canonical owner for each option |',
+                '| Settings | Overview, Information, General, System, Watchdog, Adversary Combat, Enterprise, Integrations, ARIA, Trusted Processes, Mobile Integration, API Keys, Self-Test, Info | Find a control, review its scope and edit its settings |',
+            ),
+            (
+                'Settings \\> General \\> Live AI debug and evidence review, select En',
+                'Settings \\> System \\> Live AI debug and evidence review, select En',
+            ),
+            (
+                'Settings \\> General \\> Independent recorder integrity, expand Remot',
+                'Settings \\> System \\> Independent recorder integrity, expand Remot',
+            ),
+            (
+                'Explains and scores serious events using a local LLM (Ollama).',
+                'Explains up to four serious signals per poll with local Ollama, prioritizing critical ones. The model receives selected categories only. Unavailable explanations, skipped narratives and history gaps are reported separately. Explanations never authorize action.',
+            ),
+            (
+                'modules/ai_triage.py#L112',
+                'modules/ai_triage.py#L114',
+            ),
+            (
+                'modules/ai_triage.py#L767',
+                'modules/ai_triage.py#L807',
+            ),
+            (
+                'modules/shadow_shield.py#L1059',
+                'modules/shadow_shield.py#L1067',
+            ),
+            (
+                'Settings \\> General and Full Setup expose separate opt-ins for loca',
+                'Settings \\> System and Full Setup expose separate opt-ins for loca',
+            ),
+            (
                 'pinned Zero Breach Toolkit v0.1.10 installation',
                 'pinned Zero Breach Toolkit v3.0.2 installation',
             ),

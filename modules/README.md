@@ -1,12 +1,12 @@
-# Drop-in modules
+# External module installation
 
-This folder is for **example / shipped** community modules. Your *personal*
-drop-in folder (the one the app scans at runtime) lives at:
+This repository folder contains guidance. Built-ins live under `src/angerona/modules`.
+Use the active data directory shown by the running app to locate its `modules`
+subdirectory. External Python is disabled by default. A loose Python file
+does not enroll a capability.
 
-```
-%LOCALAPPDATA%\Angerona\modules\
-```
-
-Open the app → **Settings** to see the exact path. Drop any `.py` file that
-defines a `BaseModule` subclass there and it appears in the **Modules** page on
-next launch. See [`../docs/writing-modules.md`](../docs/writing-modules.md).
+Follow [Writing an Angerona Module](../docs/writing-modules.md) for the opt-in
+setting, detached `<name>.angerona.json` manifest, source digest and publisher
+approval. Inspect discovery errors before relying on coverage. During protected
+startup the integrity gate can defer discovery. Granting trust permits Python
+execution with the application's privileges.

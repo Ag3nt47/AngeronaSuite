@@ -24,9 +24,43 @@ explain evidence and propose next steps.
 
 **[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1173)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1173)**
 
-[Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
+[Latest changes on main](#desktop-and-local-ai-on-main) · [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
 
 **Homelab update 1.17.3** · [Validation](docs/releases/v1.17.3.md#validation) · [1.16.3 walkthrough checks](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
+
+## Desktop and local AI on main
+
+**Choose your workspace.** Open **Settings → General → Appearance** or the
+setup wizard to try GlassOS, Retro '84 or Netrunner from Consilium. The
+original Modern Cyber, Retro CRT Terminal and Dark Slate choices are still
+available. Pick a swatch and save. The current theme and custom accent stay
+in place until you change them.
+
+| GlassOS | Retro '84 | Netrunner |
+| --- | --- | --- |
+| ![GlassOS settings with blue glass panels](docs/media/themes/glass.png) | ![Retro 84 settings with violet panels and pink borders](docs/media/themes/retro84.png) | ![Netrunner settings with dark panels and cyan details](docs/media/themes/netrunner.png) |
+
+*Settings overview, captured offscreen with an isolated Qt test profile.
+The native themes use local fonts and painted effects.*
+
+- **Find a setting.** Search for “USB PIN”, “live debug” or “Netrunner”.
+  Enter navigates without saving. The Overview table shows what each area
+  controls and when saved changes apply.
+- **Ask ARIA.** Type `security guide`, `Ollama offline` or `review an alert`
+  for an immediate local checklist. These exact matches require no model.
+  For optional AI Triage explanations, critical events go first. The original
+  evidence remains available even when an explanation is skipped.
+- **Review with Consilium.** The approved `angerona_read` analysis operation
+  returns aggregate counts and coverage limits from a bounded sample.
+  It cannot authorize containment. Review the [local consent and data
+  sharing rules](docs/operator-review.md) before pairing.
+- **Check module health.** A failed binding holds the affected module out
+  of the runnable set. Inspect the reported stage and verify recovery
+  before relying on that module.
+
+See the [source changes after 1.17.3](docs/releases/unreleased.md) for
+implementation details and validation limits. An update to main does
+not install a signed desktop package.
 
 ## See Angerona in action
 

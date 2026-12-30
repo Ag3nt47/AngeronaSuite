@@ -65,7 +65,7 @@ flowchart TD
    Enable both `--enable-recorder-epochs` and `--enable-client-response-floors`.
    Protection against rollback of the authority's own entire state requires
    a separately supplied generation floor or accepted hardware binding.
-2. In **Settings > General > Independent recorder integrity**, expand
+2. In **Settings > System > Independent recorder integrity**, expand
    **Remote witness enrollment and storage**. Use **Create or show this host's
    public enrollment key** to resolve the profile's protected request identity
    on a retained worker. Enroll that public key and the displayed IDs on the

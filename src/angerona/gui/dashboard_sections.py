@@ -43,19 +43,16 @@ class DashboardDisclosure(QWidget):
         row.setSpacing(10)
         self.toggle = _DisclosureButton(self._heading)
         self.toggle.setObjectName("DashboardDisclosureToggle")
-        self.toggle.setText(title)
+        # QToolButton interprets a single ampersand as a mnemonic.
+        self.toggle.setText(title.replace("&", "&&"))
         self.toggle.setCheckable(True)
         self.toggle.setFocusPolicy(Qt.StrongFocus)
         self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.toggle.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-        self.toggle.setStyleSheet(
-            "QToolButton {border:1px solid #334155; border-radius:6px;"
-            "padding:5px 8px; font-weight:600; background:transparent;}"
-            "QToolButton:hover, QToolButton:focus {border-color:#38bdf8;}"
-        )
         self.toggle.toggled.connect(self.set_expanded)
         row.addWidget(self.toggle)
         self._summary = QLabel(self._heading)
+        self._summary.setTextFormat(Qt.PlainText)
         self._summary.setMinimumWidth(0)
         self._summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._summary.installEventFilter(self)
@@ -165,11 +162,6 @@ class DashboardPanelCollapse(QObject):
         self._minimize_button.setCheckable(True)
         self._minimize_button.setFocusPolicy(Qt.StrongFocus)
         self._minimize_button.setObjectName("DashboardPanelMinimize")
-        self._minimize_button.setStyleSheet(
-            "QToolButton {border:1px solid #334155;border-radius:4px;"
-            "padding:0px 4px;font-weight:700;background:transparent;}"
-            "QToolButton:hover,QToolButton:focus {border-color:#38bdf8;}"
-        )
         self._minimize_button.toggled.connect(self.set_collapsed)
         header.addWidget(self._minimize_button)
         self.body = QWidget(panel)

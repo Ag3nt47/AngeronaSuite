@@ -24,6 +24,7 @@ from angerona.gui.setup_wizard import (
     validate_secret_requirements,
     validate_setup,
 )
+from angerona.gui.theme import available_themes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +78,16 @@ def test_setup_selects_an_exact_selftest_budget():
     assert validate_setup(values) == []
     values["selftest_timeout_seconds"] = 50
     assert any("Self-Test time allowance" in error for error in validate_setup(values))
+
+
+def test_setup_collects_registered_theme_ids_and_custom_accents_without_qt():
+    appearance = next(step for step in STEPS if step.title.startswith("Appearance"))
+    theme = next(field for field in appearance.fields if field.key == "theme")
+    assert theme.options == tuple(key for key, _ in available_themes())
+    assert {"cyber", "crt", "slate", "glass", "retro84", "netrunner"} <= set(theme.options)
+    for key in theme.options:
+        values = {"theme": key, "accent": "#12abCD"}
+        assert collect(appearance, values) == values
 
 
 def test_setup_profiles_never_enable_egress_or_local_listeners() -> None:
@@ -151,7 +162,7 @@ def test_independent_recorder_setup_maps_public_settings_and_enrollment_handoff(
         assert "FILE path" in mapped[key].label
     archive = mapped["recorder_witness_archive_mib"]
     assert archive.kind == "spin" and (archive.minimum, archive.maximum) == (4, 64)
-    assert "Settings > General > Independent recorder integrity" in step.intro
+    assert "Settings > System > Independent recorder integrity" in step.intro
     assert "public enrollment key" in step.intro
     assert "local protection" in step.intro
     assert KEY_NAME not in mapped
@@ -257,8 +268,15 @@ def test_setup_requires_protected_credentials_for_enabled_connectors() -> None:
     assert validate_secret_requirements(values, {
         "ARIA_IMAP_PASS": "stored",
         "ANGERONA_TEAMS_APP_PASSWORD": "stored",
-        "ANGERONA_MOBILE_PIN": "4821",
+        "ANGERONA_MOBILE_PIN": "482156",
     }, {}) == []
+
+
+@pytest.mark.parametrize("value", ["4821", "12345", "1234567890123", "１２３４５６", "123 456"])
+def test_setup_rejects_new_pin_outside_mobile_settings_format(value):
+    errors = validate_secret_requirements({}, {"ANGERONA_MOBILE_PIN": value}, {})
+    assert len(errors) == 1 and "6–12 ASCII digits" in errors[0]
+    assert value not in errors[0]
 
 
 def test_jarvis_authority_requires_protected_enrollment_not_environment() -> None:
@@ -446,8 +464,10 @@ def test_runtime_exposes_full_setup_but_migration_wrapper_never_launches_it() ->
 def test_full_setup_dialog_constructs_without_writing(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
+    from angerona.connectors.voice import Voice
     from angerona.gui.setup_wizard import SetupWizard
 
+    monkeypatch.setattr(Voice, "list_input_devices", lambda: [])
     app = QApplication.instance() or QApplication([])
     cfg = Config(
         data_dir=tmp_path,
@@ -486,6 +506,38 @@ def test_full_setup_dialog_constructs_without_writing(tmp_path, monkeypatch) -> 
         assert not (tmp_path / "settings.json").exists()
     finally:
         dialog.close()
+        app.processEvents()
+
+
+@pytest.mark.skipif(os.environ.get("CI_NO_QT") == "1", reason="Qt disabled by runner")
+def test_setup_shows_theme_labels_and_stages_only_the_selected_id(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from angerona.connectors.voice import Voice
+    from angerona.gui.setup_wizard import SetupWizard
+
+    monkeypatch.setattr(Voice, "list_input_devices", lambda: [])
+    app = QApplication.instance() or QApplication([])
+    cfg = Config(data_dir=tmp_path, theme="retro84", accent="#12abCD")
+    dialog = SetupWizard(cfg)
+    try:
+        combo = next(page["theme"] for page in dialog._widgets if "theme" in page)
+        assert combo.currentText() == "Retro '84"
+        initial, _, _ = dialog._staged()
+        assert initial["theme"] == "retro84" and initial["accent"] == "#12abCD"
+        assert combo.count() == len(available_themes())
+        for index, (key, label) in enumerate(available_themes()):
+            combo.setCurrentIndex(index)
+            assert combo.currentText() == label
+            assert combo.currentData() == key
+            assert not combo.itemIcon(index).isNull()
+            assert dialog._staged()[0] == {**initial, "theme": key}
+        dialog._set_widget("theme", "glass")
+        assert combo.currentText() == "GlassOS"
+        assert cfg.theme == "retro84" and cfg.accent == "#12abCD"
+        assert not (tmp_path / "settings.json").exists()
+    finally:
+        dialog.reject()
+        dialog.deleteLater()
         app.processEvents()
 
 

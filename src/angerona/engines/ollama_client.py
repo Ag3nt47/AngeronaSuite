@@ -14,6 +14,7 @@ a running model. Transport is loopback-only and bounded by the shared URL policy
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 import urllib.request
@@ -56,20 +57,45 @@ def _upstream_error(exc: Exception, *, path: str, started: float, plen: int) -> 
     return {"error": "local model unavailable", "error_type": kind}
 
 
+def _held_output(started: float, plen: int, path: str) -> dict:
+    # Withhold incomplete and blocked replies before display or optional routing.
+    g.audit("Output Held", "Medium", plen, time.time() - started, {"path": path})
+    return {"error": "local model output withheld", "error_type": "OutputHeld"}
+
+
+def _finished(reply) -> bool:
+    return (type(reply) is dict and reply.get("done") is True and "error" not in reply
+            and reply.get("done_reason", "stop") == "stop")
+
+
+def _answer_text(reply: dict, path: str):
+    if path == "/api/chat":
+        message = reply.get("message")
+        if type(message) is dict and "response" not in reply:
+            return message.get("content")
+    elif "message" not in reply:
+        return reply.get("response")
+    return None
+
+
 def _record_metrics(result: dict, wall_seconds: float) -> None:
     """Retain aggregate timing only; prompts and responses are never cached."""
     metrics: dict[str, float | int] = {
         "last_call_epoch": time.time(),
         "last_wall_ms": round(max(0.0, wall_seconds) * 1000, 1),
     }
-    for key in ("eval_count", "eval_duration", "prompt_eval_count"):
+    # Nanosecond phase counters distinguish model loading, prompt processing
+    # and generation. Retain no request text, model paths or credentials.
+    for key in ("eval_count", "eval_duration", "prompt_eval_count", "prompt_eval_duration",
+                "load_duration", "total_duration"):
         value = result.get(key)
-        if isinstance(value, (int, float)) and value >= 0:
+        if type(value) in (int, float) and 0 <= value <= 2**63 - 1 and math.isfinite(value):
             metrics[key] = value
     count = metrics.get("eval_count")
     duration = metrics.get("eval_duration")
     if isinstance(count, (int, float)) and isinstance(duration, (int, float)) and duration:
-        metrics["tokens_per_sec"] = round(float(count) / (float(duration) / 1e9), 1)
+        if duration >= 1:
+            metrics["tokens_per_sec"] = round(float(count) / (float(duration) / 1e9), 1)
     with _METRICS_LOCK:
         _METRICS.clear()
         _METRICS.update(metrics)
@@ -187,11 +213,18 @@ def call(
         return _upstream_error(exc, path=str(path), started=t0, plen=plen)
     if ollama_blocked():
         return {"error": CHILL_AI_MESSAGE, "error_type": "ChillMode"}
-    applied = []
-    if "response" in raw:
-        raw["response"], applied = g.redact_output(str(raw.get("response", "")))
-    elif isinstance(raw.get("message"), dict):
-        raw["message"]["content"], applied = g.redact_output(str(raw["message"].get("content", "")))
+    if not _finished(raw):
+        return _held_output(t0, plen, path)
+    text = _answer_text(raw, path)
+    if type(text) is not str or not text.strip():
+        return _held_output(t0, plen, path)
+    clean_text, applied = g.redact_output(text)
+    if "[BANNED-CONTENT]" in applied:
+        return _held_output(t0, plen, path)
+    if path == "/api/chat":
+        raw["message"]["content"] = clean_text
+    else:
+        raw["response"] = clean_text
     g.audit("Output Redacted" if applied else "Clean", decision["verdict"]["risk"],
             plen, time.time() - t0, {"redactions": applied})
     _record_metrics(raw, time.time() - t0)
@@ -261,16 +294,19 @@ def call_stream(payload: dict, on_token, path: str = "/api/generate",
                 try:
                     obj = json.loads(line.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError):
-                    continue
-                if not isinstance(obj, dict):
-                    continue
+                    return _held_output(t0, plen, path)
+                if (type(obj) is not dict or "error" in obj
+                        or type(obj.get("done", False)) is not bool):
+                    return _held_output(t0, plen, path)
                 final_meta = obj
-                chunk = obj.get("response")
-                if chunk is None and isinstance(obj.get("message"), dict):
-                    chunk = obj["message"].get("content")
+                chunk = _answer_text(obj, path)
+                if chunk is None and _finished(obj) and "response" not in obj and "message" not in obj:
+                    break  # A final metadata-only record can close a prior text stream.
+                if type(chunk) is not str:
+                    return _held_output(t0, plen, path)
                 if chunk:
-                    parts.append(str(chunk))
-                if obj.get("done"):
+                    parts.append(chunk)
+                if obj.get("done") is True:
                     break
     except Exception as exc:
         if ollama_blocked():
@@ -278,7 +314,11 @@ def call_stream(payload: dict, on_token, path: str = "/api/generate",
         return _upstream_error(exc, path=str(path), started=t0, plen=plen)
     if ollama_blocked():
         return {"error": CHILL_AI_MESSAGE, "error_type": "ChillMode"}
+    if not _finished(final_meta):
+        return _held_output(t0, plen, path)
     clean_text, applied = g.redact_output("".join(parts))
+    if not clean_text.strip() or "[BANNED-CONTENT]" in applied:
+        return _held_output(t0, plen, path)
     for offset in range(0, len(clean_text), 32):
         try:
             on_token(clean_text[offset:offset + 32])

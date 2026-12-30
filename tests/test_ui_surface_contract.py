@@ -212,7 +212,7 @@ def test_every_declared_menu_action_has_signal_or_exact_menu_dispatch() -> None:
 
 
 def test_contextual_info_catalog_covers_each_registered_tab_exactly_once() -> None:
-    assert sum(len(topics) for topics in MENU_INFO.values()) == 35
+    assert sum(len(topics) for topics in MENU_INFO.values()) == 40
     for surface, topics in MENU_INFO.items():
         labels = [normalize_tab_label(topic.title) for topic in topics]
         assert len(labels) == len(set(labels)), surface

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from html import escape
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
@@ -259,7 +259,7 @@ class SuiteMapDialog(QDialog):
         self.service = service or SuiteTopologyService(manager, bus)
         self.navigate = navigate
         self._selection = None
-        self._last_generation = -1
+        self._visible_nodes = {}
         self._listing_key = ()
         layout = QVBoxLayout(self)
         heading = QLabel("SUITE MAP · Follow the flow")
@@ -267,6 +267,7 @@ class SuiteMapDialog(QDialog):
         layout.addWidget(heading)
         toolbar = QHBoxLayout()
         self.search = QLineEdit()
+        self.search.setAccessibleName("Find a Suite Map component")
         self.search.setPlaceholderText("Find a module, drive, device or port…")
         self.search.setObjectName("SuiteMapSearch")
         toolbar.addWidget(self.search, 1)
@@ -314,7 +315,7 @@ class SuiteMapDialog(QDialog):
         self.flows.toggled.connect(self._animate)
         self._apply_motion_policy()
         reset.clicked.connect(self.canvas.reset_view)
-        self.canvas.selected.connect(self._select)
+        self.canvas.selected.connect(self._canvas_selected)
         self.listing.currentItemChanged.connect(self._list_selected)
         self.go.clicked.connect(self._navigate)
         self._timer = QTimer(self)
@@ -335,52 +336,67 @@ class SuiteMapDialog(QDialog):
         self._animate(self.flows.isChecked())
 
     def _filter(self, *_):
-        self.canvas.query = self.search.text()
+        self.canvas.query = self.search.text().strip()
         self.canvas.filter = self.filter.currentText()
-        self._listing_key = ()
-        self._refresh()
-        self.canvas.update()
+        # Searching only changes the presentation of the current snapshot.
+        self._render_snapshot(self.canvas.snapshot)
 
     def _refresh(self):
         self._apply_motion_policy()
         if self.isVisible() and self.service.custody_released():
             self.service.start()
-        snapshot = self.service.snapshot()
+        self._render_snapshot(self.service.snapshot())
+
+    def _render_snapshot(self, snapshot):
         self.canvas.set_snapshot(snapshot)
-        key = tuple((node.id, node.label) for node in snapshot.nodes if self.canvas._visible(node))
+        self._visible_nodes = {node.id: node for node in snapshot.nodes if self.canvas._visible(node)}
+        key = tuple((node.id, node.label) for node in self._visible_nodes.values())
         if key != self._listing_key:
+            # Hit rectangles belong to the old list until the next paint.
+            self.canvas._hits.clear()
+            self.canvas._hover = ""
+            self.canvas.setToolTip("")
             selected = self._selection.id if self._selection else ""
             scroll = self.listing.verticalScrollBar().value()
-            self.listing.blockSignals(True)
-            self.listing.clear()
-            for node in snapshot.nodes:
-                if self.canvas._visible(node):
+            with QSignalBlocker(self.listing):
+                self.listing.clear()
+                for node in self._visible_nodes.values():
                     item = QListWidgetItem(node.label)
                     item.setData(Qt.ItemDataRole.UserRole, node.id)
                     self.listing.addItem(item)
                     if node.id == selected:
                         self.listing.setCurrentItem(item)
-            self.listing.verticalScrollBar().setValue(scroll)
-            self.listing.blockSignals(False)
+                self.listing.verticalScrollBar().setValue(scroll)
             self._listing_key = key
         if self._selection is not None:
-            latest = next((node for node in snapshot.nodes if node.id == self._selection.id), None)
+            latest = self._visible_nodes.get(self._selection.id)
             if latest:
                 self._select(latest)
             else:
                 self._selection = None
                 self.canvas._selected = ""
-                self.details.setPlainText("The selected component is no longer present in the current snapshot.")
                 self.go.setEnabled(False)
-        self.status.setText(f"{snapshot.state.capitalize()} · {len(snapshot.nodes)} shapes · {len(snapshot.edges)} links · "
+        if self._selection is None:
+            message = ("No components match. Clear the search or change the filter."
+                       if snapshot.nodes and not key else
+                       "Select a shape or list entry to inspect its purpose, status and coverage.")
+            if self.details.toPlainText() != message:
+                self.details.setPlainText(message)
+        self.status.setText(f"{snapshot.state.capitalize()} · {len(key)} of {len(snapshot.nodes)} shapes shown · {len(snapshot.edges)} links · "
             f"{snapshot.events} observed events · {snapshot.dropped} queue losses · {snapshot.omitted} bounded omissions\n" + "\n".join(snapshot.coverage[:2]))
 
     def _list_selected(self, item, _previous):
         if item is not None:
-            node = next((node for node in self.service.snapshot().nodes if node.id == item.data(Qt.ItemDataRole.UserRole)), None)
+            node = self._visible_nodes.get(item.data(Qt.ItemDataRole.UserRole))
             if node:
                 self.canvas._selected = node.id
                 self._select(node)
+                self.canvas.update()
+
+    def _canvas_selected(self, node):
+        if node.id in self._visible_nodes:
+            self.listing.setCurrentRow(next(i for i, (key, _) in enumerate(self._listing_key)
+                                            if key == node.id))
 
     def _select(self, node):
         self._selection = node
@@ -392,8 +408,14 @@ class SuiteMapDialog(QDialog):
         self.go.setEnabled(bool(node.route and self.navigate))
 
     def _navigate(self):
-        if self._selection is not None and self.navigate is not None:
-            self.navigate(self._selection.route, self._selection.target)
+        selected = self._selection
+        if selected is None or not selected.route or self.navigate is None:
+            return
+        # The worker can publish a new generation between refresh and click.
+        self._render_snapshot(self.service.snapshot())
+        current = self._selection
+        if current and (current.route, current.target) == (selected.route, selected.target):
+            self.navigate(current.route, current.target)
 
     def showEvent(self, event):
         super().showEvent(event)

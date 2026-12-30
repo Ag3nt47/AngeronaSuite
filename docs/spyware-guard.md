@@ -239,7 +239,7 @@ false encrypted-isolation success.
 ## Hail Mary emergency beacon
 
 Enable the emergency beacon and select a destination already authorized in
-**Settings → Integrations** or **Settings → Mobile Integration**. The selected
+**Settings → ARIA → Auto-brief a channel** or **Settings → Mobile Integration**. The selected
 channel or Signal bridge must also be enabled and valid. Optional cloud APIs
 are not required. No destination is guessed and no development test sends a
 live notification.

@@ -114,7 +114,7 @@ administrator token to either application.
 
 | MCP tool | Operations |
 | --- | --- |
-| `angerona_read` | `health`, `events`, `results`, `history` |
+| `angerona_read` | `health`, `events`, `analysis`, `results`, `history` |
 | `angerona_request` | `local_network`, `local_listeners`, `zero_breach`, `self_test` |
 | `angerona_scan` | `selected_folder`, `enable_auto_scan` |
 | `angerona_review` | `open_scans`, `open_alerts`, `open_incidents`, `open_coverage` |
@@ -127,9 +127,50 @@ leaves edits, confirmations and response decisions with the operator.
 
 The adapter uses stdio and a user-scoped local connection. It accepts only
 the operations above. Approved responses can reach a council's cloud model.
-They contain health codes and counts, up to 32 recent verified event times,
-severity levels and reported module codes, scan summaries, or up to 32 recent
-pairing decisions. Raw messages, file paths, credentials and evidence are
-excluded. The adapter has no shell, arbitrary file reader, Unlock, STOP,
-privilege grant or independent remediation command. The session secret
-authorizes requests to the prompt. It does not identify an individual AI.
+They can contain health codes and counts, event summaries, aggregate analysis,
+scan summaries or up to 32 recent pairing decisions. Raw messages, file paths,
+credentials and original evidence are excluded. The adapter has no shell,
+arbitrary file reader, Unlock, STOP, privilege grant or independent remediation
+command. The session secret authorizes requests to the prompt. It does not
+identify an individual AI.
+
+### Read event summaries with Consilium
+
+Ask for `angerona_read` with `operation` set to `analysis` for a short advisory
+review. It needs its own approval each time. The desktop classifies eligible
+events from the last ten minutes within the newest 32 general bus entries.
+It sends a verdict first, then counts by severity and disposition, plus
+coverage. No event rows, times or module codes are sent by this operation.
+It invokes no model and changes no settings.
+
+| Verdict | What to review locally |
+| --- | --- |
+| `review_active_signals` | Inspect the active labels in Live Alerts. Some signals may already be resolved or acknowledged. |
+| `review_exposure` | Inspect passive exposures, including posture findings. |
+| `review_health` | Check the affected collectors and their coverage. |
+| `insufficient_evidence` | The sample is empty, incomplete or cannot support a conclusion. Check the gaps. |
+| `no_active_label_in_sample` | The sampled events carry only informational, observation or practice labels. |
+
+The first applicable verdict wins. Review all counts and gaps even when an
+active label appears. A verdict describes this sample only. It cannot clear
+an alert, establish host safety or authorize a response. Ask separately for
+`events` to share verified event times, severities and reported built-in
+codes. A code is a dashboard label. The bridge makes no producer identity
+claim. Unknown codes appear as `null`.
+
+Both reads require bus integrity and check each well-formed event with the
+current bus verifier. The `coverage` object counts examined and eligible
+verified rows, invalid records, failed checks and excluded remote or
+unattributed observations. A failed mesh check can count as unverified.
+`outside_window` counts earlier publications on this bus, including retained
+entries outside the sample.
+It is `null` when the count is unavailable or changes during the read.
+This count does not measure recorder loss. Neither read searches earlier
+sessions, the priority lane or stored history.
+
+Analysis separately counts verified events outside the ten-minute interval,
+including future times, and unclassified events. Entries carrying observed
+file identity stay unclassified to avoid resolving artifact paths during
+review. Only classified events contribute to the two count tables.
+`incomplete` flags an empty sample, gaps, unknown history or missing
+classifications.

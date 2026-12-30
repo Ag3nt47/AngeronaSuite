@@ -81,6 +81,16 @@ MENU_INFO: dict[str, tuple[MenuInfoTopic, ...]] = {
             "src/angerona/modules/yara_scanner.py",
             locations=("{data}/diagnostics", "{data}/shared_logs"),
         ),
+        _topic(
+            "ugcap", "UGCAP",
+            "Compare protected files with a baseline in an offline vault and review changes before recovery.",
+            (
+                ("Verify now", "Checks the files against the vault. Wait for a complete report before reviewing missing or modified paths."),
+                ("Initialize baseline", "Records the current state in a new vault. Only use a state you already trust."),
+                ("Restore selected reviewed paths", "Requests recovery only for the paths you checked in the current report. Verify again after recovery."),
+            ),
+            "src/angerona/gui/ugcap_page.py",
+        ),
     ),
     "settings": (
         _topic(
@@ -200,6 +210,33 @@ MENU_INFO: dict[str, tuple[MenuInfoTopic, ...]] = {
         _topic("operations-hunt", "Hunt", "Runs bounded local queries over collected evidence and presents their results without arbitrary remote execution.", (("Template", "A constrained, predeclared hunt shape."), ("Limit", "The maximum bounded result count.")), "src/angerona/gui/operations_center.py", "src/angerona/core/hunt_workspace.py", locations=("{data}/evidence.db",)),
         _topic("operations-assets", "Assets", "Shows locally observed devices, endpoints, and identity metadata used to understand coverage.", (("Asset", "A bounded local inventory record."), ("Last seen", "The latest observation time, not a guarantee the asset is online.")), "src/angerona/gui/operations_center.py", "src/angerona/core/asset_inventory.py", locations=("{data}/asset_inventory.json",)),
         _topic("operations-detections", "Detection Content", "Reviews local detection packages and their trust, version, and lifecycle state.", (("Signed", "Content identity and digest have passed the configured trust gate."), ("Enabled", "The package is eligible to contribute detections.")), "src/angerona/gui/operations_center.py", "src/angerona/core/detection_packages.py", "src/angerona/core/detection_registry.py", locations=("{data}/detection-packages",)),
+        _topic(
+            "operations-fleet", "Fleet Center",
+            "Review local records of device health, enrollment grants and policy rollouts for the selected tenant.",
+            (
+                ("Device health", "Compare the desired and effective policies. Check the observation time before relying on a report."),
+                ("Preview rollback plan", "Shows which devices a proposed rollback would affect without changing their policies."),
+            ),
+            "src/angerona/gui/fleet_center.py",
+        ),
+        _topic(
+            "operations-detection-forge", "DetectionForge",
+            "Review the checks a detection package must pass before promotion or rollback.",
+            (
+                ("Refresh exact gates", "Updates the checks. Select a row to see the reason and supporting evidence for its result."),
+                ("Preview sanitized export", "Displays a filtered report locally for review before sharing."),
+            ),
+            "src/angerona/gui/detection_forge.py",
+        ),
+        _topic(
+            "operations-aegis-path", "AegisPath",
+            "Review possible exposure paths from entry points to targets in a local snapshot. Details may contain sensitive data.",
+            (
+                ("Paths", "Check whether a path is confirmed or speculative. Select a row to review the evidence and its age."),
+                ("Breakpoints", "Preview how a proposed change would affect paths without modifying the host or network."),
+            ),
+            "src/angerona/gui/aegis_path.py",
+        ),
         _topic("operations-interop", "Parity & Interop", "Shows bounded interoperability status for schemas and external query tooling without claiming unsupported parity.", (("Parity", "The portion of the declared contract currently implemented."), ("Interop", "Translation or export support; it does not transfer data by itself.")), "src/angerona/gui/operations_center.py", "src/angerona/core/security_interop.py", "src/angerona/core/ocsf_export.py", locations=("{data}/interop",)),
         _topic("operations-audit", "Audit", "Reviews the local tamper-evident operator and security action trail.", (("Actor", "The local identity recorded for an action."), ("Digest", "The content fingerprint used for integrity verification."), ("Export", "Creates a bounded signed review artifact.")), "src/angerona/gui/operations_center.py", "src/angerona/core/admin_audit.py", "src/angerona/core/audit_export.py", locations=("{data}/audit",)),
     ),
@@ -213,6 +250,15 @@ MENU_INFO: dict[str, tuple[MenuInfoTopic, ...]] = {
         _topic("redteam-history", "History", "Reviews prior simulation runs and their recorded outcomes.", (("Run", "One bounded simulation attempt."), ("Result", "Recorded detector/remediation evidence from that run.")), "src/angerona/gui/red_team_console.py", "src/angerona/shark/aar_report.py", locations=("{data}/redteam_history.json", "{data}/redteam_aar.json")),
         _topic("redteam-device", "Device Security Lab", "Runs safe, consented checks against enrolled device targets without treating enrollment as broad execution authority.", (("Enrollment", "An explicitly registered device test target."), ("Scan", "A bounded security check for that target.")), "src/angerona/gui/red_team_console.py", "src/angerona/core/device_security_lab.py", locations=("{data}/device-security-lab",)),
         _topic("redteam-editor", "Sandbox Editor", "Edits the red-team engine behind syntax checks and explicit save/revert controls. The Info-tab sandbox is a separate non-production working copy.", (("Save", "Writes the embedded editor's explicitly selected red-team source."), ("Revert", "Restores the previous editor-session version.")), "src/angerona/gui/red_team_console.py", "src/angerona/shark/red_team.py"),
+        _topic(
+            "redteam-github-tools", "GitHub Tools",
+            "Inspect source from a specific public GitHub commit as untrusted text. Resolving a revision and importing source use the network.",
+            (
+                ("Verification", "Check the commit and archive digest for the source under review."),
+                ("Mark reviewed", "Records a review label only. It never grants permission to run the code."),
+            ),
+            "src/angerona/gui/github_tools.py",
+        ),
     ),
     "advanced-console": (
         _topic("advanced-mobile", "Mobile Integration", "Shows privacy-minimized readiness and routes configuration to its single Settings owner.", (("Readiness", "Whether required local components are configured, without revealing destinations or secrets."), ("Test", "Sends one explicitly confirmed message with no event evidence.")), "src/angerona/gui/upgrade_console.py", "src/angerona/modules/mobile_bridge.py"),

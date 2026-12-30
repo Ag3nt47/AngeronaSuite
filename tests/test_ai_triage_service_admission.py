@@ -69,7 +69,7 @@ def test_accepted_service_still_requires_fresh_bytes_and_final_policy_every_atte
         order.append(("transport", request.full_url))
         assert policy is url_policy.OLLAMA_SERVICE_POLICY and timeout == module._CB_TIMEOUT_S
         payloads.append(json.loads(request.data))
-        return Response(b'{"message":{"content":"inert completed verdict"}}')
+        return Response(b'{"done":true,"message":{"content":"inert completed verdict"}}')
 
     monkeypatch.setattr(ai_triage, "safe_urlopen", transport)
     assert module._ask("inert telemetry") == "inert completed verdict"
@@ -124,7 +124,7 @@ def test_fresh_verifier_is_bound_to_captured_model_even_if_mutable_field_changes
 
     def transport(request, **_kwargs):
         payloads.append(json.loads(request.data)["model"])
-        return Response(b'{"message":{"content":"inert completed verdict"}}')
+        return Response(b'{"done":true,"message":{"content":"inert completed verdict"}}')
 
     monkeypatch.setattr(module, "set_health", health)
     monkeypatch.setattr(module, "_attest_model", ai_triage.AITriageModule._attest_model.__get__(module))
@@ -329,3 +329,24 @@ def test_malformed_exact_class_and_later_generation_never_claim_current_stage(su
     view = module.request_stage_snapshot()
     assert view["state"] == "unmeasured" and view["reason_code"] == "generation_changed"
     assert view["stage"] == "idle" and view["response_authorized"] is False
+
+
+@pytest.mark.parametrize("content", ["", "   ", None, [], "x" * 2049])
+def test_empty_or_oversized_ollama_answer_cannot_claim_completion(monkeypatch, subject, content):
+    module, _ = subject
+    monkeypatch.setattr(module, "_attest_model", lambda **kw: True)
+    monkeypatch.setattr(ai_triage, "safe_urlopen", lambda *a, **kw:
+                        Response(json.dumps({"done": True, "message": {"content": content}}).encode()))
+    assert module._ask("inert") is None
+    assert module.request_stage_snapshot()["outcome"] == "transport-refused"
+
+
+@pytest.mark.parametrize("meta", [{}, {"done": False}, {"done": 1}, {"done": True, "error": "inert"},
+                                   {"done": True, "done_reason": "length"}])
+def test_incomplete_chat_cannot_claim_completion(monkeypatch, subject, meta):
+    module, _ = subject
+    monkeypatch.setattr(module, "_attest_model", lambda **kw: True)
+    monkeypatch.setattr(ai_triage, "safe_urlopen", lambda *a, **kw:
+                        Response(json.dumps({**meta, "message": {"content": "partial"}}).encode()))
+    assert module._ask("inert") is None
+    assert module.request_stage_snapshot()["outcome"] == "transport-refused"

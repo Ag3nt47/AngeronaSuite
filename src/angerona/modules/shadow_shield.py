@@ -81,7 +81,7 @@ class ShadowShield(BaseModule):
     CODE = "SHDW"
     description = "Ransomware file shielding via a delta version cache and VSS snapshots."
     category = "Response"
-    version = "1.14.0"
+    version = "1.14.1"
     # A real bounded VSS request can take 90 seconds. Cache work publishes
     # completed slices with explicitly partial coverage, never timer heartbeats.
     startup_cycle_timeout = 120.0
@@ -126,6 +126,14 @@ class ShadowShield(BaseModule):
 
     def bind_manager(self, manager) -> None:
         config = manager.config
+        # A metadata-only or legacy manager can have no storage policy.
+        # Never infer write permission. A partial policy still fails binding.
+        if not any(hasattr(config, field) for field in (
+                "shadow_cache_enabled", "shadow_vss_enabled", "shadow_cache_max_mib",
+                "shadow_min_free_mib")):
+            self.configure_storage_policy(cache_enabled=False, vss_enabled=False,
+                                          max_mib=2048, min_free_mib=2048, review_pending=True)
+            return
         self.configure_storage_policy(
             cache_enabled=config.shadow_cache_enabled,
             vss_enabled=config.shadow_vss_enabled,

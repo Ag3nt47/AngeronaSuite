@@ -26,7 +26,7 @@ def test_guarded_call_uses_local_bounded_transport_and_records_metrics(monkeypat
     def fake_exchange(base, path, **kwargs):
         captured.update(base=base, path=path, kwargs=kwargs)
         return {
-            "response": "safe result",
+            "response": "safe result", "done": True,
             "eval_count": 20,
             "eval_duration": 2_000_000_000,
         }
@@ -62,7 +62,7 @@ def test_guarded_call_adapts_bare_host_only_at_the_existing_transport_boundary(m
             return False
 
         def read(self, _maximum):
-            return b'{"response":"Owned advisory result"}'
+            return b'{"response":"Owned advisory result","done":true}'
 
     def capture(request, *, policy, timeout):
         captured.update(url=request.full_url, policy=policy, timeout=timeout)
@@ -82,7 +82,7 @@ def test_untrusted_telemetry_is_neutralized_without_skipping_analysis(monkeypatc
 
     def fake_exchange(_base, _path, **kwargs):
         captured.update(kwargs)
-        return {"response": "reviewed"}
+        return {"response": "reviewed", "done": True}
 
     monkeypatch.setattr(ollama_client, "local_json_request", fake_exchange)
     monkeypatch.setattr(ollama_client.g, "audit", lambda *_a, **_k: None)
@@ -306,3 +306,30 @@ def test_product_sources_have_no_unguarded_requests_calls() -> None:
         for line in _unguarded_requests_call_lines(text):
             offenders.append(f"{source.relative_to(root)}:{line}")
     assert offenders == []
+
+
+@pytest.mark.parametrize("meta", [{}, {"done": False}, {"done": 1}, {"error": "held", "done": True},
+                                   {"done": True, "done_reason": "length"}, {"done": True}])
+def test_guarded_output_held_before_callback_or_response(monkeypatch, meta):
+    import io
+    data = {"response": "fixture", **meta}
+    monkeypatch.setattr(ollama_client, "local_json_request", lambda *a, **kw: data)
+    monkeypatch.setattr(ollama_client, "safe_urlopen", lambda *a, **kw: io.BytesIO(json.dumps(data).encode()))
+    monkeypatch.setattr(ollama_client.g, "audit", lambda *a: None)
+    if meta == {"done": True} and type(meta.get("done")) is bool:
+        monkeypatch.setattr(ollama_client.g, "redact_output", lambda t: (t, ["[BANNED-CONTENT]"]))
+    emitted = []
+    payload = {"model": "local", "prompt": "Summarize"}
+    for reply in (ollama_client.call(payload), ollama_client.call_stream(payload, emitted.append)):
+        assert reply["error_type"] == "OutputHeld" and "fixture" not in str(reply)
+    assert not emitted
+
+
+def test_broken_interior_stream_record_invalidates_whole_answer(monkeypatch):
+    import io
+    stream = b'{"response":"start"}\ninvalid\n{"response":"end","done":true}\n'
+    monkeypatch.setattr(ollama_client, "safe_urlopen", lambda *a, **kw: io.BytesIO(stream))
+    monkeypatch.setattr(ollama_client.g, "audit", lambda *a: None)
+    result = ollama_client.call_stream({"model": "local", "prompt": "Summarize"},
+                                       lambda _: pytest.fail("partial output"))
+    assert result["error_type"] == "OutputHeld"

@@ -392,7 +392,7 @@ def test_settings_navigation_targets_existing_destination_setup():
         for button in page.findChildren(QPushButton):
             if button.text().startswith("Configure "):
                 button.click()
-        assert requested == ["Integrations", "Mobile Integration"]
+        assert requested == ["ARIA", "Mobile Integration"]
         assert module.calls == []
     finally:
         page.close()

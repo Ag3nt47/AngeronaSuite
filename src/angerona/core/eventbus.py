@@ -501,6 +501,22 @@ class EventBus:
                 self._subscriptions += ((fn, _SubscriberStats(str(name)[:200], budget)),)
                 self._subscriber_metrics_cache = None
 
+    def discard_owner_subscriptions(self, owner: object) -> None:
+        """Remove direct bound methods of a rejected module during discovery.
+
+        Already copied deliveries can still retire. Never remove a callback by
+        display name, equality, or matching the class of another instance.
+        """
+        from types import MethodType
+        with self._lock:
+            retained = tuple(
+                entry for entry in self._subscriptions
+                if not (type(entry[0]) is MethodType and entry[0].__self__ is owner)
+            )
+            if len(retained) != len(self._subscriptions):
+                self._subscriptions = retained
+                self._subscriber_metrics_cache = None
+
     def unsubscribe(self, fn: Subscriber) -> None:
         """Detach one callback; an already copied delivery may still finish.
 

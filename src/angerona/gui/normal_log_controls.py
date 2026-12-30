@@ -252,7 +252,7 @@ class NormalLogWarningController(QObject):
                         "Active limits are shown below; your requested block or tighter limit may not be active.\n\n"
                         if pending else "")
         return (pending_text + normal_log_usage(snapshot) + "\n\nChoose Block for this run, or review Allow / change limits "
-            "in Settings. Logging limits do not block startup or stop the security engines. "
+            "in Settings > System > Python and Qt crash-log storage. Logging limits do not block startup or stop the security engines. "
             "Native fault output is separate and remains outside this normal-message budget.")
 
     def _show_review(self, snapshot, pending, key):
@@ -292,13 +292,13 @@ class NormalLogWarningController(QObject):
                     normal_log_message_kib=self._config.normal_log_message_kib,
                     normal_log_paused=True), note_target=self._config)
                 if result.get("accepted") is not True:
-                    self._open_settings("General")
+                    self._open_settings("System")
             elif retry is not None and clicked is retry:
                 result = apply_normal_log_policy(self._config)
                 if result.get("accepted") is not True:
-                    self._open_settings("General")
+                    self._open_settings("System")
             elif clicked is change:
-                self._open_settings("General")
+                self._open_settings("System")
         dialog.finished.connect(finished)
         dialog.show()
 

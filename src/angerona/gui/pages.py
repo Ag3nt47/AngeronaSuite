@@ -32,7 +32,7 @@ from itertools import islice
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import QEvent, QRegularExpression, QSignalBlocker, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QPoint, QRegularExpression, QSignalBlocker, Qt, QTimer, Signal, Slot
 from shiboken6 import isValid
 from PySide6.QtGui import (QAction, QColor, QFont, QFontMetrics, QGuiApplication, QKeySequence,
                            QPainter, QPalette,
@@ -9859,15 +9859,70 @@ class AARDialog(QDialog):
 # ── Settings dialog ───────────────────────────────────────────────────────────
 
 class SettingsDialog(QDialog):
-    """Settings dialog — opened from the header gear button.
+    """Settings, capability guide and contextual help for the dashboard."""
 
-    Tabs
-    ----
-    General   : Ollama host / model, GitHub repo, theme picker
-    System    : Launch on boot (Scheduled Task), MCP server toggle
-    ARIA      : HUD, Overdrive, voice, auto-brief, email scanning + live tests
-    API Keys  : Optional cloud-escalation keys (Gemini, Groq, OpenAI, etc.)
-    """
+    # Only these explicitly registered widget names can be scrolled into view.
+    # Search does not read field values, transfer focus, or activate controls.
+    _SEARCH_TARGETS = {
+        "ollama": "_ollama_host",
+        "blood": "_blood_indicator",
+        "theme": "_theme_combo",
+        "dashboard": "_dashboard_mode_combo",
+        "scale": "_ui_scale_combo",
+        "motion": "_ui_motion_chk",
+        "compact header": "_ui_compact_header_chk",
+        "scan pacing": "_adaptive_scan_pacing_chk",
+        "orb": "_holographic_orb_chk",
+        "administrator": "_administrator_mode",
+        "signed aar": "_require_signed_aar_chk",
+        "entropy": "_entropy_pool_chk",
+        "daily": "_github_daily_check",
+        "update": "_github_auto_update",
+        "auto install": "_github_auto_install",
+        "github tools": "_github_tools_enabled",
+        "breach auto isolate": "_breach_auto_isolate",
+        "startup recovery": "_startup_recovery_enabled",
+        "startup": "_autostart_chk",
+        "mcp": "_mcp_chk",
+        "chill": "_eco_chk",
+        "retention": "_alert_retention_chk",
+        "recovery storage": "_storage_controls",
+        "normal log": "_normal_log_controls",
+        "telemetry storage": "_telemetry_storage_controls",
+        "recorder integrity": "_recorder_integrity_controls",
+        "usb": "_usb_pin",
+        "black box": "_blackbox_chk",
+        "identity session": "_identity_session_collection_chk",
+        "browser extension": "_browser_extension_inventory_chk",
+        "live debug": "_live_debug_chk",
+        "deception": "_deception_user_folders_chk",
+        "ebpf": "_ebpf_chk",
+        "sgx": "_sgx_status",
+        "lockdown": "_combat_host_isolation_chk",
+        "quarantine": "_combat_quarantine_chk",
+        "honeypot": "_combat_honeypot_chk",
+        "undo": "_combat_undo_selector",
+        "fleet": "_fleet_service_chk",
+        "readiness": "_enterprise_score",
+        "siem": "_siem_host",
+        "remote bridge": "_bridge_mode",
+        "ioc": "_ioc_url",
+        "persona": "_aria_persona_combo",
+        "overdrive": "_aria_perf_chk",
+        "voice": "_aria_voice_chk",
+        "microphone": "_aria_mic_combo",
+        "cloud": "_aria_cloud_fallback_chk",
+        "alert analysis": "_alert_analysis_cloud_chk",
+        "conversation": "_aria_awareness_chk",
+        "hand controls": "_aria_hands_chk",
+        "webhook": "_aria_push_chk",
+        "mail": "_aria_inbox_chk",
+        "research": "_aria_egress_chk",
+        "teams": "_teams_chk",
+        "baseline": "_process_baseline_chk",
+        "command pin": "_mob_pin",
+        "provider order": "_ai_order_list",
+    }
 
     # Background ARIA setup tests post their result here (thread-safe → GUI).
     aria_test_result = Signal(str)
@@ -9941,11 +9996,21 @@ class SettingsDialog(QDialog):
 
         search_row = QHBoxLayout()
         self._settings_search = QLineEdit()
+        self._settings_search.setMaxLength(256)
+        self._settings_search.setAccessibleName("Find a setting")
         self._settings_search.setClearButtonEnabled(True)
         self._settings_search.setPlaceholderText(
-            "Find a setting — try microphone, privacy, cloud, trusted app, performance…")
-        search_row.addWidget(QLabel("Find:"))
+            "Try USB PIN, live debug, microphone, startup recovery or a tab name…")
+        find_label = QLabel("&Find")
+        find_label.setBuddy(self._settings_search)
+        search_row.addWidget(find_label)
         search_row.addWidget(self._settings_search, 1)
+        self._settings_match = QLabel()
+        self._settings_match.setTextFormat(Qt.PlainText)
+        search_row.addWidget(self._settings_match)
+        self._find_shortcut = QShortcut(QKeySequence.StandardKey.Find, self)
+        self._find_shortcut.activated.connect(self._settings_search.setFocus)
+        self._find_shortcut.activated.connect(self._settings_search.selectAll)
         root.addLayout(search_row)
 
         self.tabs = QTabWidget()
@@ -9981,6 +10046,9 @@ class SettingsDialog(QDialog):
         self._context_info = attach_context_info(tabs, "settings")
         self._settings_sandbox_dialogs: dict[str, QDialog] = {}
         self._settings_search.textChanged.connect(self._find_setting)
+        self._settings_search.returnPressed.connect(
+            lambda: self._find_setting(self._settings_search.text())
+        )
 
         # Give each long action its own row; Save and Cancel stay together even
         # when a scaled desktop temporarily lowers the normal window floor.
@@ -10025,23 +10093,18 @@ class SettingsDialog(QDialog):
         except Exception:
             pass
         if initial_tab:
-            wanted = str(initial_tab).casefold()
-            exact = next(
-                (
-                    i for i in range(tabs.count())
-                    if wanted == tabs.tabText(i).casefold()
-                ),
-                None,
-            )
-            if exact is not None:
-                tabs.setCurrentIndex(exact)
-            else:
-                for i in range(tabs.count()):
-                    if wanted in tabs.tabText(i).casefold():
-                        tabs.setCurrentIndex(i)
-                        break
+            self._select_tab(initial_tab)
         from angerona.gui.window_fit import install_window_fit
         install_window_fit(self)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        # Focused controls handle Enter first. Search fields and item views
+        # propagate it even after emitting returnPressed or cellActivated.
+        # Never let that same keypress additionally invoke the default Save.
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def done(self, result: int) -> None:
         self._accept_async_results = False
@@ -10194,20 +10257,38 @@ class SettingsDialog(QDialog):
             QTimer.singleShot(0, panel.focus_signing)
 
     def _find_setting(self, query: str) -> None:
-        """Jump to the most relevant settings area without hiding any controls."""
-        from angerona.core.settings_catalog import resolve_area
+        """Navigate only to a known unique owner, leaving edits and focus alone."""
+        from angerona.core.settings_catalog import resolve_setting
 
-        area = resolve_area(query)
-        if area is not None:
-            self._select_tab(area.title)
-            if area.key == "general" and any(word in query.casefold() for word in ("blood", "webassembly")):
-                self.tabs.currentWidget().ensureWidgetVisible(self._blood_indicator)
-            elif area.key == "general" and any(word in query.casefold() for word in ("update", "auto install", "github")):
-                self.tabs.currentWidget().ensureWidgetVisible(self._github_auto_update)
+        self._settings_match.clear()
+        if not query.strip():
+            return
+        match = resolve_setting(query)
+        if match is None:
+            if not self._select_tab(query):
+                self._settings_match.setText("No unique match")
+            return
+        area, section = match
+        if not self._select_tab(area.title):
+            self._settings_match.setText("Tab unavailable")
+            return
+        name = self._SEARCH_TARGETS.get(section)
+        target = getattr(self, name, None) if name else None
+        page = self.tabs.currentWidget()
+        if target is not None and page.widget().isAncestorOf(target):
+            if isinstance(target, QGroupBox):
+                # Taller groups can exceed the viewport. Show their heading.
+                page.ensureVisible(0, target.mapTo(page.widget(), QPoint()).y() + 20, 0, 32)
+            else:
+                page.ensureWidgetVisible(target)
 
     def _select_tab(self, title: str) -> bool:
+        from angerona.core.settings_catalog import exact_area
+
+        area = exact_area(title)
+        wanted = (area.title if area else str(title).strip()).casefold()
         for index in range(self.tabs.count()):
-            if self.tabs.tabText(index) == title:
+            if self.tabs.tabText(index).casefold() == wanted:
                 self.tabs.setCurrentIndex(index)
                 return True
         return False
@@ -10332,14 +10413,16 @@ class SettingsDialog(QDialog):
         lay.setSpacing(10)
         lay.addWidget(self._section("Configuration map"))
         intro = QLabel(
-            "Each capability is configured in exactly one place. Double-click "
-            "an area to open it. Operational dashboards remain in the Advanced "
-            "Console and do not duplicate saved settings."
+            "Double-click an area or press Enter to open it. The Apply column shows "
+            "whether saved changes take effect immediately or after a restart."
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet("color:#94a3b8; font-size:11px;")
         lay.addWidget(intro)
         self._settings_map = QTableWidget(len(AREAS), 4)
+        self._settings_map.setAccessibleName("Settings areas and privacy impact")
+        self._settings_map.setWordWrap(True)
+        self._settings_map.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
+        self._settings_map.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
         self._settings_map.setHorizontalHeaderLabels(
             ["Area", "Purpose", "Privacy", "Apply"]
         )
@@ -10356,14 +10439,20 @@ class SettingsDialog(QDialog):
             )):
                 item = QTableWidgetItem(value)
                 item.setData(Qt.UserRole, area.title)
+                item.setToolTip(_table_text_tooltip(value))
                 self._settings_map.setItem(row, column, item)
+        # Start in a predictable order. Sort on the display column only.
+        self._settings_map.sortItems(0, Qt.AscendingOrder)
         self._settings_map.setSortingEnabled(True)
         header = self._settings_map.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        # A long privacy label used to consume the entire purpose column.
+        # Fit both descriptions to the viewport, including after a scale change.
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        self._settings_map.cellDoubleClicked.connect(
+        self._settings_map.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self._settings_map.cellActivated.connect(
             lambda row, _column: self._select_tab(
                 self._settings_map.item(row, 0).data(Qt.UserRole)
             )
@@ -10386,6 +10475,8 @@ class SettingsDialog(QDialog):
         intro.setStyleSheet("color:#94a3b8; font-size:11px;")
         lay.addWidget(intro)
         self._info_search = QLineEdit()
+        self._info_search.setMaxLength(256)
+        self._info_search.setAccessibleName("Search the capability guide")
         self._info_search.setClearButtonEnabled(True)
         self._info_search.setPlaceholderText(
             "Search capabilities - try VPN, custody, microphone, fleet, performance..."
@@ -10534,8 +10625,17 @@ class SettingsDialog(QDialog):
 
         lay.addWidget(self._section("Appearance"))
         theme_row = QHBoxLayout()
-        theme_row.addWidget(QLabel("Theme:"))
+        from PySide6.QtCore import QSize
+        from angerona.gui.theme import theme_swatch
+        theme_label = QLabel("Theme")
         self._theme_combo = QComboBox()
+        self._theme_combo.setIconSize(QSize(44, 16))
+        self._theme_combo.setAccessibleName("Appearance theme")
+        self._theme_combo.setToolTip(
+            "Choose a theme, then Save to apply it. Your optional custom accent is preserved."
+        )
+        theme_label.setBuddy(self._theme_combo)
+        theme_row.addWidget(theme_label)
         # available_themes() returns (key, label) tuples — add the label as the
         # visible text and stash the key as item data. addItem(tuple) is invalid
         # and was throwing during construction, which is why the Settings dialog
@@ -10546,7 +10646,7 @@ class SettingsDialog(QDialog):
                 label = str(t[1]) if len(t) > 1 else key
             else:
                 key = label = str(t)
-            self._theme_combo.addItem(label, key)
+            self._theme_combo.addItem(theme_swatch(key), label, key)
         idx = self._theme_combo.findData(self._cfg.theme)
         if idx < 0:
             idx = self._theme_combo.findText(self._cfg.theme)
@@ -11549,6 +11649,7 @@ class SettingsDialog(QDialog):
                           if _sgx_on else "No SGX/Gramine runtime hint detected. ") +
                          "Hardware attestation and flight-cache encryption are unverified.")
         sgx_lbl.setWordWrap(True)
+        self._sgx_status = sgx_lbl
         sgx_lbl.setStyleSheet(f"color: {'#f59e0b' if _sgx_on else '#94a3b8'}; font-size: 11px;")
         lay.addWidget(sgx_lbl)
 
@@ -13056,10 +13157,7 @@ class SettingsDialog(QDialog):
 
     def _section(self, title: str) -> QLabel:
         lbl = QLabel(title)
-        lbl.setStyleSheet(
-            "font-weight: bold; font-size: 12px; color: #1F9CFF; "
-            "border-bottom: 1px solid #334155; padding-bottom: 3px; margin-top: 6px;"
-        )
+        lbl.setObjectName("SettingsSection")
         return lbl
 
     def _refresh_autostart_status(self, enabled) -> None:

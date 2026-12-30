@@ -120,3 +120,60 @@ def test_reduced_motion_stops_animation_timer_and_tracks_policy_changes(app, mon
     dialog._refresh()
     assert not dialog.canvas._timer.isActive()
     dialog.close()
+
+
+def test_zero_matches_clear_rows_inspector_and_route_until_reselected(app):
+    service = CachedService(scene())
+    routes = []
+    dialog = SuiteMapDialog(None, None, service=service, navigate=lambda *args: routes.append(args))
+    try:
+        dialog.show()
+        app.processEvents()
+        node = next(node for node in service.value.nodes if node.route == "module")
+        dialog.canvas.selected.emit(node)
+        assert dialog.listing.currentItem().text() == node.label and dialog.go.isEnabled()
+
+        dialog.search.setText("nothing matches this")
+        assert dialog.listing.count() == 0
+        assert dialog._selection is None and not dialog.canvas._selected
+        assert "No components match" in dialog.details.toPlainText()
+        assert not dialog.go.isEnabled()
+        dialog.canvas.selected.emit(node)  # stale hit before repaint
+        dialog._navigate()
+        dialog._refresh()
+        assert not routes and not dialog.go.isEnabled()
+
+        dialog.search.setText("  Example  ")
+        assert dialog.listing.count() == 1 and not dialog.go.isEnabled()
+        dialog.listing.setCurrentRow(0)
+        assert dialog.go.isEnabled()
+        dialog.filter.setCurrentText("Network ports")
+        assert dialog.listing.count() == 0 and not dialog.go.isEnabled()
+        dialog.search.clear()
+        assert dialog.listing.count() > 0
+        assert "Example module" not in dialog.details.toPlainText()
+        assert not routes
+    finally:
+        dialog.close()
+
+
+def test_take_me_there_rechecks_the_displayed_destination_before_dispatch(app):
+    from dataclasses import replace
+    node = next(node for node in scene().nodes if node.route == "module")
+    service = CachedService(replace(scene(), nodes=(node,)))
+    routes = []
+    dialog = SuiteMapDialog(None, None, service=service, navigate=lambda *args: routes.append(args))
+    try:
+        dialog.show()
+        app.processEvents()
+        dialog.listing.setCurrentRow(0)
+        assert dialog.go.isEnabled()
+        service.value = replace(service.value, nodes=(replace(node, target="Other"),))
+        dialog.go.click()
+        assert not routes
+        service.value = replace(service.value, nodes=())
+        dialog.go.click()
+        assert not routes and not dialog.go.isEnabled()
+        assert dialog._selection is None and dialog.listing.count() == 0
+    finally:
+        dialog.close()

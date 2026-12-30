@@ -10,7 +10,7 @@ Purpose
 Behaviour (safe by default)
     * DETECT + ALERT (default): finds Angerona data sitting at the default C:
       location while the configured root is elsewhere, and raises an event. It
-      does NOT move anything unless auto-migration is enabled.
+      does not move anything, even with the legacy migration flag enabled.
     * MIGRATE (retired): the former privileged pathname move is rejected because
       cross-platform handle-bound execution cannot be proven race-free. Dry-run
       proposals remain available for reviewed, unelevated external execution.

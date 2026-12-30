@@ -6,9 +6,10 @@ import inspect
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QComboBox,
     QDialog,
     QHBoxLayout,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -29,6 +31,7 @@ from angerona.core.data_paths import data_dir, project_root
 from angerona.core.menu_info import MenuInfoTopic, get_menu_info, normalize_tab_label
 from angerona.core.source_sandbox import SourceSandboxWorkspace
 from angerona.gui.animations import RunSpinner
+from angerona.gui.theme_interaction import tooltip_text
 
 
 def _display_location(value: str) -> str:
@@ -249,6 +252,47 @@ class SourceSandboxDialog(QDialog):
         event.accept()
 
 
+class _InfoTable(QTableWidget):
+    """Keep the detail column readable as the containing tab changes width."""
+
+    def __init__(self, title, headers, action, activate):
+        super().__init__(0, 2)
+        self.setAccessibleName(title)
+        hint = f"Double-click a row or press Enter to {action}."
+        self.setAccessibleDescription(hint)
+        self.setToolTip(hint)
+        self.setHorizontalHeaderLabels(headers)
+        self.verticalHeader().hide()
+        self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.setSelectionBehavior(QTableWidget.SelectRows)
+        self.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
+        self.setAlternatingRowColors(True)
+        self.setSortingEnabled(True)
+        self._activate = activate
+        self.cellDoubleClicked.connect(activate)
+
+    def sizeHintForColumn(self, column):  # noqa: N802 - Qt signature
+        natural = super().sizeHintForColumn(column)
+        if column == 0:
+            return min(natural, self.viewport().width() * 2 // 5)
+        return natural
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt signature
+        # Consume Return even before selection so a surrounding dialog's
+        # default button cannot run while the reader is inside this table.
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and event.modifiers() in (
+            Qt.NoModifier, Qt.KeypadModifier,
+        ):
+            event.accept()
+            if self.currentRow() >= 0 and not event.isAutoRepeat():
+                self._activate(self.currentRow(), self.currentColumn())
+            return
+        super().keyPressEvent(event)
+
+
 class ContextInfoTab(QWidget):
     """The visible Info tab, refreshed for the last functional tab visited."""
 
@@ -261,6 +305,8 @@ class ContextInfoTab(QWidget):
 
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
+        self._scroll = scroll
+        scroll.setAccessibleName("Contextual information")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         body = QWidget()
@@ -269,7 +315,9 @@ class ContextInfoTab(QWidget):
         self.layout.setSpacing(10)
 
         self.heading = QLabel("Info")
-        self.heading.setStyleSheet("font-size:18px;font-weight:700;color:#38bdf8;")
+        self.heading.setObjectName("PageTitle")
+        self.heading.setTextFormat(Qt.PlainText)
+        self.heading.setWordWrap(True)
         self.layout.addWidget(self.heading)
         self.loading_spinner = RunSpinner()
         self.layout.addWidget(self.loading_spinner)
@@ -281,38 +329,29 @@ class ContextInfoTab(QWidget):
             self._finish_scheduled_topic_loading
         )
         self.overview = QLabel()
+        self.overview.setTextFormat(Qt.PlainText)
         self.overview.setWordWrap(True)
-        self.overview.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.overview.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         self.layout.addWidget(self.overview)
 
         section = QLabel("Functions and meanings")
-        section.setStyleSheet("font-weight:700;color:#93c5fd;")
+        section.setObjectName("SectionTitle")
         self.layout.addWidget(section)
-        self.meanings = QTableWidget(0, 2)
-        self.meanings.setHorizontalHeaderLabels(["Function / term", "Meaning"])
-        self.meanings.verticalHeader().setVisible(False)
-        self.meanings.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.meanings.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.meanings.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.meanings.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.meanings = _InfoTable(
+            section.text(), ["Term", "Meaning"],
+            "read the full meaning", self._show_meaning_detail,
+        )
         self.meanings.setMinimumHeight(150)
-        self.meanings.setSortingEnabled(True)
-        self.meanings.cellDoubleClicked.connect(self._show_meaning_detail)
         self.layout.addWidget(self.meanings)
 
         paths_title = QLabel("Related files and locations")
-        paths_title.setStyleSheet("font-weight:700;color:#93c5fd;")
+        paths_title.setObjectName("SectionTitle")
         self.layout.addWidget(paths_title)
-        self.paths = QTableWidget(0, 2)
-        self.paths.setHorizontalHeaderLabels(["Type", "Absolute path / location"])
-        self.paths.verticalHeader().setVisible(False)
-        self.paths.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.paths.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.paths.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.paths.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.paths = _InfoTable(
+            paths_title.text(), ["Type", "Location"],
+            "copy the exact location", self._copy_path_detail,
+        )
         self.paths.setMinimumHeight(170)
-        self.paths.setSortingEnabled(True)
-        self.paths.cellDoubleClicked.connect(self._copy_path_detail)
         self.layout.addWidget(self.paths)
 
         sandbox_note = QLabel(
@@ -320,9 +359,8 @@ class ContextInfoTab(QWidget):
             "data folder. Saving or resetting there never modifies installed code."
         )
         sandbox_note.setWordWrap(True)
-        sandbox_note.setStyleSheet("color:#94a3b8;")
         self.layout.addWidget(sandbox_note)
-        buttons = QHBoxLayout()
+        self._buttons = buttons = QBoxLayout(QBoxLayout.LeftToRight)
         self.open_sandbox = QPushButton("Open Code Sandbox")
         self.reset_sandbox = QPushButton("Reset Sandbox Changes")
         self.copy_paths = QPushButton("Copy Locations")
@@ -332,16 +370,35 @@ class ContextInfoTab(QWidget):
         buttons.addWidget(self.open_sandbox)
         buttons.addWidget(self.reset_sandbox)
         buttons.addWidget(self.copy_paths)
-        buttons.addStretch()
         self.layout.addLayout(buttons)
         self.sandbox_status = QLabel()
+        self.sandbox_status.setTextFormat(Qt.PlainText)
         self.sandbox_status.setWordWrap(True)
-        self.sandbox_status.setStyleSheet("color:#94a3b8;")
+        self.sandbox_status.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        # Long paths must not set the width of the entire help page.
+        policy = self.sandbox_status.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Ignored)
+        self.sandbox_status.setSizePolicy(policy)
         self.layout.addWidget(self.sandbox_status)
         self.layout.addStretch()
 
         scroll.setWidget(body)
         outer.addWidget(scroll)
+        scroll.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt signature
+        if event.type() in (QEvent.Resize, QEvent.Show, QEvent.StyleChange, QEvent.FontChange):
+            # Budget against the viewport, not the body whose minimum width
+            # still includes the previous layout of the same three buttons.
+            margins = self.layout.contentsMargins()
+            available = watched.width() - margins.left() - margins.right()
+            needed = sum(button.sizeHint().width() for button in (
+                self.open_sandbox, self.reset_sandbox, self.copy_paths,
+            )) + 2 * self._buttons.spacing()
+            direction = QBoxLayout.LeftToRight if needed <= available else QBoxLayout.TopToBottom
+            if self._buttons.direction() != direction:
+                self._buttons.setDirection(direction)
+        return super().eventFilter(watched, event)
 
     def set_topic(self, topic: MenuInfoTopic | None, *, animate: bool = True) -> None:
         self._load_generation += 1
@@ -350,7 +407,12 @@ class ContextInfoTab(QWidget):
             self.loading_spinner.start("Loading overview")
         else:
             self.loading_spinner.stop()
+        if topic != self.topic:
+            self._scroll.verticalScrollBar().setValue(0)
         self.topic = topic
+        self.copy_paths.setEnabled(topic is not None)
+        self.open_sandbox.setToolTip("")
+        self.reset_sandbox.setToolTip("")
         self.meanings.setSortingEnabled(False)
         self.paths.setSortingEnabled(False)
         if topic is None:
@@ -361,6 +423,7 @@ class ContextInfoTab(QWidget):
             self.meanings.setRowCount(0)
             self.paths.setRowCount(0)
             self.workspace = None
+            self.sandbox_status.clear()
             self.open_sandbox.setEnabled(False)
             self.reset_sandbox.setEnabled(False)
             self.meanings.setSortingEnabled(True)
@@ -375,7 +438,6 @@ class ContextInfoTab(QWidget):
         for row, (name, meaning) in enumerate(topic.functions):
             self.meanings.setItem(row, 0, QTableWidgetItem(name))
             self.meanings.setItem(row, 1, QTableWidgetItem(meaning))
-        self.meanings.resizeRowsToContents()
 
         rows: list[tuple[str, str]] = []
         try:
@@ -421,15 +483,14 @@ class ContextInfoTab(QWidget):
         for row, (kind, location) in enumerate(rows):
             self.paths.setItem(row, 0, QTableWidgetItem(kind))
             self.paths.setItem(row, 1, QTableWidgetItem(location))
-        self.paths.resizeRowsToContents()
         self.meanings.setSortingEnabled(True)
         self.paths.setSortingEnabled(True)
         self.open_sandbox.setEnabled(sandbox_available)
         self.reset_sandbox.setEnabled(sandbox_available)
         self.sandbox_status.setText(sandbox_status)
         if not sandbox_available:
-            self.open_sandbox.setToolTip(sandbox_status)
-            self.reset_sandbox.setToolTip(sandbox_status)
+            self.open_sandbox.setToolTip(tooltip_text(sandbox_status))
+            self.reset_sandbox.setToolTip(tooltip_text(sandbox_status))
         if animate:
             self._schedule_topic_finish(generation)
 
@@ -528,6 +589,10 @@ class TabbedInfoController(QObject):
         self.last_functional_index = max(0, tabs.currentIndex())
         self.info = ContextInfoTab(surface, tabs)
         self.info_index = tabs.addTab(self.info, "Info")
+        tabs.setUsesScrollButtons(True)
+        tabs.setTabToolTip(self.info_index, "Read about the last tab you visited, including its files and controls.")
+        if not tabs.tabBar().accessibleName():
+            tabs.tabBar().setAccessibleName(f"{surface.replace('-', ' ').title()} sections")
         tabs.currentChanged.connect(self._changed)
         self._refresh(animate=False)
 

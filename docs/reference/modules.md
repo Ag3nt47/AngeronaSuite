@@ -50,13 +50,13 @@ Individual test: [src/angerona/modules/ai_model_integrity.py:1059](../../src/ang
 
 ## AI Triage (Ollama)
 
-Explains and scores serious events using a local LLM (Ollama).
+Explains selected serious events using local Ollama. Narratives are advisory.
 
 Category: AI. Source: [src/angerona/modules/ai_triage.py:114](../../src/angerona/modules/ai_triage.py#L114).
 
 Referenced settings: `ollama_host`, `ollama_model`.
 
-Individual test: [src/angerona/modules/ai_triage.py:775](../../src/angerona/modules/ai_triage.py#L775). Check the existing listener, exact model, and current proof without mutation.
+Individual test: [src/angerona/modules/ai_triage.py:811](../../src/angerona/modules/ai_triage.py#L811). Check the existing listener, exact model, and current proof without mutation.
 
 ## AMSI Bridge
 
@@ -552,7 +552,7 @@ Category: Response. Source: [src/angerona/modules/shadow_shield.py:79](../../src
 
 Referenced settings: `shadow_cache_enabled`, `shadow_cache_max_mib`, `shadow_min_free_mib`, `shadow_vss_enabled`.
 
-Individual test: [src/angerona/modules/shadow_shield.py:1059](../../src/angerona/modules/shadow_shield.py#L1059). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/shadow_shield.py:1067](../../src/angerona/modules/shadow_shield.py#L1067). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Shadow-Copy / Recovery Tamper Guard
 

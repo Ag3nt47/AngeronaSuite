@@ -18,9 +18,13 @@ from PySide6.QtWidgets import (
 )
 
 from angerona.core import consilium_mcp as mcp
-from angerona.core.eventbus import Severity
+from angerona.core.eventbus import Event, Severity, is_remote_observe_only
+from angerona.core.threat import event_disposition
 
 log = logging.getLogger(__name__)
+_WINDOW = 32
+_ANALYSIS_SECONDS = 600
+_DISPOSITIONS = frozenset({"active", "exposure", "health", "practice", "observation", "informational"})
 _STATES = {
     "completed", "complete", "limited", "cancelled", "failed", "error", "unsupported",
     "partial", "incomplete", "timed-out", "held", "preview", "rejected", "findings",
@@ -91,24 +95,107 @@ def _summary(report, *, include_components=True):
 
 
 def _module_code(module):
+    """Display labels only. Never derive a code from an event or plugin name."""
     if (getattr(module, "_angerona_origin", None) == "builtin"
             and type(module).__module__.startswith("angerona.modules.")):
         code = getattr(type(module), "CODE", None)
+        if code is None:
+            # Reuse only the dashboard's explicit aliases, never its generated initials.
+            from angerona.gui.pages import _FALLBACK_CODES
+            name = getattr(type(module), "name", None)
+            if type(name) is str:
+                code = _FALLBACK_CODES.get(name)
         if type(code) is str and re.fullmatch("[A-Z0-9_]{2,12}", code):
             return code
     return None
 
 
-def _events(bus, manager):
-    if not bus.integrity_enabled:
+def _revision(bus):
+    """Use a process-local count only to describe the general ring tail."""
+    try:
+        value = bus.revision()
+    except Exception:
+        return None
+    return value if type(value) is int and 0 <= value < 2**53 else None
+
+
+def _analysis(events: list[Event], coverage: dict, now: float) -> dict:
+    """Reduce verified events to fixed labels. No policy, storage or model calls."""
+    severities, dispositions = Counter(), Counter()
+    outside_interval = unclassified = 0
+    for event in events:
+        if not 0 <= now - event.ts <= _ANALYSIS_SECONDS:
+            outside_interval += 1
+            continue
+        # Practice provenance can resolve artifact paths. Leave such evidence
+        # for local review instead of touching the filesystem in a read prompt.
+        label = None
+        if "observed_file_identity" not in event.details:
+            try:
+                label = event_disposition(event)
+            except Exception:
+                pass
+        if type(label) is not str or label not in _DISPOSITIONS:
+            unclassified += 1
+            continue
+        dispositions[label] += 1
+        severities[event.severity.name] += 1
+
+    incomplete = coverage["incomplete"] or bool(unclassified) or not dispositions
+    if dispositions["active"]:
+        verdict = "review_active_signals"
+    elif dispositions["exposure"]:
+        verdict = "review_exposure"
+    elif dispositions["health"]:
+        verdict = "review_health"
+    elif incomplete:
+        verdict = "insufficient_evidence"
+    else:
+        verdict = "no_active_label_in_sample"
+    return {"verdict": verdict, "advisory_only": True, "window": _WINDOW,
+            "interval_seconds": _ANALYSIS_SECONDS, "by_disposition": dict(dispositions),
+            "by_severity": dict(severities),
+            "coverage": {**coverage, "outside_interval": outside_interval,
+                         "unclassified": unclassified, "incomplete": incomplete}}
+
+
+def _events(bus, manager, *, analysis=False):
+    if bus.integrity_enabled is not True:
         return {"error": "Signed events unavailable"}
-    rows = []
-    for event in bus.recent(32)[-32:]:
-        if (type(event.severity) is Severity and type(event.ts) in (int, float)
-                and 0 < event.ts <= time.time() + 60 and bus.verify(event)):
-            rows.append({"unix_time": int(event.ts), "severity": event.severity.name,
-                         "reported_module_code": _module_code(manager.modules.get(event.module))})
-    return {"verified_recent_events": rows, "window": 32}
+    before = _revision(bus)
+    sample = bus.recent(_WINDOW)[:_WINDOW]  # newest first, no backfill from older records
+    after = _revision(bus)
+    outside = before - len(sample) if before is not None and before == after and before >= len(sample) else None
+    now = time.time()
+    verified = []
+    invalid = unverified = observe_only = 0
+    for event in sample:
+        if (type(event) is not Event or type(event.severity) is not Severity
+                or type(event.ts) not in (int, float) or not 0 < event.ts <= now + 60
+                or type(event.module) is not str or type(event.message) is not str
+                or type(event.details) is not dict):
+            invalid += 1
+            continue
+        try:
+            if bus.verify(event) is not True:
+                unverified += 1
+                continue
+            if is_remote_observe_only(event):
+                observe_only += 1
+                continue
+        except Exception:
+            unverified += 1
+            continue
+        verified.append(event)
+    coverage = {"scope": "current_bus_tail", "examined": len(sample), "verified": len(verified),
+                "invalid": invalid, "unverified": unverified, "observe_only": observe_only,
+                "outside_window": outside, "incomplete": outside != 0 or not verified or len(verified) != len(sample)}
+    if analysis:
+        return _analysis(verified, coverage, now)
+    rows = [{"unix_time": int(event.ts), "severity": event.severity.name,
+             "reported_module_code": _module_code(manager.modules.get(event.module))}
+            for event in verified]
+    return {"verified_recent_events": rows, "window": _WINDOW, "coverage": coverage}
 
 
 def _run(owner, name, *, selected=None):
@@ -124,7 +211,7 @@ def _run(owner, name, *, selected=None):
         for module in tuple(manager.modules.values()):
             try:
                 state = module.health_summary()[2]
-                if state not in ("ok", "degraded", "critical", "failed", "off"):
+                if type(state) is not str or state not in ("ok", "degraded", "critical", "failed", "off"):
                     state = "unknown"
             except Exception:
                 state = "unknown"
@@ -134,8 +221,8 @@ def _run(owner, name, *, selected=None):
                 codes.append({"code": code, "state": state})
         return {"module_health": dict(counts), "builtins": codes, "busy": activity,
                 "auto_scan_enabled": getattr(owner.config, "auto_scan_on_alert", False) is True}
-    if name == "events":
-        return _events(owner.bus, manager)
+    if name in ("events", "analysis"):
+        return _events(owner.bus, manager, analysis=name == "analysis")
     if name == "results":
         manual = _summary(panel._result)
         if panel._result is None and panel.last_attempt_state in ("failed", "running"):

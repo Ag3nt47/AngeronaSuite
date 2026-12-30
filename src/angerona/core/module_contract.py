@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from copy import deepcopy
+from dataclasses import dataclass, fields
 from typing import Any, Mapping
 
 from angerona.core.platforms import KNOWN_PLATFORMS, normalize_platforms
@@ -117,7 +118,19 @@ class CapabilityContract:
     publisher: str
 
     def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        # Scalars and tuples of strings are immutable. Copy the operator-
+        # supplied schema deeply and construct a fresh resource map on each
+        # export. Never cache a mutable result between API/UI callers.
+        result = {key: getattr(self, key) for key in _CONTRACT_FIELDS}
+        result["settings_schema"] = deepcopy(self.settings_schema)
+        result["resource_budget"] = {
+            key: getattr(self.resource_budget, key) for key in _BUDGET_FIELDS
+        }
+        return result
+
+
+_CONTRACT_FIELDS = tuple(field.name for field in fields(CapabilityContract))
+_BUDGET_FIELDS = tuple(field.name for field in fields(ResourceBudget))
 
 
 def _explicit(cls: type, attribute: str) -> bool:

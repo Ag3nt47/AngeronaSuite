@@ -27,6 +27,32 @@ def test_menu_info_catalog_is_complete_and_points_to_real_sources() -> None:
     assert get_menu_info("attack-map", "📊  Top Techniques").key == "attack-top"
 
 
+@pytest.mark.parametrize(
+    ("surface", "label", "panel"),
+    [
+        ("dashboard", "UGCAP", "ugcap_page.py"),
+        ("operations", "Fleet Center", "fleet_center.py"),
+        ("operations", "DetectionForge", "detection_forge.py"),
+        ("operations", "AegisPath", "aegis_path.py"),
+        ("red-team", "GitHub Tools", "github_tools.py"),
+    ],
+)
+def test_panel_info_resolves_and_sandboxes_only_its_ui_source(
+    surface: str, label: str, panel: str, tmp_path: Path,
+) -> None:
+    topic = get_menu_info(surface, label)
+    assert topic is not None
+    assert topic.title == label
+    relative = f"src/angerona/gui/{panel}"
+    assert topic.source_paths == (relative,)
+    workspace = SourceSandboxWorkspace(
+        f"{surface}-{topic.key}", topic.source_paths,
+        source_root=project_root(), sandbox_root=tmp_path,
+    )
+    assert workspace.read(relative) == (project_root() / relative).read_text(encoding="utf-8")
+    assert workspace.file(relative).working_path.is_relative_to(tmp_path)
+
+
 def test_source_sandbox_save_and_reset_never_rewrite_installed_source(
     tmp_path: Path,
 ) -> None:

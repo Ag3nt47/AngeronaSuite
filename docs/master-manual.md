@@ -376,7 +376,7 @@ Angerona exposes seven canonical Info/menu sections, plus dedicated Host Adaptat
 | --- | --- | --- |
 | Help | Help & Info, interactive tour, limitations | Understand capability, privacy, maturity, and verification |
 | Dashboard | Live Alerts, SOAR Queue, Scan Center, Resolve Center, Top Talkers | Triage current evidence and submit bounded actions |
-| Settings | General, System, Enterprise, ARIA, Trusted Processes, Mobile, API Keys | Configure the single canonical owner for each option |
+| Settings | Overview, Information, General, System, Watchdog, Adversary Combat, Enterprise, Integrations, ARIA, Trusted Processes, Mobile Integration, API Keys, Self-Test, Info | Find a control, review its scope and edit its settings |
 | Operations | Overview, Cases, Hunt, Assets, Detection Content, Parity & Interop, Audit | Run local SOC investigation and evidence workflow |
 | ATT&CK Map | Live Heat, Coverage, Top Techniques | Review mapped activity, gaps, and current focus |
 | Red Team | Run, History, Device Security Lab, Sandbox Editor | Execute and review non-destructive validation |
@@ -906,7 +906,7 @@ AI discovery starts with llms.txt, AGENTS.md and [docs/live-debug-harness.md](..
 
 ### Enable and read the stream
 
-Live Debug is disabled by default. Under Settings \> General \> Live AI debug and evidence review, select Enable same-user live diagnostic sharing after restart, save and restart Angerona, or launch the source application with --live-debug for that run. Settings shows the current process ID, connection status and queue drops; Copy AI reader command copies the matching reader invocation. External transport currently supports Windows. A launcher, Black Box process or unrelated Python process has a different identity.
+Live Debug is disabled by default. Under Settings \> System \> Live AI debug and evidence review, select Enable same-user live diagnostic sharing after restart, save and restart Angerona, or launch the source application with --live-debug for that run. Settings shows the current process ID, connection status and queue drops; Copy AI reader command copies the matching reader invocation. External transport currently supports Windows. A launcher, Black Box process or unrelated Python process has a different identity.
 
 From the repository root, replace 12345 below with the confirmed Angerona PID. The first command reads a finite snapshot and exits. The second follows subsequent records until interrupted. Optional --birth FLOAT supplies an independently confirmed psutil process creation time to detect PID reuse.
 
@@ -1761,7 +1761,7 @@ The online guide includes this workflow diagram; Figure 6 shows the combined 1.1
 
 1. Prepare an authority on another independently administered machine, outside the monitored host's disk snapshots and restore jobs. The supplied authority server requires protected state and keys, mutual TLS, a private bind address, separate client-public and authority-private Ed25519 keys, and the matching installation/client IDs. Enable both --enable-recorder-epochs and --enable-client-response-floors. Protection against rollback of the authority's own entire state requires a separately supplied generation floor or accepted hardware binding.
 
-2. In Settings \> General \> Independent recorder integrity, expand Remote witness enrollment and storage. Use Create or show this host's public enrollment key to resolve the profile's protected request identity on a retained worker. Enroll that public key and the displayed IDs on the authority. Existing malformed or unavailable private identities are held, rather than automatically replaced. No private request key is displayed.
+2. In Settings \> System \> Independent recorder integrity, expand Remote witness enrollment and storage. Use Create or show this host's public enrollment key to resolve the profile's protected request identity on a retained worker. Enroll that public key and the displayed IDs on the authority. Existing malformed or unavailable private identities are held, rather than automatically replaced. No private request key is displayed.
 
 3. Enter the authority's private HTTPS IP address ending in /v1/authority, TLS certificate SHA-256 pin, authority Ed25519 public PEM, matching IDs, and absolute local client-certificate/key paths. An optional CA file can supply the authority's PKI chain. TLS validation and the pin are both required. Public, loopback, metadata and DNS-discovered endpoints are not accepted by this enrollment profile.
 
@@ -2079,13 +2079,13 @@ Individual test: [Open source](https://github.com/Ag3nt47/AngeronaSuite/blob/mai
 
 ### AI Triage Ollama
 
-Explains and scores serious events using a local LLM (Ollama).
+Explains up to four serious signals per poll with local Ollama, prioritizing critical ones. The model receives selected categories only. Unavailable explanations, skipped narratives and history gaps are reported separately. Explanations never authorize action.
 
-Category: AI. Source: [Open source](https://github.com/Ag3nt47/AngeronaSuite/blob/main/src/angerona/modules/ai_triage.py#L112).
+Category: AI. Source: [Open source](https://github.com/Ag3nt47/AngeronaSuite/blob/main/src/angerona/modules/ai_triage.py#L114).
 
 Referenced settings: ollama\_host, ollama\_model.
 
-Individual test: [Open source](https://github.com/Ag3nt47/AngeronaSuite/blob/main/src/angerona/modules/ai_triage.py#L767). Check the existing listener, exact model, and current proof without mutation.
+Individual test: [Open source](https://github.com/Ag3nt47/AngeronaSuite/blob/main/src/angerona/modules/ai_triage.py#L807). Check the existing listener, exact model, and current proof without mutation.
 
 ### AMSI Bridge
 
@@ -2579,7 +2579,7 @@ Category: Response. Source: [Open source](https://github.com/Ag3nt47/AngeronaSui
 
 Referenced settings: shadow\_cache\_enabled, shadow\_cache\_max\_mib, shadow\_min\_free\_mib, shadow\_vss\_enabled.
 
-Individual test: [Open source](https://github.com/Ag3nt47/AngeronaSuite/blob/main/src/angerona/modules/shadow_shield.py#L1059). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [Open source](https://github.com/Ag3nt47/AngeronaSuite/blob/main/src/angerona/modules/shadow_shield.py#L1067). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ### Shadow Copy Recovery Tamper Guard
 
@@ -4197,7 +4197,7 @@ Authenticated approval proofs bind an exact operation digest, a short lifetime, 
 
 Historical v1.14 integration scope: the installed response-service boundary is separate from the ordinary-user desktop and sensor graph. Its native pipe authenticates the actual Windows peer token and verifies the installed service before requests. Source Python, a caller-supplied name or a same-user bearer secret does not become privileged authority. Immutable publisher/package pins, protected state and a restricted SCM identity require independent provisioning. The initial/default v1 profile remains diagnostic-only. Current 1.15 adds a separately enrolled, pinned v2 managed driver-policy executor; its unsigned policy and deployment limits are described in the current hardening chapter. Native PID-bound process-egress enforcement remains unavailable. A path firewall rule or observed connection cannot prove PID-birth-bound socket admission.
 
-Settings \> General and Full Setup expose separate opt-ins for local Windows session events and current-user Chromium extension manifest inventory. Identity Session Guard performs collection on its worker. Windows event access denial, log clearing, retention loss and cursor rollback remain coverage gaps. Manifests supply unverified extension IDs, versions and declared permissions; they do not prove an extension is enabled or has those permissions granted. Neither collector reads credential values, cookies, browser history or page contents. An external identity-provider connector requires a separately authenticated configured source; none is invented or enabled by default.
+Settings \> System and Full Setup expose separate opt-ins for local Windows session events and current-user Chromium extension manifest inventory. Identity Session Guard performs collection on its worker. Windows event access denial, log clearing, retention loss and cursor rollback remain coverage gaps. Manifests supply unverified extension IDs, versions and declared permissions; they do not prove an extension is enabled or has those permissions granted. Neither collector reads credential values, cookies, browser history or page contents. An external identity-provider connector requires a separately authenticated configured source; none is invented or enabled by default.
 
 Open Adaptation \> Independent Recovery while Immutable Recovery Assurance Guard is running and the workspace has no UGCAP hold. Enroll the separately trusted recovery authority's 32-byte Ed25519 PUBLIC key in base64 form. Explicitly select the authorized local encrypted archive and its signed copy statement. Supply its original 32-byte encryption key and 32-byte proof/audit key, or leave both fields empty to request this user's existing protected recovery-drill keys. The workflow does not generate substitute keys. One-shot inputs are copied to bounded worker requests and wiped best effort; Python/Qt temporary copies cannot be fully erased.
 

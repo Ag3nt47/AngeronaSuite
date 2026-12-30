@@ -873,7 +873,7 @@ class SpywareGuardPage(QWidget):
         ))
         destinations = QHBoxLayout()
         channel = QPushButton("Configure notification channel…")
-        channel.clicked.connect(lambda: self.settings_requested.emit("Integrations"))
+        channel.clicked.connect(lambda: self.settings_requested.emit("ARIA"))
         signal = QPushButton("Configure Signal destination…")
         signal.clicked.connect(lambda: self.settings_requested.emit("Mobile Integration"))
         destinations.addWidget(channel)

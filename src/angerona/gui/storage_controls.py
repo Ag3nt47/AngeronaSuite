@@ -521,7 +521,7 @@ class StorageWarningController(QObject):
             free_text += "Capacity coverage incomplete: " + "; ".join(gaps) + ". "
         return (free_text + _usage_text(status) + "\n\nNew recovery data is held for this run. "
             "Choose whether to block it, delete existing recovery copies, or allow/change "
-            "the limit in Settings. The free-space reserve remains enforced. Other "
+            "the limit in Settings > System > Drive space and recovery data. The free-space reserve remains enforced. Other "
             "temporary files and protected evidence require separate review.")
 
     def _acknowledge(self, key):
@@ -565,7 +565,7 @@ class StorageWarningController(QObject):
                     self.parent(), module, done, still_current=still_current)
                 self._confirmation_key = key
             elif clicked is change:
-                self._open_settings("General")
+                self._open_settings("System")
         dialog.finished.connect(finished)
         dialog.setWindowModality(Qt.NonModal)
         dialog.show()

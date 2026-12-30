@@ -115,7 +115,7 @@ instructions. An empty feed does not establish that the host is secure.
 
 ## Enable and connect
 
-Live debug is disabled by default. Under **Settings > General > Live AI debug
+Live debug is disabled by default. Under **Settings > System > Live AI debug
 and evidence review**, select **Enable same-user live diagnostic sharing after
 restart**, save and restart. A source launch can instead use
 `--live-debug` for that run. Enabling this diagnostic feature does not enroll an

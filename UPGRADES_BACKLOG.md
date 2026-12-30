@@ -7,17 +7,14 @@ against what is actually implemented in the repo as of this pass.
 
 ---
 
-## 1. Storage hygiene (keep data off C:)
+## 1. Storage hygiene
 
-- ✅ **Detect + relocate stray C: data to the configured root** — implemented as
-  `modules/storage_hygiene.py` (SHYG). Uses the suite's canonical `ANGERONA_DATA`
-  resolver; migrates the default `LOCALAPPDATA\Angerona` spill to the configured
-  root. Auto-migrate is opt-in (`ANGERONA_STORAGE_AUTOMIGRATE=1`); destructive
-  purge is operator-gated (`purge_stray(confirm=True)`).
-- 🟡 **Point data root at F:** — operational step: set `ANGERONA_DATA=F:\...`.
-  Everything already resolves through the canonical helper; no code change needed.
-- ⬜ **"Automatic removal" button in the GUI** — surface SHYG's purge behind a
-  confirmed button in the console (currently API + event only).
+- ✅ **Detect legacy spill and propose relocation.** See
+  `src/angerona/modules/storage_hygiene.py`. SHYG preserves source profiles.
+  Migration and purge are retired. Do not add a deletion shortcut.
+- 🟡 **Confirm active storage custody.** Inspect the selected root before
+  planning a manual move. Service and elevated source custody take priority
+  over user environment settings. See `core/data_paths.py` under `src/angerona`.
 
 ## 2. Mobile integration
 
