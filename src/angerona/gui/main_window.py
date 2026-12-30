@@ -10,6 +10,7 @@ import hashlib
 import json
 import queue
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -279,6 +280,9 @@ def _release_source_activation_handoff(window) -> None:
     controller = getattr(window, "_update_controller", None)
     if controller is not None:
         controller.reject_activation_handoff(value)
+    control = getattr(window, "_update_control", None)
+    if control is not None:
+        control.handoff_failed(value["serial"])
 
 
 class MainWindow(QMainWindow):
@@ -539,7 +543,10 @@ class MainWindow(QMainWindow):
         _bl = QVBoxLayout(brand_box)
         _bl.setContentsMargins(0, 0, 0, 0)
         _bl.setSpacing(0)
-        _bl.addWidget(brand)
+        from angerona.gui.update_control import UpdateTitle
+        title_row = UpdateTitle(brand)
+        self._update_emblem = title_row.badge
+        _bl.addWidget(title_row)
         _bl.addWidget(self.posture_lbl)
         self._assessment_banner = CurrentAssessmentBanner(brand_box)
         self._assessment_banner.clicked.connect(self._open_current_assessment)
@@ -1098,7 +1105,7 @@ class MainWindow(QMainWindow):
         self._source_activation_stop_binding = None
         self._update_controller.activation_held.connect(self._on_source_activation_held)
         updates_menu = self._updates_menu = self.menuBar().addMenu("Updates")
-        updates_menu.addAction("Check GitHub now", self._update_controller.check_now)
+        self._check_update_action = updates_menu.addAction("Check GitHub now", self._update_controller.check_now)
         self._update_now_action = updates_menu.addAction("Update Now", self._update_now)
         self._update_now_action.setEnabled(False)
         self._update_now_action.setToolTip(
@@ -1109,19 +1116,16 @@ class MainWindow(QMainWindow):
         # Opt-in automation of the reviewed phases above; off unless the operator
         # turned on automatic updates in Settings. It adds no authority.
         from angerona.gui.auto_update_pilot import AutoUpdatePilot
-        from angerona.gui.update_emblem import UpdateEmblem
-        self._update_emblem = UpdateEmblem(self)
-        self._update_emblem.clicked.connect(self._on_update_emblem_clicked)
-        self.statusBar().addPermanentWidget(self._update_emblem)
+        from angerona.gui.update_control import UpdateControl
         self._auto_update_pilot = AutoUpdatePilot(
             self._update_controller, self._notifications,
             busy=self._auto_update_busy,
             confirm=self._on_source_activation_ready,
             explain=self._update_message,
             stopping=lambda: bool(getattr(self, "_termination_started", False)),
+            can_queue=sys.platform == "win32",
             parent=self)
-        self._auto_update_pilot.state_changed.connect(self._on_auto_update_state)
-        self._update_controller.check_busy_changed.connect(self._on_update_check_busy)
+        self._update_control = UpdateControl(self)
         self._build_header_trees()
         # Every description and popup menu in this process opens the Netrunner
         # way. Window and dialog opening animations are a separate system.
@@ -6579,7 +6583,12 @@ class MainWindow(QMainWindow):
                     report.summary() + "\n\nDownload an isolated candidate and preserve local edits for review? "
                     "Your running installation stays unchanged. Conflicts block activation.", question=True):
                 if isValid(self) and controller.prompt_eligible(report):
-                    controller.download_source_candidate(report.remote_revision)
+                    control = getattr(self, "_update_control", None)
+                    if controller.download_source_candidate(report.remote_revision):
+                        if control is not None:
+                            control.show("downloading", "Preparing an isolated copy. Your current files stay in place.")
+                    elif control is not None:
+                        control.show("held", "The download could not start. Check GitHub again after the current operation.")
         else:
             self._update_message("Angerona release available", report.summary() + "\n\n" + report.release_url
                                  + "\nInstallation requires the existing signed-release verification workflow.")
@@ -6590,16 +6599,22 @@ class MainWindow(QMainWindow):
         pilot = getattr(self, "_auto_update_pilot", None)
         if pilot is not None and pilot.candidate(value):
             return  # A background result never opens a dialog.
-        if not value.get("ok"):
-            self._update_message("Source candidate held", "The original installation is unchanged.\n\n" + str(value.get("error", "Preparation failed."))[:2048])
+        control = self._update_control
+        result = value.get("result")
+        if not value.get("ok") or result is None:
+            reason = str(value.get("error", "Preparation failed."))[:2048]
+            control.show("held", reason)
+            self._update_message("Source candidate held", "The original installation is unchanged.\n\n" + reason)
             return
-        result = value["result"]
-        path = self.config.data_dir / "github-updates" / "stages" / result.stage_id
-        self._update_message("Source candidate prepared",
-            f"Status: {result.status}\nPreserved changes: {result.preserved_changes}\nConflicts: {len(result.conflicts)}\n\n"
-            + str(path) + "\n\n" + result.message)
-        if isValid(self) and self._update_controller.alive():
-            self._update_controller.review_source_candidate(result)
+        if result.conflicts or result.status != "prepared":
+            reason = (f"Review candidate {result.stage_id} before applying it. "
+                      f"Conflicts: {len(result.conflicts)}. {result.message}")
+            control.show("held", reason)
+            self._update_message("Source candidate needs review", reason)
+            return
+        control.show("reviewing", "Verifying the candidate and its compatibility with this installation.")
+        if not self._update_controller.review_source_candidate(result):
+            control.show("held", "The source review could not start. Check the update again.")
 
     def _show_source_update_storage(self) -> None:
         if not isValid(self) or not self._update_controller.alive():
@@ -6625,6 +6640,7 @@ class MainWindow(QMainWindow):
         pilot = getattr(self, "_auto_update_pilot", None)
         if pilot is not None and pilot.held(reason):
             return  # Reported through Notifications instead of interrupting.
+        self._update_control.show("held", str(reason))
         box = QMessageBox(self)
         box.setWindowTitle("Source activation held")
         box.setTextFormat(Qt.PlainText)
@@ -6644,7 +6660,7 @@ class MainWindow(QMainWindow):
             if isValid(box):
                 box.deleteLater()
 
-    def _on_source_activation_ready(self, preview) -> None:
+    def _on_source_activation_ready(self, preview) -> bool | None:
         controller = self._update_controller
         if (not isValid(self) or not controller.alive() or type(preview) is not dict
                 or not controller._activation_current(preview.get("serial"))
@@ -6657,6 +6673,15 @@ class MainWindow(QMainWindow):
         if previous is not None and isValid(previous):
             return
         supervised = preview.get("supervised") is True
+        control = getattr(self, "_update_control", None)
+        if not supervised and pilot is not None and not pilot.can_queue:
+            from angerona.gui.auto_update_pilot import MANUAL_INSTALL
+            detail = f"Verified revision {preview['target_revision']}\n\n{MANUAL_INSTALL}"
+            control.show("unsupervised", detail)
+            self._update_message("Angerona update prepared", detail)
+            return False
+        if control is not None:
+            control.show("ready" if supervised else "unsupervised", "Review the verified update before continuing.")
         paths = preview["changed_paths"]
         shown = "\n".join("  " + path[:240] for path in paths[:60])
         if len(paths) > 60:
@@ -6696,9 +6721,17 @@ class MainWindow(QMainWindow):
         if not isValid(self):
             return
         if reply == QMessageBox.Yes:
-            controller.approve_activation(preview["serial"], accepted=True)
-        else:
-            controller.decline_activation(preview["serial"])
+            admitted = controller.approve_activation(preview["serial"], accepted=True) is True
+            if control is not None:
+                if admitted:
+                    control.show("approving" if supervised else "queueing")
+                else:
+                    control.show("held", "Approval could not be recorded. No restart was requested.")
+            return admitted
+        controller.decline_activation(preview["serial"])
+        if control is not None:
+            control.show("idle", "Update declined. Angerona is unchanged.")
+        return False
 
     def _on_source_activation_requested(self, value) -> None:
         # A STOP already being prepared was not requested for this update; it
@@ -6712,6 +6745,9 @@ class MainWindow(QMainWindow):
             return
         self._source_activation_stop_binding = binding
         self._source_activation_handoff = value
+        control = getattr(self, "_update_control", None)
+        if control is not None:
+            control.show("installing", "Approval recorded. Preparing a normal STOP before applying files.")
         # The explicit question consents to the existing durable STOP. It does
         # not supply external native retirement or parent maintenance leases.
         try:
@@ -6732,49 +6768,18 @@ class MainWindow(QMainWindow):
             return "Angerona is stopping."
         if QApplication.activeModalWidget() is not None:
             return "A dialog is waiting for your answer."
+        settings = getattr(self, "_settings_dialog", None)
+        if settings is not None and isValid(settings) and settings.isVisible():
+            return "Waiting for Settings to close so unsaved changes are preserved."
+        if getattr(self, "_ugcap_workspace_locked", False):
+            return "Waiting for workspace verification."
         indicator = getattr(self, "loading_indicator", None)
         if indicator is not None and indicator.active_count > 0:
             return "Waiting for running work to finish: " + str(indicator.current_text)[:160]
         return ""
 
     def _update_now(self) -> None:
-        pilot = getattr(self, "_auto_update_pilot", None)
-        if pilot is None or not pilot.update_now():
-            self._on_update_status(
-                "No downloaded update is ready. Check GitHub now looks for one.")
-
-    def _on_update_emblem_clicked(self) -> None:
-        pilot = getattr(self, "_auto_update_pilot", None)
-        if pilot is not None and pilot.state.phase in {"held", "queued"}:
-            self._notifications.show()
-        else:
-            self._update_now()
-
-    def _on_update_check_busy(self, busy: bool) -> None:
-        pilot = getattr(self, "_auto_update_pilot", None)
-        emblem = getattr(self, "_update_emblem", None)
-        if pilot is None or emblem is None or not isValid(emblem):
-            return
-        state = pilot.state
-        if busy and state.phase == "idle":
-            emblem.set_phase("checking")
-        elif not busy and emblem.phase == "checking":
-            emblem.set_phase(state.phase, state.detail)
-
-    def _on_auto_update_state(self, state) -> None:
-        if not isValid(self):
-            return
-        emblem = getattr(self, "_update_emblem", None)
-        if emblem is not None and isValid(emblem):
-            emblem.set_phase(state.phase, state.detail)
-        action = getattr(self, "_update_now_action", None)
-        if action is not None:
-            usable = state.staged or state.phase in {"retry", "held"}
-            action.setEnabled(usable)
-            action.setText(f"Update Now · {state.label}" if usable and state.label else "Update Now")
-            MainWindow._header_attention(self, action, "READY" if usable else "")
-        if state.detail:
-            self._on_update_status(state.detail)
+        self._update_control.click()
 
     def _open_settings(self) -> None:
         self._show_settings()
@@ -7955,6 +7960,8 @@ class MainWindow(QMainWindow):
         if question is not None and isValid(question):
             question.set_busy("STOP accepted. Retiring Angerona's owned components; automatic recovery is inhibited.")
         self._termination_started = True
+        if getattr(self, "_source_activation_stop_binding", None) and hasattr(self, "_update_control"):
+            self._update_control.show("restarting", "STOP authorized. The launcher must verify retirement before applying the update.")
         reveal = getattr(self, "_panel_reveal", None)
         if reveal is not None:
             try:

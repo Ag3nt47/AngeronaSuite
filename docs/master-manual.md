@@ -2,13 +2,32 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.17.2** · **29 December 2026**
+Current source maintenance **1.17.3** · **29 December 2026**
 
-[Latest 1.17.2 source companion](releases/v1.17.2.md) · [1.17.1 source preview](releases/v1.17.1.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.17.3 source companion](releases/v1.17.3.md) · [1.17.2 source preview](releases/v1.17.2.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
 The Word/PDF manual covers **1.15.0** · **9 November 2026**. The readable export of that edition follows the source notes below. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
+
+**1.17.3 homelab update · December 29, 2026**
+
+Click the glass badge at the top left to check for updates. The version
+inside it belongs to the running app. **New Update** opens a review.
+**Downloading** and **Verifying** describe preparation. **Waiting** means
+Angerona needs a safe time to continue. Click **Review needed** or
+**Unavailable** to inspect the reason. After a restart, read the badge
+again to confirm which version opened.
+
+To opt in, open **Settings → General → Updates**. Select the 30-minute
+check and download option and save. On a Windows source checkout started
+with `start-angerona.bat` and a verified update controller, the separate
+automatic install option lets Angerona restart when work is idle.
+Both defaults are off. macOS and Linux require manual application.
+
+The old updater can reject the repository's video. Follow the
+[one-time upgrade from 1.17.2](github-updates.md#moving-from-1172) and
+see the [status guide](releases/v1.17.3.md) for the other badge states.
 
 **1.17.2 homelab update · December 29, 2026**
 

@@ -1,8 +1,61 @@
 # GitHub update checks and preserving custom code
 
-Current development version: **v1.17.2**. Source updates have separate checks,
+Current development version: **v1.17.3**. Source updates have separate checks,
 candidate preparation, review and activation decisions. Downloading or preparing
 a candidate does not authorize applying it or stopping the running suite.
+
+## Moving from 1.17.2
+
+The 1.17.2 updater can detect a revision and then reject it. The repository
+includes a 76 MB promotional video, larger than the old file limit. The
+source ZIP also exceeds the old download limit. **Get the fix once through
+a reviewed manual update.**
+
+1. Finish active work and use **STOP** or **Quit** from the tray. Closing
+   the dashboard can leave the engine running. If Angerona reports an
+   interrupted update, follow the recovery prompt first. Preserve the
+   existing checkout, its private data and any local changes.
+2. For a clean Git checkout on `main`, confirm that `origin` points to
+   [Ag3nt47/AngeronaSuite](https://github.com/Ag3nt47/AngeronaSuite).
+   Fetch `origin/main` and review the incoming changes, including the
+   workflow changes. The Windows pull helper deliberately stops for a
+   manual review of workflow edits. After review, use a fast-forward
+   only. If Git reports changes or divergence, keep that checkout intact.
+3. For a ZIP installation, a customized checkout or an uncertain base,
+   clone the canonical repository into a **different empty directory**
+   and review it. This is an alternative to step 2. Keep the original
+   folder and data until you have checked the new installation and
+   reconciled any local edits. A fresh clone does not transfer custom work.
+4. Follow the [source setup for your platform](../README.md#choose-your-installation).
+   Launch the new checkout. On Windows use `start-angerona.bat`. Confirm
+   that the top-left badge shows **v1.17.3** or the newer version you reviewed.
+
+For a clean checkout, these read-only checks and fetch help with step 2.
+
+```sh
+git status --short --branch
+git remote get-url origin
+git fetch --no-tags origin main
+git rev-parse origin/main
+git log --oneline HEAD..origin/main
+git diff HEAD..origin/main
+```
+
+After review, use `git merge --ff-only REVIEWED_SHA` on your clean `main`
+checkout. Replace `REVIEWED_SHA` with the full commit ID from `git rev-parse`
+for the revision you reviewed. A separate clone is safer if the checkout
+includes changes from a previous in-app update. Never reset the checkout
+or delete update records to clear a warning.
+
+## Read the version badge
+
+The top-left glass badge shows the **running version** throughout an
+update. Hover for details. Click the idle badge to check GitHub or use
+**Updates → Check GitHub now**. The [badge guide](releases/v1.17.3.md#read-the-badge)
+explains how to review an offer, retry a held check and confirm the
+version after restart.
+
+## Optional components
 
 The [experimental Blood counter](releases/v1.17.0.md) runs only when
 you select it for the session and its optional WebAssembly runtime is
@@ -37,8 +90,8 @@ See the [current review](../analysis/startup-storage-recovery-2026-10-28.md).
 
 ## Choose when Angerona checks
 
-Open **Settings → General** and toggle **Check GitHub for updates once a day
-while Angerona is open (network)**, then save. The same choice appears in
+Open **Settings → General → Updates** and toggle **Check Angerona source and
+releases once a day while open (network)**, then save. The same choice appears in
 **Full Setup → Updates and storage**, with the other current feature settings.
 It starts off. The setup review includes it among optional network features.
 
@@ -77,17 +130,18 @@ the second cannot be enabled without the first.
   canonical `main` revision is prepared as an isolated, verified candidate
   without a prompt. Angerona also rechecks when you return to it after at least
   30 seconds away. Nothing is installed; a notification says the update is ready.
-- **Install downloaded updates and restart automatically.** When a prepared
-  update is ready, no dialog is open and no tracked work is running, Angerona
-  records the same exact approval the confirmation would record and requests the
-  normal STOP, so the launch controller publishes the update and starts the new
-  version. A notification says what is happening and how to turn it off.
+- **Install downloaded updates and restart automatically.** This requires a
+  Windows source checkout launched through `start-angerona.bat` with a verified
+  external update controller. When no dialog or tracked work blocks the
+  update, Angerona records approval for the exact plan and requests normal
+  STOP. The controller can apply the update and launch the new version only
+  after the required shutdown and maintenance checks pass.
 
-**Update Now** applies a prepared update on request. It is in the **System**
-header menu under **Updates** (or the **Updates** menu when the compact header
-is off), on the "update ready" notification, and behind the status-bar update
-emblem, which pulses while checking, shows an arrow while downloading and a
-dot when an update is ready. Update Now always asks the explicit question.
+For a manual review, click the badge or open **System → Updates** in the
+compact header or **Updates** in the expanded header. The action follows the
+current phase. **Review new update** opens an offer. **Update Now** prompts
+for confirmation on a prepared update. **Update details** explains a hold.
+Preparation alone leaves the running installation unchanged.
 
 Automation adds no authority and skips no check. Preparation, the immutable
 plan, exact consent, STOP and supervised publication are the ones described in
@@ -106,6 +160,8 @@ the next sections. It stops and asks you instead when:
 A small ledger (`github-updates/auto-update.json` in the data directory) records
 the one candidate prepared for a revision, so a restart reuses it instead of
 preparing another, and a failed preparation is retried at most three times.
+Storage review now recognizes that bounded file and its one-byte lock.
+An unknown entry, unexpected directory or oversized ledger still holds review.
 Automatic install follows whatever the canonical repository's `main` publishes;
 turn it on only if you accept installing those revisions without reading them
 first. Only source `main` is automated. A published Windows release is still
@@ -127,6 +183,12 @@ Preparation retains the base, user and upstream bytes in content-addressed
 blobs. Local committed changes, working-file edits, deletions and non-ignored
 new files are included as file content. Ignored files remain in the original
 installation and are excluded from the candidate.
+
+The canonical source ZIP can be up to 128 MiB per revision. Individual
+files remain limited to 16 MiB except for the tracked
+`docs/media/promo/angerona-promo.mp4`, which has an 80 MiB allowance.
+The updater still verifies the archive against the Git tree and checks
+file paths, content and aggregate sizes.
 
 Source preparation admits at most two retained candidates and 2 GiB of total
 logical candidate data, with a separate 2 GiB free-space reserve on the stage
@@ -177,6 +239,10 @@ already queued proposal. Without exact source-update consent, normal STOP does
 not trigger an update restart.
 
 ### POSIX and macOS update boundary
+
+On macOS and Linux, run source setup again after the one-time manual update
+to refresh the installed launchers. They now start in the checkout so the
+Git helpers under `tools/` are available when launching from another folder.
 
 On macOS and Linux, source checkouts can check for updates, prepare an isolated
 candidate and validate conflicts. Those steps do not provide activation

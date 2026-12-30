@@ -1,3 +1,22 @@
+**1.17.3 homelab update · December 29, 2026**
+
+Click the glass badge at the top left to check for updates. The version
+inside it belongs to the running app. **New Update** opens a review.
+**Downloading** and **Verifying** describe preparation. **Waiting** means
+Angerona needs a safe time to continue. Click **Review needed** or
+**Unavailable** to inspect the reason. After a restart, read the badge
+again to confirm which version opened.
+
+To opt in, open **Settings → General → Updates**. Select the 30-minute
+check and download option and save. On a Windows source checkout started
+with `start-angerona.bat` and a verified update controller, the separate
+automatic install option lets Angerona restart when work is idle.
+Both defaults are off. macOS and Linux require manual application.
+
+The old updater can reject the repository's video. Follow the
+[one-time upgrade from 1.17.2](github-updates.md#moving-from-1172) and
+see the [status guide](releases/v1.17.3.md) for the other badge states.
+
 **1.17.2 homelab update · December 29, 2026**
 
 Check **Flow → Respond** or a status report for network isolation.

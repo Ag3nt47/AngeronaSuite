@@ -60,13 +60,14 @@ def _read_check(
         report = auto_policy.automatic_update_check(
             state, root, interval=interval, check=check_installed_updates)
     recalled = False
-    if recall and origin == "daily" and report.status == "not_due":
-        # A restart inside the daily interval makes no request, so the notice
-        # raised by the original attempt would stay hidden until tomorrow.
+    if (recall or origin == "manual") and report.status == "not_due":
+        # Restarts and rapid manual retries may make no request. Recover
+        # only a previously observed offer bound to this installation.
         previous = recall_installed_update(state, root)
         if previous is not None:
-            note = "Shown again from the most recent daily check; no new request was made."
-            report = replace(previous, message=f"{previous.message} {note}".strip())
+            note = "Shown again from the most recent check. No new request was made."
+            report = replace(previous, message=f"{previous.message} {note}".strip(),
+                             next_check_at=previous.checked_at + interval)
             recalled = True
     tools = None
     if tools_enabled and not recalled and report.status in {"checked", "partial"}:
@@ -525,11 +526,13 @@ class SourceUpdateStorageDialog(QDialog):
 
 class UpdateController(QObject):
     report_ready = Signal(object)
+    check_failed = Signal(str)
     update_available = Signal(object)
     candidate_ready = Signal(object)
     activation_ready = Signal(object)
     activation_held = Signal(str)
     activation_request_ready = Signal(object)
+    activation_request_status = Signal(int, str, str)
     storage_review_ready = Signal(object)
     storage_action_ready = Signal(object)
     storage_busy_changed = Signal(bool)
@@ -556,6 +559,7 @@ class UpdateController(QObject):
         self._daily_allowed = self._daily_preference()
         self._target = ""
         self._download_automatic = False
+        self._download_admitted = False
         self._last_automatic_request = 0.0
         self._closed = False
         self._cancelled = threading.Event()
@@ -573,9 +577,9 @@ class UpdateController(QObject):
         self._activation_consent = None
         self._activation_mode_queued = False
         self._activation_review = AsyncSnapshot(self, self._prepare_activation_review,
-            self._apply_activation_review, name="Source Activation Review")
+            self._apply_activation_review, name="Source Activation Review", status=self._review_status)
         self._activation_request = AsyncSnapshot(self, self._prepare_activation_request,
-            self._apply_activation_request, name="Source Activation Approval")
+            self._apply_activation_request, name="Source Activation Approval", status=self._approval_status)
         self._activation_cancel = AsyncSnapshot(self, self._prepare_activation_cancel,
             self._apply_activation_cancel, name="Source Activation Revocation")
         self._activation_resume = AsyncSnapshot(self,
@@ -597,6 +601,7 @@ class UpdateController(QObject):
         self._activation_initial.timeout.connect(self._activation_resume.request)
         self._activation_initial.start()
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.setInterval(_HOURLY_MS)
         self._timer.timeout.connect(self.check_daily)
         application = QGuiApplication.instance()
@@ -682,7 +687,7 @@ class UpdateController(QObject):
 
     def check_daily(self) -> None:
         if (self.alive() and self._daily_allowed and self._daily_preference()
-                and not self._check.busy):
+                and not self._check.busy and not self._download.busy):
             self._origin = "daily"
             self._manual_claimed = False
             self._last_automatic_request = time.monotonic()
@@ -690,6 +695,9 @@ class UpdateController(QObject):
 
     def check_now(self) -> None:
         if not self.alive():
+            return
+        if self._download.busy:
+            self.status_changed.emit("An update is already downloading. Check again after preparation finishes.")
             return
         self._check_activity = self.activities.begin("manual-check", "Checking canonical GitHub metadata…")
         if self._check.busy:
@@ -747,6 +755,16 @@ class UpdateController(QObject):
                 delivery.recalled or report.status in {"not_due", "checked", "partial"}):
             # One recall per process: hourly not-due ticks stay free of Git work.
             self._recall_pending = False
+        previous = self._last_report
+        if (not manual and report.status == "not_due" and previous is not None and previous.available
+                and self._last_serial == delivery.serial - 1 and self._last_epoch == delivery.epoch
+                and previous.local_version == report.local_version
+                and report.next_check_at == previous.checked_at + auto_policy.check_interval(self.automatic_updates())):
+            # A focus/timer tick saw the same persisted attempt. Keep the
+            # existing action live without triggering a duplicate prompt.
+            self._last_serial = delivery.serial
+            self._schedule_automatic(report)
+            return
         self._last_report = report
         self._last_origin = "manual" if manual else "daily"
         self._last_epoch = delivery.epoch
@@ -795,6 +813,7 @@ class UpdateController(QObject):
                        self._target, self._cancelled)
 
     def _apply_candidate(self, value: dict) -> None:
+        self._download_admitted = False
         if self.alive():
             self.candidate_ready.emit(value)
 
@@ -813,7 +832,10 @@ class UpdateController(QObject):
             self.check_busy_changed.emit(False)
             if self.alive() and serial == self._serial:
                 self._schedule_automatic()
-                self.status_changed.emit("The update check could not complete; update status is unknown.")
+                message = "The update check could not complete. Update status is unknown."
+                self.status_changed.emit(message)
+                if self.alive() and serial == self._serial:
+                    self.check_failed.emit(message)
         elif status == "current":
             self.activities.finish(self._check_activity)
             self._check_activity = None
@@ -822,11 +844,20 @@ class UpdateController(QObject):
         if not self.alive():
             return
         if status == "updating":
+            self._download_admitted = True
             self.status_changed.emit("Preparing an isolated source candidate and preserving user edits…")
         elif status == "unavailable":
+            # A synchronous admission failure is already returned to the
+            # caller. Once admitted, every worker owes exactly one delivery.
+            admitted, self._download_admitted = self._download_admitted, False
+            automatic, target = self._download_automatic, self._target
             self.activities.finish(self._download_activity)
             self._download_activity = None
-            self.status_changed.emit("Source preparation failed; the original installation is unchanged.")
+            message = "Source preparation failed. The original installation is unchanged."
+            self.status_changed.emit(message)
+            if admitted and self.alive():
+                self.candidate_ready.emit({"ok": False, "error": message, "retry": False,
+                                           "automatic": automatic, "target": target})
         elif status == "current":
             self.activities.finish(self._download_activity)
             self._download_activity = None
@@ -993,7 +1024,12 @@ class UpdateController(QObject):
         self._activation_stage = (stage, manifest)
         self.status_changed.emit("Verifying the immutable source plan and current launch controller…")
         self._activation_review.request()
-        return True
+        return self._activation_review.busy
+
+    def _review_status(self, status):
+        if status == "unavailable" and self._activation_current(self._activation_serial):
+            self._apply_activation_review({"ok": False, "serial": self._activation_serial,
+                "reason": "Source review could not complete. The installation is unchanged."})
 
     def _prepare_activation_review(self):
         consent = self._activation_consent
@@ -1066,7 +1102,6 @@ class UpdateController(QObject):
         # A rejected snapshot admission must not manufacture a completed writer.
         if not self._activation_request.busy:
             consent.writer_done.set()
-            self.status_changed.emit("Source approval admission is held.")
             return False
         return True
 
@@ -1087,26 +1122,45 @@ class UpdateController(QObject):
                        dict(self._activation_preview), self._activation_context,
                        consent, self._activation_mode_queued)
 
+    def _approval_status(self, status):
+        consent = self._activation_consent
+        if status != "unavailable" or consent is None:
+            return
+        # AsyncSnapshot reports an admission failure or a finished reader.
+        # An API that started may have published before failing. Keep the
+        # exact approval binding for cancellation in that case.
+        with consent.lock:
+            if not consent.api_started:
+                consent.approval_binding = None
+                consent.cancellation_proven = True
+            consent.writer_done.set()
+        self._apply_activation_request({"ok": False, "serial": consent.serial,
+            "reason": "Source approval could not complete. No restart was requested."})
+
     def _apply_activation_request(self, value):
         serial = value.get("serial") if type(value) is dict else None
         if not self._activation_current(serial):
             self._activation_cancel.request()
             return
         consent = self._activation_consent
-        if not value.get("ok"):
-            self.status_changed.emit("Source approval is held; no restart was requested.")
-            consent.cancel()
-            self._activation_cancel.request()
-            return
-        result = value.get("result")
-        if type(result) is dict and result.get("status") == "queued-reconfirm" and value.get("queued") is True:
+        result = value.get("result") if value.get("ok") is True else None
+        if (type(result) is dict and result.get("status") == "queued-reconfirm"
+                and value.get("queued") is True and self._activation_mode_queued
+                and all(result.get(key) == self._activation_preview[key]
+                        for key in ("activation_id", "plan_sha256"))):
             with consent.lock:
                 consent.cancellation_proven = True
-            self.status_changed.emit("Source update queued for review on the next canonical launch; this app remains running.")
+            message = "Source update queued for review on the next canonical launch. This app remains running."
+            self.status_changed.emit(message)
+            self.activation_request_status.emit(serial, "queued", message)
             return
-        if type(result) is not dict or result.get("status") != "requested" or value.get("queued") is not False:
+        if (type(result) is not dict or result.get("status") != "requested"
+                or value.get("queued") is not False or self._activation_mode_queued):
             consent.cancel()
             self._activation_cancel.request()
+            message = str(value.get("reason") or "Source approval is held. No restart was requested.")[:2048]
+            self.status_changed.emit(message)
+            self.activation_request_status.emit(serial, "held", message)
             return
         delivery = {key: result.get(key) for key in ("activation_id", "plan_sha256", "request_sha256")}
         delivery["serial"] = serial
@@ -1115,9 +1169,13 @@ class UpdateController(QObject):
         # for its actual normal STOP. A late/unhandled delivery is cancelled.
         with consent.lock:
             handed_off = consent.handoff
-        if not handed_off:
+        if not handed_off and not consent.cancelled.is_set():
             consent.cancel()
             self._activation_cancel.request()
+            if self.alive() and serial == self._activation_serial:
+                message = "The restart handoff was not accepted. Source approval is being revoked."
+                self.status_changed.emit(message)
+                self.activation_request_status.emit(serial, "held", message)
 
     def accept_activation_handoff(self, value):
         if type(value) is not dict or not self._activation_current(value.get("serial")):

@@ -10202,6 +10202,8 @@ class SettingsDialog(QDialog):
             self._select_tab(area.title)
             if area.key == "general" and any(word in query.casefold() for word in ("blood", "webassembly")):
                 self.tabs.currentWidget().ensureWidgetVisible(self._blood_indicator)
+            elif area.key == "general" and any(word in query.casefold() for word in ("update", "auto install", "github")):
+                self.tabs.currentWidget().ensureWidgetVisible(self._github_auto_update)
 
     def _select_tab(self, title: str) -> bool:
         for index in range(self.tabs.count()):
@@ -10728,6 +10730,12 @@ class SettingsDialog(QDialog):
             "is retried after 30 minutes.")
         self._github_auto_update.toggled.connect(self._on_auto_update_staged)
         lay.addWidget(self._github_auto_install)
+        availability = QLabel(
+            "Automatic install and restart require a verified Windows source launcher. "
+            "On macOS and Linux, Angerona can prepare a source update for manual installation."
+        )
+        availability.setWordWrap(True)
+        lay.addWidget(availability)
         self._update_status = QLabel("Update status has not been checked. Downloads preserve the running installation.")
         self._update_status.setTextFormat(Qt.PlainText)
         self._update_status.setWordWrap(True)

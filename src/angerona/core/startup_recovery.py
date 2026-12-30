@@ -22,6 +22,17 @@ REPAIR_EXIT_CODES = {81: "Runtime", 82: "Dependencies", 83: "GuiRuntime"}
 MINIMUM_FREE_BYTES = 128 * 1024 * 1024
 
 
+# The tracked release video exceeds the ordinary 16 MiB member limit.
+# Match only its canonical repository path. This exception applies to neither
+# broker scripts nor metadata and does not change any aggregate byte budget.
+SOURCE_PROMO_PATH = "docs/media/promo/angerona-promo.mp4"
+MAX_PROMO_BYTES = 80 * 1024**2
+
+
+def source_member_limit(name: str, default: int = 16 * 1024**2) -> int:
+    return MAX_PROMO_BYTES if name == SOURCE_PROMO_PATH else default
+
+
 def write_read_proof(directory: Path) -> None:
     """Flush and read back only a new, exclusively created disposable file."""
     expected = secrets.token_bytes(32)
@@ -443,7 +454,7 @@ def derive_recovery_coherent_tree(files):
     """
     if type(files) is not dict or len(files) > 8192:
         raise RecoveryCoherenceError("Recovery derivation requires a bounded concrete source tree")
-    if (any(type(name) is not str or type(raw) is not bytes or len(raw) > 16 * 1024**2
+    if (any(type(name) is not str or type(raw) is not bytes or len(raw) > source_member_limit(name)
             for name, raw in files.items())
             or sum(len(raw) for raw in files.values()) > 256 * 1024**2):
         raise RecoveryCoherenceError("Recovery derivation source tree exceeds its byte/type bounds")

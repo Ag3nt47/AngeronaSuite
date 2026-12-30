@@ -19,6 +19,7 @@ import zipfile
 import time
 
 from angerona.core import source_activation_file as file_api
+from angerona.core.startup_recovery import MAX_PROMO_BYTES, SOURCE_PROMO_PATH, source_member_limit
 
 DEFAULT_COMPLETED_BACKUPS = 2
 DEFAULT_MAX_BYTES = 2 * 1024**3
@@ -28,7 +29,8 @@ MAX_DEPTH = 128
 SCAN_SECONDS = 10.0
 MAX_METADATA = 16 * 1024**2
 _ROOT_DIRECTORIES = frozenset(('stages', 'activations', 'launches', 'checkpoints', 'exports', 'retention'))
-_ROOT_FILES = frozenset(('check.json', 'check.lock', 'activation.lock', 'activation-owner.json',
+_AUTO_STATE_LIMITS = {'auto-update.json': 16 * 1024, 'auto-update.json.lock': 1}
+_ROOT_FILES = _AUTO_STATE_LIMITS.keys() | frozenset(('check.json', 'check.lock', 'activation.lock', 'activation-owner.json',
     'activation-request.json', 'activation-proposal.json', 'activation-pending.json',
     'applied-base.json', 'activation-storage-policy.json', 'activation-storage-policy-pending.json'))
 
@@ -206,6 +208,9 @@ def review_source_update_storage(source_root, state_root, *, cancelled=lambda: F
                     if depth == 0 and owner is None and entry.name not in _ROOT_DIRECTORIES | _ROOT_FILES:
                         raise SourceActivationStorageHeld('unrecognized update state needs review')
                     stamp = _stamp(path)
+                    if depth == 0 and owner is None and entry.name in _AUTO_STATE_LIMITS:
+                        if stamp[-1] or not 1 <= stamp[2] <= _AUTO_STATE_LIMITS[entry.name]:
+                            raise SourceActivationStorageHeld('automatic update state is not a bounded file')
                     if stamp[-1]:
                         walk(path, depth + 1, owner)
                     else:
@@ -421,7 +426,7 @@ def _maintenance_plan(source_root, state, identifier, plan_raw, plan):
         for name, row in tree.items():
             if (not _safe_relative(name) or type(row) is not dict or set(row) != {'sha256', 'bytes'}
                     or type(row['sha256']) is not str or _HEX64.fullmatch(row['sha256']) is None
-                    or type(row['bytes']) is not int or not 0 <= row['bytes'] <= 16 * 1024**2):
+                    or type(row['bytes']) is not int or not 0 <= row['bytes'] <= source_member_limit(name)):
                 raise SourceActivationStorageHeld('backup source manifest row is invalid')
     changes = plan.get('changed_paths')
     if (type(changes) is not list or not 1 <= len(changes) <= 8192
@@ -668,6 +673,10 @@ def _backup_scope(source_root, state, identifier, review):
             or (terminal is not None and terminal.get('plan_sha256') != hashlib.sha256(plan_raw).hexdigest())):
         raise SourceActivationStorageHeld('backup plan/terminal binding changed')
     candidate_stage = _maintenance_plan(source_root, state, identifier, plan_raw, plan)
+    # Archives and workspaces store content by digest or transaction index.
+    # Permit a larger read only for the exact plan-bound media payload.
+    promo_hashes = {tree[SOURCE_PROMO_PATH]['sha256'] for tree in (plan['before'], plan['after'])
+                    if SOURCE_PROMO_PATH in tree}
     if terminal is None and os.path.lexists(operation / 'transaction.json'):
         raise SourceActivationStorageHeld('uncertain transaction must be preserved')
     files, directories = _scope_tree(operation)
@@ -787,6 +796,8 @@ def _backup_scope(source_root, state, identifier, review):
             raise SourceActivationStorageHeld('the associated raw stage candidate or resolutions changed after activation') from error
         blob_hashes = {value for row in stage_body['files'] for side in ('base', 'user', 'upstream')
                        if (value := row.get(side)) is not None}
+        promo_hashes.update(value for row in stage_body['files'] if row['path'] == SOURCE_PROMO_PATH
+                            for side in ('base', 'user', 'upstream') if (value := row.get(side)) is not None)
         stage_files, stage_dirs = _scope_tree(candidate_stage)
         if ("resolutions.json" in stage_files) != (resolution_file_sha is not None):
             raise SourceActivationStorageHeld("the associated resolution file presence changed")
@@ -821,6 +832,10 @@ def _backup_scope(source_root, state, identifier, review):
         if set(stage_dirs) - stage_allowed_dirs:
             raise SourceActivationStorageHeld('unknown stage directory must be preserved')
         scopes['stage'] = {'path': candidate_stage, 'files': stage_expected, 'directories': stage_dirs}
+    for scope in scopes.values():
+        for row in scope['files'].values():
+            if row['sha256'] in promo_hashes:
+                row['max_bytes'] = MAX_PROMO_BYTES
     descriptor = {label: {'path': str(row['path']), 'files': row['files'], 'directories': row['directories']}
                   for label, row in scopes.items()}
     return scopes, hashlib.sha256(_encoded(descriptor)).hexdigest()
@@ -965,7 +980,7 @@ def export_source_update_backup(source_root, state_root, activation_id, review_s
                             with file_api.RetainedFile(scope['path'] / name) as held:
                                 if _stamp(scope['path'] / name) != tuple(row['stamp']):
                                     raise SourceActivationStorageHeld('export native source identity changed')
-                                raw = held.read(64 * 1024**2)
+                                raw = held.read(row.get('max_bytes', 64 * 1024**2))
                             digest = hashlib.sha256(raw).hexdigest()
                             if row['sha256'] is not None and digest != row['sha256']:
                                 raise SourceActivationStorageHeld('export source bytes are not the approved backup')
@@ -1120,7 +1135,7 @@ def delete_source_update_backup(source_root, state_root, activation_id, review_s
                     owned = stack.enter_context(file_api.RetainedFile(path, mutation=True))
                     if _stamp(path) != tuple(row['stamp']):
                         raise SourceActivationStorageHeld('backup file native generation changed')
-                    digest, size = owned.digest(64 * 1024**2)
+                    digest, size = owned.digest(row.get('max_bytes', 64 * 1024**2))
                     if row['sha256'] is not None and digest != row['sha256']:
                         raise SourceActivationStorageHeld('backup file content changed')
                     files[(label, name)] = (owned, size)

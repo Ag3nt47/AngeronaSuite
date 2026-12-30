@@ -17,6 +17,7 @@ import time
 from angerona.core import _source_tomli as tomllib
 
 from angerona.core.file_lease import ExclusiveFileLease
+from angerona.core.startup_recovery import source_member_limit
 from angerona.core.source_activation_file import (
     RetainedFile, directory_identity, plain_path,
     read_exact, write_new, private_owner_rights_directory,
@@ -273,7 +274,7 @@ def _stage_data(source_root, state, stage_id, manifest_sha256):
                 raise SourceActivationError('Source conflict choice changed')
         expected[name] = digest
         if row.get('user') is not None:
-            originals[name] = stage._read_blob(directory, row['user'])
+            originals[name] = stage._read_blob(directory, row['user'], name=name)
         if row.get('upstream') is not None:
             upstream[name] = row['upstream']
     validation = stage.validate_source_candidate(directory, manifest_sha256)
@@ -385,7 +386,7 @@ def _file_manifest(value):
     for name, row in value.items():
         if (_stage_module().safe_relative(name) != name or type(row) is not dict
                 or set(row) != {'sha256', 'bytes'} or not _digest_text(row['sha256'])
-                or type(row['bytes']) is not int or not 0 <= row['bytes'] <= MAX_FILE_BYTES):
+                or type(row['bytes']) is not int or not 0 <= row['bytes'] <= source_member_limit(name, MAX_FILE_BYTES)):
             raise SourceActivationError('Source activation file manifest is invalid')
         total += row['bytes']
     if total > MAX_TREE_BYTES:

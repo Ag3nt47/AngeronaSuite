@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.17.3 — Version badge, source updates and Apple Silicon CI (2026-12-29)
+
+- Show the running version and update phase in a glass badge at the
+  top left. Use the badge to check GitHub, review an update or inspect
+  why it needs attention.
+- Keep background download and automatic restart opt-in. Distinguish a
+  prepared candidate, a queued review and a supervised Windows install.
+- Allow the tracked 76 MB promotional video through source preparation,
+  activation and recovery with a limit specific to that file. Recognize
+  the updater's own bounded ledger and lock during storage review.
+- Run the Apple Silicon platform and native installer checks in separate
+  environments on one macOS 26 runner. Retain the Intel installer job.
+- Read the [one-time upgrade steps](docs/github-updates.md#moving-from-1172)
+  and [release notes](docs/releases/v1.17.3.md).
+
 ## 1.17.2 — Isolation status, subscriber timings and module recovery (2026-12-29)
 
 - Show network isolation status in Respond and status reports. Treat

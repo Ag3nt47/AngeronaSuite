@@ -106,7 +106,8 @@ def rig(app):
     def confirm(preview):
         world.confirmed.append(preview)
         if world.answer is not None:
-            world.answer(preview)
+            return world.answer(preview)
+        return True
 
     pilot = AutoUpdatePilot(
         controller, inbox, busy=lambda: world.busy, confirm=confirm,
@@ -233,8 +234,8 @@ def test_automatic_install_waits_for_running_work_then_requests_exactly_once(rig
     assert rig.controller.approvals == [(serial, True)]
     assert rig.pilot.state.phase == "installing"
     entry = notice(rig)
-    assert entry.title == "Installing Angerona update"
-    assert "automatically and restarting" in entry.description and "Settings" in entry.description
+    assert entry.title == "Requesting automatic installation"
+    assert "require a normal STOP" in entry.description and "Settings" in entry.description
     rig.pilot.evaluate()
     assert rig.controller.approvals == [(serial, True)], "a pending approval is never requested twice"
     assert rig.confirmed == []
@@ -288,7 +289,9 @@ def test_a_launch_without_the_external_controller_is_never_applied_automatically
     assert "no verified external update controller" in entry.description
     assert entry.review_label == "Queue update"
     entry.review()
-    assert len(rig.confirmed) == 1 and rig.pilot.state.phase == "queued" and rig.inbox.count == 0
+    assert len(rig.confirmed) == 1 and rig.pilot.state.phase == "queueing"
+    assert rig.pilot.approval_result(rig.controller.activation_serial, "queued", "Request recorded.")
+    assert rig.pilot.state.phase == "queued" and rig.inbox.count == 0
     assert rig.pilot.offer(report()) is True and len(rig.controller.downloads) == 1
 
 
@@ -373,7 +376,8 @@ def test_stopping_or_a_closed_controller_ends_polling_without_requests(rig):
 
 
 # ── emblem ───────────────────────────────────────────────────────────────
-def test_emblem_is_hidden_at_rest_and_animates_only_while_work_is_visible(app):
+def test_emblem_is_hidden_at_rest_and_animates_only_while_work_is_visible(app, monkeypatch):
+    monkeypatch.setattr("angerona.gui.update_emblem.motion_allowed", lambda config: True)
     host = QWidget()
     emblem = UpdateEmblem(host)
     host.show()
@@ -589,3 +593,27 @@ def test_a_stop_already_being_prepared_never_adopts_a_later_approval(app, stoppi
     world.release.set()
     until(app, lambda: bool(owner._completed))
     assert owner._completed == [{}]
+
+
+def test_plan_revision_mismatch_cannot_reach_install(rig):
+    assert rig.pilot.offer(report())
+    assert rig.pilot.candidate({"ok": True, "automatic": True, "target": TARGET, "result": staged()})
+    assert rig.pilot.activation(preview(rig.controller.activation_serial, target=NEWER))
+    rig.pilot.evaluate()
+    assert rig.pilot.state.phase == "held" and not rig.controller.approvals and not rig.confirmed
+
+
+def test_reentrant_timer_cannot_approve_while_operator_is_deciding(rig):
+    rig.controller.install = False
+    to_ready(rig)
+
+    def answer(preview):
+        rig.controller.install = True
+        rig.pilot.evaluate()
+        assert not rig.pilot.update_now()
+        rig.controller.pending.remove(preview["serial"])
+        return False
+
+    rig.answer = answer
+    assert rig.pilot.update_now()
+    assert rig.pilot.state.phase == "idle" and not rig.controller.approvals

@@ -26,7 +26,8 @@ from typing import Callable, Mapping
 from urllib.request import Request
 
 from angerona.core.file_lease import ExclusiveFileLease, ExclusiveFileLeaseError
-from angerona.core.url_policy import host_policy, read_bounded, safe_urlopen
+from angerona.core.startup_recovery import source_member_limit
+from angerona.core.url_policy import host_policy, safe_urlopen
 from angerona.updater.source_git import read_source_git, source_git_session
 from angerona.updater.github_updater import (
     CANONICAL_ORIGIN, CANONICAL_REPOSITORY, _safe_state_root, _write_state,
@@ -34,7 +35,7 @@ from angerona.updater.github_updater import (
     _json,
 )
 
-MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TREE_BYTES = 256 * 1024 * 1024
 MAX_TRANSACTION_BYTES = 1024 * 1024 * 1024
@@ -266,7 +267,7 @@ def _validate_tree(tree: Mapping[str, bytes]) -> dict[str, bytes]:
             previous = prefixes.setdefault(prefix.casefold(), prefix)
             if previous != prefix:
                 raise SourceStageError("source contains case-aliased parent paths")
-        if not isinstance(data, bytes) or len(data) > MAX_FILE_BYTES:
+        if not isinstance(data, bytes) or len(data) > source_member_limit(path, MAX_FILE_BYTES):
             raise SourceStageError("source file exceeds byte limit")
         total += len(data)
         if total > MAX_TREE_BYTES:
@@ -310,7 +311,7 @@ def read_source_archive(raw: bytes, revision: str, *, remaining_bytes: int = MAX
                 raise SourceStageError("encrypted archive entries are unsupported")
             if entry.is_dir():
                 continue
-            if relative in tree or entry.file_size > MAX_FILE_BYTES:
+            if relative in tree or entry.file_size > source_member_limit(relative, MAX_FILE_BYTES):
                 raise SourceStageError("duplicate or oversized source archive entry")
             total += entry.file_size
             if total > min(MAX_TREE_BYTES, remaining_bytes):
@@ -329,14 +330,16 @@ def read_source_archive(raw: bytes, revision: str, *, remaining_bytes: int = MAX
                         raise SourceStageError("source archive entry expands beyond declared size")
                     chunks.append(chunk)
                 data = b"".join(chunks)
-            if len(data) != entry.file_size or len(data) > MAX_FILE_BYTES:
+            if len(data) != entry.file_size or len(data) > source_member_limit(relative, MAX_FILE_BYTES):
                 raise SourceStageError("source archive entry length mismatch")
             tree[relative] = data
     return _validate_tree(tree)
 
 
 def _git_object_sha(kind: bytes, raw: bytes) -> str:
-    return hashlib.sha1(kind + b" " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
+    digest = hashlib.sha1(kind + b" " + str(len(raw)).encode("ascii") + b"\0")
+    digest.update(raw)
+    return digest.hexdigest()
 
 
 def _git_tree_files(revision: str, fetch: Callable[[str], dict],
@@ -386,7 +389,7 @@ def _git_tree_files(revision: str, fetch: Callable[[str], dict],
         records[name] = (kind, mode, object_id)
         if kind == "blob":
             size = row.get("size")
-            if type(size) is not int or not 0 <= size <= MAX_FILE_BYTES:
+            if type(size) is not int or not 0 <= size <= source_member_limit(name, MAX_FILE_BYTES):
                 raise SourceStageError("canonical Git blob exceeds its byte budget")
             files[name] = (size, object_id)
             total += size
@@ -446,7 +449,27 @@ def download_source_archive(revision: str) -> bytes:
     request = Request(f"https://codeload.github.com/{CANONICAL_REPOSITORY}/zip/{revision}",
                       headers={"User-Agent": "Angerona-Updater"})
     with safe_urlopen(request, policy=_ARCHIVE_POLICY, timeout=30) as response:
-        return read_bounded(response, MAX_ARCHIVE_BYTES)
+        # Codeload ZIPs for current releases are ~121 MiB. Keep the larger
+        # ceiling local to this pinned endpoint, including chunked responses.
+        declared = response.headers.get("Content-Length") if response.headers else None
+        if declared is not None and (not re.fullmatch(r"[0-9]{1,12}", declared)
+                                     or not 1 <= int(declared) <= MAX_ARCHIVE_BYTES):
+            raise SourceStageError("invalid source archive content length")
+        limit = MAX_ARCHIVE_BYTES if declared is None else int(declared)
+        deadline = time.monotonic() + 300
+        buffer = io.BytesIO()
+        while True:
+            if time.monotonic() >= deadline:
+                raise SourceStageError("source archive download timed out")
+            chunk = response.read(min(64 * 1024, limit - buffer.tell() + 1))
+            if not chunk:
+                break
+            if buffer.tell() + len(chunk) > limit:
+                raise SourceStageError("source archive download exceeds its byte limit")
+            buffer.write(chunk)
+        if not buffer.tell() or (declared is not None and buffer.tell() != limit):
+            raise SourceStageError("incomplete source archive download")
+        return buffer.getvalue()
 
 
 def _edits(base: list[str], changed: list[str]) -> list[tuple[int, int, list[str]]]:
@@ -615,7 +638,7 @@ def snapshot_local(root: Path, paths: tuple[str, ...], *,
         if missing or not path.exists():
             continue  # Tracked deletion: absence is part of the preserved state.
         before = path.stat()
-        if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_FILE_BYTES or before.st_nlink != 1:
+        if not stat.S_ISREG(before.st_mode) or before.st_size > source_member_limit(name, MAX_FILE_BYTES) or before.st_nlink != 1:
             raise SourceStageError("local source is not a bounded, single-link regular file")
         total += before.st_size
         if total > MAX_TREE_BYTES:
@@ -639,7 +662,7 @@ def snapshot_local(root: Path, paths: tuple[str, ...], *,
             while True:
                 if cancelled():
                     raise SourceStageError("source staging was cancelled")
-                remaining = min(before.st_size - length, MAX_FILE_BYTES - length, MAX_TREE_BYTES - used)
+                remaining = min(before.st_size - length, MAX_TREE_BYTES - used)
                 chunk = handle.read(min(64 * 1024, remaining + 1))
                 if not chunk:
                     break
@@ -971,7 +994,7 @@ def _stage_manifest(stage: Path, expected_digest: str) -> dict:
     return value
 
 
-def _read_blob(stage: Path, digest: str | None) -> bytes | None:
+def _read_blob(stage: Path, digest: str | None, *, name: str = "") -> bytes | None:
     if digest is None:
         return None
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -979,10 +1002,11 @@ def _read_blob(stage: Path, digest: str | None) -> bytes | None:
     root = _safe_state_root(stage / "preserved-blobs")
     path = root / digest
     info = path.lstat()
-    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_FILE_BYTES
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > source_member_limit(name, MAX_FILE_BYTES)
             or path.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400):
         raise SourceStageError("preserved blob is not a bounded private regular file")
-    raw = path.read_bytes()
+    from angerona.core.source_activation_file import read_exact
+    raw = read_exact(path, source_member_limit(name, MAX_FILE_BYTES))
     if hashlib.sha256(raw).hexdigest() != digest:
         raise SourceStageError("preserved blob digest mismatch")
     return raw
@@ -1064,7 +1088,7 @@ def _read_resolution_intent(path: Path, expected: dict) -> dict | None:
 def _verify_resolution_candidate(handle, target: Path, intent: dict, data: bytes) -> None:
     before = _named_resolution_file(handle, target)
     if (_resolution_file_identity(before) != intent["candidate_identity"]
-            or before.st_size != len(data) or before.st_size > MAX_FILE_BYTES):
+            or before.st_size != len(data) or before.st_size > source_member_limit(intent["path"], MAX_FILE_BYTES)):
         raise SourceStageError("conflict candidate differs from its recorded object or size")
     handle.seek(0)
     actual = handle.read(len(data) + 1)
@@ -1120,7 +1144,7 @@ def resolve_source_conflict(stage: Path, manifest_digest: str, path: str, choice
         if len(records) != 1 or records[0].get("action") != "conflict":
             raise SourceStageError("path is not an original unresolved conflict")
         index = _resolution_index(stage, manifest_digest)
-        data = None if choice == "delete" else _read_blob(stage, records[0][choice])
+        data = None if choice == "delete" else _read_blob(stage, records[0][choice], name=path)
         resolution = {"choice": choice, "sha256": _digest(data)}
         planned = dict(index, files=dict(index["files"]))
         planned["files"][path] = resolution
@@ -1153,7 +1177,7 @@ def _resolve_source_conflict_admitted(stage: Path, manifest_digest: str, path: s
             raise SourceStageError("path is not an original unresolved conflict")
         index = _resolution_index(stage, manifest_digest)
         record = records[0]
-        data = None if choice == "delete" else _read_blob(stage, record[choice])
+        data = None if choice == "delete" else _read_blob(stage, record[choice], name=path)
         resolution = {"choice": choice, "sha256": _digest(data)}
         root = _safe_state_root(stage / "candidate")
         target = root.joinpath(*PurePosixPath(path).parts)

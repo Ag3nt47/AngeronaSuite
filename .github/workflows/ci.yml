@@ -191,9 +191,8 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             extra: linux
-          - os: macos-15
-            platform: macos-arm64
-            extra: macos
+          # Apple Silicon runs these same contracts on the native installer
+          # runner so CI only needs one allocation from the macOS ARM64 pool.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -222,6 +221,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pytest -q tests/test_eventbus_subscriber_latency.py tests/test_subscriber_latency_reporting.py tests/test_network_containment_status.py tests/test_supervised_module_recovery.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q tests/test_glass_update_emblem.py tests/test_update_control.py tests/test_auto_update_pilot.py tests/test_auto_update_policy.py tests/test_auto_update_reliability.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/benchmark_blood_flow.py --trials 3
 
   native-source-install:
@@ -231,12 +232,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, macos-15-intel]
+        os: [ubuntu-24.04, macos-26, macos-15-intel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
+      - name: Verify Apple Silicon runner and Python
+        if: matrix.os == 'macos-26'
+        shell: bash
+        run: |
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test "$(python -I -c 'import platform; print(platform.machine())')" = arm64
       - name: Check native shell syntax
         shell: bash
         run: |
@@ -283,6 +292,17 @@ jobs:
           interpreters=("$runtime"/install.*/venv/bin/python)
           test "${#interpreters[@]}" -eq 1
           py="${interpreters[0]}"
+          # Check the editable install and interpreter before adding test tools.
+          "$py" -I - "$(uname -m)" <<'PY'
+          from pathlib import Path
+          import platform
+          import sys
+          import angerona
+          if platform.machine() != sys.argv[1] or sys.version_info[:2] != (3, 12):
+              raise SystemExit("Installed interpreter does not match the native Python 3.12 target")
+          if Path(angerona.__file__).resolve() != Path("src/angerona/__init__.py").resolve():
+              raise SystemExit("Installed runtime did not load the checked-out Angerona package")
+          PY
           "$py" -m pip install --no-deps -r native/blood/wasmtime.txt
           "$py" -m pip install "pytest==9.1.1"
           "$py" -m pytest -q tests/test_mac_flight_cache.py tests/test_mac_daily_briefing.py \
@@ -290,6 +310,7 @@ jobs:
             tests/test_blood_indicator.py tests/test_flow_publication_metrics.py
           "$py" -m pytest -q tests/test_eventbus_subscriber_latency.py tests/test_subscriber_latency_reporting.py \
             tests/test_network_containment_status.py tests/test_supervised_module_recovery.py
+          "$py" -m pytest -q tests/test_glass_update_emblem.py tests/test_update_control.py tests/test_auto_update_pilot.py tests/test_auto_update_policy.py tests/test_auto_update_reliability.py
           "$py" tools/benchmark_blood_flow.py --trials 3
           echo "FLOW_PYTHON=$py" >> "$GITHUB_ENV"
       - name: Compare native Blood with the portable guest and Python
@@ -311,3 +332,17 @@ jobs:
           tar -xzf "$work/blood.tar.gz" -C "$work"
           chmod u+x "$work/blood"
           "$FLOW_PYTHON" tools/benchmark_native_blood.py --compiler "$work/blood" --trials 3
+      - name: macos-arm64 platform contract
+        if: ${{ !cancelled() && matrix.os == 'macos-26' }}
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          # Keep the editable source dependency check separate from the
+          # hash-locked installer environment, even if that installer failed.
+          python -m venv "$RUNNER_TEMP/macos-platform"
+          py="$RUNNER_TEMP/macos-platform/bin/python"
+          "$py" -m pip install -e ".[macos,ugcap]" "pytest==9.1.1"
+          "$py" -m compileall -q src tests tools
+          "$py" -m pytest -q tests/test_linux_platform_contract.py \
+            tests/test_macos_platform_contract.py tests/test_release_setup.py tests/test_native_installers.py

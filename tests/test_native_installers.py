@@ -118,6 +118,7 @@ def test_launcher_round_trips_shell_metacharacters_without_evaluation() -> None:
     assert commands == [
         ["export", "ANGERONA_HOME=" + value],
         ["export", "ANGERONA_DATA=" + value + "/data"],
+        ["cd", value, "||", "exit", "1"],
         ["exec", value + "/python", "-m", "angerona", "--setup", "$@"],
     ]
     assert '`touch marker`' in payload  # retained literal path text, inside shell quotes
@@ -385,3 +386,24 @@ def test_failed_download_preserves_existing_runtime_and_launcher(tmp_path: Path)
     assert launcher.read_text() == "working"
     assert not list(runtime.glob("install.*"))
     assert not (runtime / ".install-lock").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Native POSIX checkout and interpreter paths")
+def test_desktop_launcher_resolves_checkout_helpers_from_unrelated_directory(tmp_path):
+    import sys
+
+    root = tmp_path / "Angerona's source"
+    outside = tmp_path / "outside"
+    data = tmp_path / "User Data"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "angerona.py").write_text("raise AssertionError('wrong module')", encoding="utf-8")
+    (root / "angerona.py").write_text(
+        "import os, sys\nfrom pathlib import Path\n"
+        "assert Path.cwd() == Path(os.environ['ANGERONA_HOME']).resolve()\n"
+        "assert sys.argv[1:] == ['--setup', 'one value']\n"
+        "print(os.environ['ANGERONA_DATA'])\n", encoding="utf-8")
+    launcher = support.shell_launcher(sys.executable, str(root), str(data), setup=True)
+    result = subprocess.run(["/bin/sh", "-c", launcher, "launcher", "one value"], cwd=outside,
+                            capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == str(data)

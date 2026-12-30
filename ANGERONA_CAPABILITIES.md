@@ -1,11 +1,19 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.2**. This is a present-tense capability and boundary
+Current development version: **v1.17.3**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+The [1.17.3 version badge](docs/releases/v1.17.3.md) shows the running
+version and update progress in the top-left corner of the dashboard.
+Background checks and downloads every 30 minutes are optional. Automatic
+installation and restart require separate opt-in and a verified external
+controller on a Windows source launch. macOS and Linux can check and
+prepare candidates for manual review and application. See the
+[one-time update from 1.17.2](docs/github-updates.md#moving-from-1172).
 
 In [1.17.2](docs/releases/v1.17.2.md), **Flow → Respond** and status reports
 show network isolation as unverified in Source Observe. **Capability

@@ -31,6 +31,9 @@ def shell_launcher(
         f"export ANGERONA_HOME={values[1]}\n"
         f"export ANGERONA_DATA={values[2]}\n"
         f"{development_notice}"
+        # The editable package lives under src/. The pinned Git helpers live
+        # under tools/ at the checkout root, independent of the launcher's cwd.
+        f"cd {values[1]} || exit 1\n"
         f"exec {values[0]} -m angerona{' --setup' if setup else ''} \"$@\"\n"
     )
 

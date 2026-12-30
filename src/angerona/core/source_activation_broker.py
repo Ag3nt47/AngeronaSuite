@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 import re
 from angerona.core import _source_tomli as tomllib
 from typing import Mapping
+from angerona.core.startup_recovery import source_member_limit
 from angerona.core.source_activation_file import (
     ActivationLock as ExclusiveFileLease, RetainedFile,
     directory_identity, plain_path, read_exact, write_new,
@@ -225,7 +226,7 @@ def _file_manifest(value):
     for name, row in value.items():
         if (_stage_module().safe_relative(name) != name or type(row) is not dict
                 or set(row) != {'sha256', 'bytes'} or not _digest_text(row['sha256'])
-                or type(row['bytes']) is not int or not 0 <= row['bytes'] <= MAX_FILE_BYTES):
+                or type(row['bytes']) is not int or not 0 <= row['bytes'] <= source_member_limit(name, MAX_FILE_BYTES)):
             raise SourceActivationError('Source activation file manifest is invalid')
         total += row['bytes']
     if total > MAX_TREE_BYTES:
@@ -621,13 +622,13 @@ def _journal_read(journal):
         result.append(value)
     return result
 
-def _same_object(path, stamp, digest=None):
+def _same_object(path, stamp, digest=None, *, name=""):
     if stamp is None:
         return not os.path.lexists(path)
     if not os.path.lexists(path):
         return False
     with RetainedFile(path) as retained:
-        return retained.initial == stamp and (digest is None or _sha(retained.read(MAX_FILE_BYTES)) == digest)
+        return retained.initial == stamp and (digest is None or retained.digest(source_member_limit(name, MAX_FILE_BYTES))[0] == digest)
 
 def _verify_tree(root, expected, *, retained=None, recovery_coherence=False):
     stage = _stage_module()
@@ -644,7 +645,7 @@ def _verify_tree(root, expected, *, retained=None, recovery_coherence=False):
             item = by_path.get(path)
             if item is None:
                 raise SourceActivationError('An unknown source object appeared during publication')
-            actual[name] = item.read(MAX_FILE_BYTES)
+            actual[name] = item.read(source_member_limit(name, MAX_FILE_BYTES))
     if _manifest(actual) != expected:
         raise SourceActivationError('Source activation whole-tree postcondition changed')
     if recovery_coherence:
@@ -704,12 +705,12 @@ def _prepare_transaction(root, state, operation, plan, original, candidate, guar
     for name in sorted(original):
         guard.check()
         item = stack.enter_context(RetainedFile(root / name, mutation=name in plan['changed_paths']))
-        if item.read(MAX_FILE_BYTES) != original[name]:
+        if item.read(source_member_limit(name, MAX_FILE_BYTES)) != original[name]:
             raise SourceActivationError('Source changed before retained transaction admission')
         held[name], before_ids[name] = item, item.initial
         archive = operation / 'archive' / _sha(original[name])
         if os.path.lexists(archive):
-            if read_exact(archive, MAX_FILE_BYTES) != original[name]:
+            if read_exact(archive, source_member_limit(name, MAX_FILE_BYTES)) != original[name]:
                 raise SourceActivationError('A retained source backup changed')
         else:
             write_new(archive, original[name])
@@ -727,7 +728,7 @@ def _prepare_transaction(root, state, operation, plan, original, candidate, guar
             path = workspace / 'new' / str(number)
             write_new(path, candidate[name])
             item = stack.enter_context(RetainedFile(path, mutation=True))
-            if item.read(MAX_FILE_BYTES) != candidate[name]:
+            if item.read(source_member_limit(name, MAX_FILE_BYTES)) != candidate[name]:
                 raise SourceActivationError('The staged source update changed')
             new_held[name], new_ids[name] = item, item.initial
     parents, directories = _parents_for_changes(root, plan['changed_paths'])
@@ -955,7 +956,7 @@ def _restore_plan(root, state, operation, plan, plan_sha256, request_sha256, gua
         raise SourceActivationError('Source update rollback inventory changed')
     # Validate every complete backup before the first rollback effect.
     for name, row in plan['before'].items():
-        raw = read_exact(operation / 'archive' / row['sha256'], MAX_FILE_BYTES)
+        raw = read_exact(operation / 'archive' / row['sha256'], source_member_limit(name, MAX_FILE_BYTES))
         if len(raw) != row['bytes'] or _sha(raw) != row['sha256']:
             raise SourceActivationError('The complete original source archive changed')
     workspace = root / transaction['workspace']['relative']
@@ -964,7 +965,7 @@ def _restore_plan(root, state, operation, plan, plan_sha256, request_sha256, gua
         rows, made, base_new = _journal_state(journal, transaction)
         # Unchanged objects must still be their exact captured file generations.
         for name in set(plan['before']) - set(plan['changed_paths']):
-            if not _same_object(root / name, transaction['before_ids'][name], plan['before'][name]['sha256']):
+            if not _same_object(root / name, transaction['before_ids'][name], plan['before'][name]['sha256'], name=name):
                 raise SourceActivationError('An editor changed an unaffected source file; rollback is held')
         for name in transaction['planned_directories']:
             if os.path.lexists(root / name) and name not in made:
@@ -979,17 +980,17 @@ def _restore_plan(root, state, operation, plan, plan_sha256, request_sha256, gua
             after_hash = plan['after'].get(name, {}).get('sha256')
             _journal_append(journal, {'phase': 'before-rollback', 'path': name})
             checkpoint('before-rollback', name)
-            if _same_object(target, prior, before_hash) and prior is not None:
+            if _same_object(target, prior, before_hash, name=name) and prior is not None:
                 if os.path.lexists(backup):
                     raise SourceActivationError('Original source exists twice; rollback custody is ambiguous')
                 continue
             if os.path.lexists(target):
-                if fresh is None or not _same_object(target, fresh, after_hash):
+                if fresh is None or not _same_object(target, fresh, after_hash, name=name):
                     raise SourceActivationError('An unknown replacement must not be overwritten by rollback')
                 with RetainedFile(target, mutation=True) as owned:
                     owned.rename(workspace / 'rolled-back' / str(number))
             if prior is not None:
-                if not _same_object(backup, prior, before_hash):
+                if not _same_object(backup, prior, before_hash, name=name):
                     raise SourceActivationError('Original source backup native identity changed')
                 with RetainedFile(backup, mutation=True) as owned:
                     owned.rename(target)
@@ -1103,7 +1104,7 @@ def _validate_tree(tree: Mapping[str, bytes]) -> dict[str, bytes]:
             previous = prefixes.setdefault(prefix.casefold(), prefix)
             if previous != prefix:
                 raise SourceStageError("source contains case-aliased parent paths")
-        if not isinstance(data, bytes) or len(data) > MAX_FILE_BYTES:
+        if not isinstance(data, bytes) or len(data) > source_member_limit(path, MAX_FILE_BYTES):
             raise SourceStageError("source file exceeds byte limit")
         total += len(data)
         if total > MAX_TREE_BYTES:
@@ -1123,7 +1124,7 @@ def _broker_snapshot(root, paths):
         if not os.path.lexists(path):
             continue
         with RetainedFile(path) as retained:
-            raw = retained.read(MAX_FILE_BYTES)
+            raw = retained.read(source_member_limit(name, MAX_FILE_BYTES))
         total += len(raw)
         if total > MAX_TREE_BYTES:
             raise SourceActivationError('Source inventory exceeds its capture bound')

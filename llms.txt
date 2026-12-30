@@ -1,11 +1,36 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.17.2
+Version: 1.17.3
 Date: 2026-12-29
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.17.2 — Isolation status, EventBus timings and module recovery)
+## LATEST (v1.17.3 — Version badge, source updates and Apple Silicon CI)
+
+- Read docs/releases/v1.17.3.md and docs/github-updates.md. A 1.17.2
+  checkout can reject the 76 MB promo video before it receives the fix.
+  Use a one-time reviewed manual fast-forward on clean main or a new
+  separate clone. Preserve edits, private data and recovery records.
+- The top-left glass badge shows the running version. Keep checks, offers,
+  downloads, verification, queued proposals, approvals, installation,
+  restart and holds distinct. A prepared candidate grants no authority
+  to apply it. Confirm the version after relaunch.
+- Background checks and downloads every 30 minutes require opt-in.
+  Automatic install and restart require a separate opt-in, a verified
+  external controller on a canonical Windows source launch and a clean
+  managed STOP. macOS and Linux can check and stage for manual review.
+- Keep the 128 MiB source ZIP limit specific to canonical downloads.
+  Only docs/media/promo/angerona-promo.mp4 has an 80 MiB member limit.
+  Keep the 16 MiB limit for ordinary files, Git content checks and all
+  tree and transaction budgets. Allow only bounded automatic ledger and
+  lock files in addition to recognized storage records.
+- GitHub reported macOS ARM64 capacity problems on all three cancelled
+  1.17.2 installer attempts. Keep the platform contract and native
+  installer on a single macos-26 runner in separate environments. Retain
+  native architecture and checkout checks, the Qt probe, both benchmarks
+  and the separate Intel installer.
+
+## PREVIOUS (v1.17.2 — Isolation status, EventBus timings and module recovery)
 
 - Read docs/releases/v1.17.2.md. The Blood droplet moved from the dashboard
   to Settings → General. Search Settings for Blood, hover for engine status

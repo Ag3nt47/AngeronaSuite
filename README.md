@@ -20,13 +20,13 @@ explain evidence and propose next steps.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Current source preview: 1.17.2** · [Maintenance release notes](docs/releases/v1.17.2.md)
+**Current source preview: 1.17.3** · [Maintenance release notes](docs/releases/v1.17.3.md)
 
-**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1172)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1172)**
+**[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1173)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1173)**
 
 [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
 
-**Homelab update 1.17.2** · [Validation](docs/releases/v1.17.2.md#validation) · [1.16.3 walkthrough checks](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
+**Homelab update 1.17.3** · [Validation](docs/releases/v1.17.3.md#validation) · [1.16.3 walkthrough checks](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
 
 ## See Angerona in action
 
@@ -204,19 +204,41 @@ and separate installation staging require additional space.
 | macOS source setup | 0.50–0.75 GB | 1.5–3 GB |
 | Linux source setup | 0.30–0.50 GB | 1–2 GB |
 
-## Current development: v1.17.2
+## Current development: v1.17.3
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.2.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.3.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.17.2.md) and
+The [current source companion](docs/releases/v1.17.3.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
-## What's new in 1.17.2
+## What's new in 1.17.3
+
+**Updating from 1.17.2?** The older updater can reject the repository's
+76 MB video before it can apply the fix. Use the
+[one-time manual update](docs/github-updates.md#moving-from-1172) with
+a reviewed, clean checkout or a separate fresh clone. Keep your edits
+and data.
+
+- The **glass badge at the top left** always shows the running version.
+  Click it to check GitHub, review a new update or see why progress stopped.
+  It shows download, verification, installation and restart progress.
+- **Settings → General → Updates** offers two separate choices. Turn on
+  background checks and downloads every 30 minutes. For supervised Windows
+  source sessions, you can also enable automatic install and restart.
+  Both options start off. macOS and Linux can prepare updates for manual use.
+- Source updates now accommodate the tracked video and recognize Angerona's
+  own update records during storage review.
+- One Apple Silicon CI job runs both the platform tests and native installer
+  checks. The Intel Mac installer still has its own job.
+
+[Update guide](docs/github-updates.md) · [What changed and how to check it](docs/releases/v1.17.3.md)
+
+## Previous source preview: 1.17.2
 
 - **Network isolation** status appears in Flow → Respond and status reports.
   Source Observe reports isolation as unverified. A past receipt alone
