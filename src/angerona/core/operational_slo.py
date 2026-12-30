@@ -83,7 +83,7 @@ class SLOResult:
 
 
 class SoakEvidence:
-    """Fixed-memory sampler used by 8h/24h/7d external soak runners."""
+    """Fixed-memory sampler for external soak runners."""
 
     def __init__(
         self, budget: PerformanceBudget, *, max_samples: int = 20_160
@@ -100,6 +100,7 @@ class SoakEvidence:
         self._unknowns: set[str] = set()
         self._cpu_rates: list[float] = []
         self._max_write_rate = 0.0
+        self._min_gap, self._max_gap = math.inf, 0.0
         self._read_delta = self._write_delta = 0
 
     def add(self, sample: RuntimeSample) -> None:
@@ -116,6 +117,8 @@ class SoakEvidence:
             self._drops_delta += max(0, sample.dropped_events - previous.dropped_events)
             self._counter_resets += sample.dropped_events < previous.dropped_events
             duration = sample.timestamp - previous.timestamp
+            self._min_gap = min(self._min_gap, duration)
+            self._max_gap = max(self._max_gap, duration)
             for field in ("cpu_seconds", "read_bytes", "write_bytes"):
                 before, after = getattr(previous, field), getattr(sample, field)
                 if before is None or after is None:
@@ -163,6 +166,8 @@ class SoakEvidence:
             "max_queue_utilization": self._peaks["queue"],
             "dropped_events_delta": float(self._drops_delta),
             "samples_evicted": float(self._evicted),
+            "min_sample_gap_seconds": self._min_gap,
+            "max_sample_gap_seconds": self._max_gap,
         }
         if tick_values:
             indicators["p95_tick_ms"] = tick_values[p95_index]
@@ -199,6 +204,11 @@ class SoakEvidence:
         )
 
 
+MONTH_SECONDS = 30 * 24 * 60 * 60
+MONTH_INTERVAL_SECONDS = 60
+MONTH_JITTER_SECONDS = 5
+
+
 @dataclass(frozen=True)
 class SoakProfile:
     """A named physical-host soak contract.
@@ -213,14 +223,23 @@ class SoakProfile:
     minimum_coverage_ratio: float = 0.95
 
     def __post_init__(self) -> None:
-        if self.name not in {"smoke", "8h", "24h", "7d"}:
+        if self.name not in {"smoke", "8h", "24h", "7d", "30d"}:
             raise ValueError("unsupported soak profile")
-        if not 1 <= int(self.duration_seconds) <= 7 * 24 * 60 * 60:
+        if self.name == "30d":
+            if (self.duration_seconds, self.sample_interval_seconds, self.minimum_coverage_ratio) != (
+                MONTH_SECONDS, MONTH_INTERVAL_SECONDS, 1.0,
+            ):
+                raise ValueError("the 30d soak duration, interval and coverage are fixed")
+        elif not 1 <= int(self.duration_seconds) <= 7 * 24 * 60 * 60:
             raise ValueError("invalid soak duration")
         if not 0.1 <= float(self.sample_interval_seconds) <= 300:
             raise ValueError("invalid soak sample interval")
         if not 0.5 <= float(self.minimum_coverage_ratio) <= 1:
             raise ValueError("invalid soak coverage ratio")
+
+    @property
+    def expected_samples(self) -> int:
+        return math.ceil(self.duration_seconds / self.sample_interval_seconds) + 1
 
 
 SOAK_PROFILES: Mapping[str, SoakProfile] = {
@@ -228,6 +247,7 @@ SOAK_PROFILES: Mapping[str, SoakProfile] = {
     "8h": SoakProfile("8h", 8 * 60 * 60, 15.0),
     "24h": SoakProfile("24h", 24 * 60 * 60, 30.0),
     "7d": SoakProfile("7d", 7 * 24 * 60 * 60, 60.0),
+    "30d": SoakProfile("30d", MONTH_SECONDS, MONTH_INTERVAL_SECONDS, 1.0),
 }
 
 
@@ -238,12 +258,24 @@ def build_soak_report(
     """Build a bounded, host-identity-free evidence document."""
     coverage = min(1.0, result.duration_seconds / profile.duration_seconds)
     coverage_ok = coverage >= profile.minimum_coverage_ratio
-    passed = bool(completed and coverage_ok and result.passed)
+    if profile.name == "30d":
+        coverage_ok = (
+            coverage_ok and result.sample_count == profile.expected_samples
+            and result.duration_seconds <= profile.duration_seconds + MONTH_JITTER_SECONDS
+            and result.indicators.get("samples_evicted") == 0
+            and result.indicators.get("min_sample_gap_seconds", 0)
+            >= profile.sample_interval_seconds - MONTH_JITTER_SECONDS
+            and result.indicators.get("max_sample_gap_seconds", math.inf)
+            <= profile.sample_interval_seconds + MONTH_JITTER_SECONDS
+        )
+    passed = bool(completed and not interrupted and coverage_ok and result.passed)
     return {
         "schema_version": 1,
         "profile": profile.name,
         "generated_at_epoch": int(clock()),
         "expected_duration_seconds": profile.duration_seconds,
+        "expected_sample_count": profile.expected_samples,
+        "sample_interval_seconds": profile.sample_interval_seconds,
         "observed_duration_seconds": round(result.duration_seconds, 3),
         "coverage_ratio": round(coverage, 6),
         "sample_count": result.sample_count,

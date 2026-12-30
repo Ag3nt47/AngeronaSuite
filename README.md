@@ -24,7 +24,7 @@ explain evidence and propose next steps.
 
 **[Install](#choose-your-installation)** · **[Check module health](#check-module-health)** · **[What's new](#whats-new-in-1173)** · **[Master Manual](docs/master-manual.md)** ([1.15.0 PDF](Angerona_Master_Manual.pdf)) · **[Security flow](docs/security-flow.md)** · **[Changelog](CHANGELOG.md)** · **[Release status](#current-development-v1173)**
 
-[Latest changes on main](#desktop-and-local-ai-on-main) · [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
+[Measured results](#measured-results) · [Latest changes on main](#desktop-and-local-ai-on-main) · [Source guide to Zero Breach, automatic checks, Unlock and Consilium](docs/operator-review.md)
 
 **Homelab update 1.17.3** · [Validation](docs/releases/v1.17.3.md#validation) · [1.16.3 walkthrough checks](docs/releases/v1.16.3.md#validation) · [1.16.2 validation](analysis/patch-validation-1.16.2.md) · [Earlier maintenance review](analysis/maintenance-review-2026-12-29.md)
 
@@ -61,6 +61,92 @@ The native themes use local fonts and painted effects.*
 See the [source changes after 1.17.3](docs/releases/unreleased.md) for
 implementation details and validation limits. An update to main does
 not install a signed desktop package.
+
+## Measured results
+
+**Exporting all 86 module contracts took 69.16% less time** in the median
+paired comparison. The new implementation was faster in all 20 pairs.
+The evidence falls short of a 50% improvement across the suite.
+
+### Performance
+
+[Baseline cea2d7e](https://github.com/Ag3nt47/AngeronaSuite/commit/cea2d7e0048e8974499309c98686c6a04bd51cf4)
+and [candidate c88c278](https://github.com/Ag3nt47/AngeronaSuite/commit/c88c278fc78262605ae7f4fc6390fd4768fe8910)
+ran in alternating order on a shared Linux x86-64 host with Python 3.12.16
+and offscreen Qt 6.11.1. Each side used 20 fresh processes.
+
+| Component and unit | Baseline median | Candidate median | Median paired change | Favorable pairs |
+| --- | ---: | ---: | ---: | ---: |
+| All 86 contract exports (µs) | 3,028.77 | 866.71 | -69.16% | 20/20 |
+| Worker CPU per fixed workload (ms) | 331.33 | 220.66 | -31.51% | 19/20 |
+| Worker peak RSS (MiB) | 121.30 | 120.62 | -0.56% | 20/20 |
+| Signed in-memory event delivery p95 (µs) | 64.04 | 64.68 | -5.72% | 12/20 |
+| JSON subprocess pipe round trip p95 (µs) | 390.01 | 304.53 | -12.42% | 12/20 |
+| Offscreen heartbeat widget grab p95 (µs) | 898.81 | 655.78 | +24.55% | 8/20 |
+| SentinelLens process records per second | 40,227.04 | 41,795.51 | +5.45% | 12/20 |
+
+Lower is better except for records per second. Each percentage is calculated
+within pairs before taking the median. The two standalone medians can point in
+the other direction. The final four paths were unchanged in the timed work
+and varied widely. In particular, paired widget latency **rose 24.55%**.
+These controls illustrate measurement noise. The workload emphasizes exports
+and excludes live collection, whole-desktop frames and file scanning.
+
+[Reproduce the measurements](analysis/validation-1.17.3/performance/method.md) · [All 20 pairs and spread](analysis/validation-1.17.3/performance/paired.json)
+
+### Detection quality
+
+Three shipped rules reviewed synthetic Office process relationships,
+cleartext advertising identifiers and encrypted transfer volumes. Separate AI
+reviewers reproduced all 106 scored decisions.
+
+| Fixed set | Recall | False-positive rate | Precision | Missed positives |
+| --- | ---: | ---: | ---: | ---: |
+| [Initial challenge](analysis/validation-1.17.3/detection/results.json) | 16/24 (66.67%) | 9/48 (18.75%) | 16/25 (64.00%) | 8 |
+| [Separate blind set](analysis/validation-1.17.3/detection/holdout-results.json) | 6/17 (35.29%) | 1/17 (5.88%) | 6/7 (85.71%) | 11 |
+
+The second AI author saw neither rules nor prior cases. Two overlapping inputs
+were removed before scoring. **Encrypted egress missed all six positives**
+in the second set. Byte counters alone do not reveal whether a transfer was
+authorized. The sets differ in difficulty and prevalence. Both used the
+same code. Field accuracy and independent human adjudication remain open.
+
+[Cases, exclusions and per-rule results](analysis/validation-1.17.3/detection/method.md) · [Independent replay](analysis/validation-1.17.3/detection/verification.md)
+
+### Red Team Simulation
+
+The [offline default-plan check](analysis/validation-1.17.3/simulation/method.md)
+found **58 expected-positive checks** across both profiles. Purple Guard
+recognized all 50 Red Team fixture inputs. YARA-X matched seven benign inputs
+across six Shark file checks. Two Shark network checks remain untested.
+Raw observations alone earned zero detection or containment credit.
+
+An [attribution test](tests/test_simulation_accounting.py) found that the report
+could assign later detections to an earlier step sharing the same path.
+With ten distinct synthetic detections, correct attribution went from
+**1/10 to 10/10**. Replacing one with a duplicate yielded **9/10**. These
+numbers measure report accounting only. The live catch rate remains unknown.
+
+The console now labels live containment separately from final detection.
+In the after-action report, select **Diagnostics / Explain failures**
+to distinguish missing observations,
+observed misses and detections without verified containment. Interrupted
+checks appear as withheld. Existing consent and evidence requirements apply.
+
+### Stability, Consilium and review
+
+- **Stability.** A [300.017-second component run](analysis/validation-1.17.3/performance/component-smoke.json)
+  verified all 95,920 signed events across 5,995 cycles. Peak sampled RSS rose
+  0.46 MiB above the first sample. The [continuous 30-day test](analysis/validation-1.17.3/30-day-soak.md)
+  requires 43,201 observations on one persistent host and remains unrun.
+- **Consilium.** The [controlled incident](analysis/validation-1.17.3/consilium/incident-walkthrough.md)
+  used Consilium's frontend parser and Angerona's MCP and approval handlers.
+  Three of five synthetic signals counted. The denied follow-up started zero
+  network reviews. The Rust client, pairing and operator clicks were simulated.
+- **Code review.** A [separate AI review](analysis/validation-1.17.3/architecture-review.md)
+  led to corrections in discovery health reporting and ARIA cloud consent.
+  The [external review packet](analysis/validation-1.17.3/independent-review.md)
+  lists remaining evidence gaps. No external audit has been completed.
 
 ## See Angerona in action
 

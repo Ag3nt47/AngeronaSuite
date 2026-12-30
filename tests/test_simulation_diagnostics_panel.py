@@ -398,3 +398,24 @@ def test_bounds_and_arbitrary_objects_are_rejected_without_copy_or_string_hooks(
     monkeypatch.setattr(gui, "_MAX_BYTES", 4096)
     with pytest.raises(ValueError):
         gui._prepare_snapshot(diagnostic(statuses=tuple("inconclusive" for _ in range(20))))
+
+
+def test_gap_filters_separate_misses_from_response_gaps(owned, monkeypatch):
+    data = diagnostic(statuses=("fail", "fail", "fail", "pass"))
+    data["omitted_rows"] = 0
+    for row, code in zip(data["rows"], (
+            "detection.observation-only", "detection.not-credited",
+            "response.not-reported", "verified.selected-evidence")):
+        row.update(category="detection", reason_code=code,
+                   detection_status="fail" if code.startswith("detection.") else "pass",
+                   response_status="pass" if code.startswith("verified.") else
+                   "fail" if code.startswith("response.") else "inconclusive")
+    panel = panel_for(owned, monkeypatch, data)
+    summary = panel.summary.text()
+    assert "Typed detections 2/4" in summary and "Verified containment 1/4" in summary
+    for label, expected in (("Detection misses", [0, 1]),
+                            ("Detected without verified containment", [2]),
+                            ("Observation only", [0]), ("No credited observation", [1])):
+        panel.filter.setCurrentText(label)
+        assert [row["index"] for row in panel.model.rows] == expected
+        assert panel.summary.text() == summary

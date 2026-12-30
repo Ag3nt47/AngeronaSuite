@@ -45,10 +45,16 @@ metadata, more often than with the daily check.
 
 Cloud AI fallback, cloud text-to-speech, mailbox triage, Teams, channel push,
 research lookups, SIEM forwarding, mobile integration, and Remote Bridge are
-optional. Each is off until configured. ARIA cloud fallback sends only a
-bounded, redacted question and posture label—not raw alerts, runbooks, local
-paths, usernames, or files. SIEM defaults to verified TLS and redacts common
-identifiers unless the operator explicitly chooses raw forwarding.
+optional. Each is off until configured. SIEM defaults to verified TLS and
+redacts common identifiers unless the operator explicitly chooses raw forwarding.
+
+**ARIA cloud fallback** is off by default. If enabled and local AI is unavailable,
+ARIA can send your configured provider a redacted question (up to 1,200
+characters), posture label and score. If ARIA finds a match in the bundled
+Defense Memory, it may also send one redacted excerpt (up to 1,200 characters
+including the source and heading). ARIA keeps operator runbooks, raw alerts and
+conversation history out of the cloud prompt. Avoid including sensitive details
+in your question, as redaction may miss them.
 
 Live-alert **Analyze** has a separate default-off cloud setting because it is a
 different consent surface from ARIA conversation. When enabled, the provider

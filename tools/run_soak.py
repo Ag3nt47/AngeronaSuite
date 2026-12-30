@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import time
 from dataclasses import replace
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from angerona.core.operational_slo import (
+    MONTH_JITTER_SECONDS,
     SOAK_PROFILES,
     PerformanceBudget,
     ProcessTreeSampler,
@@ -110,11 +110,23 @@ def _profile(name: str, duration_override: int | None) -> SoakProfile:
     return replace(selected, duration_seconds=duration_override)
 
 
+def _awake_seconds() -> float:
+    """Use a clock that excludes suspend for the continuous 30-day profile."""
+    if os.name != "nt":
+        return time.monotonic()
+    import ctypes
+    # Windows' performance counter can advance during sleep.
+    ticks = ctypes.c_ulonglong()
+    if not ctypes.windll.kernel32.QueryUnbiasedInterruptTime(ctypes.byref(ticks)):
+        raise OSError("awake time unavailable")
+    return ticks.value / 10_000_000
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Collect bounded process-tree CPU/I/O/memory and UI/queue evidence. Long profiles require "
-            "an Angerona runtime metrics JSON file."
+            "a runtime metrics JSON file or authenticated engine metrics."
         ),
     )
     parser.add_argument("--profile", choices=tuple(SOAK_PROFILES), default="smoke")
@@ -146,86 +158,127 @@ def main(argv: list[str] | None = None) -> int:
     output = (args.output or (
         ROOT / "analysis" / f"soak-evidence-local-{profile.name}.json"
     )).resolve()
-    expected_samples = int(
-        profile.duration_seconds / profile.sample_interval_seconds
-    ) + 2
+    continuous = profile.name == "30d"
     try:
         budget = PerformanceBudget(
             max_p95_cpu_percent=args.max_cpu_percent,
             max_write_mb_per_second=args.max_write_mb_per_second,
         )
-        sampler = ProcessTreeSampler(process_id, additional_pids=tuple(args.include_pid))
-        process_started_at = sampler._births[0]
-        if args.engine_metrics:
-            from angerona.core.persistent_engine import EngineClient
-            engine_client = EngineClient()
-        else:
-            engine_client = None
-    except (ValueError, RuntimeError) as exc:
+        if continuous and budget != PerformanceBudget():
+            parser.error("the 30d performance budgets are fixed")
+    except ValueError as exc:
         parser.error(str(exc))
-    except Exception as exc:
-        parser.error(f"process sampler initialization failed ({type(exc).__name__})")
-    evidence = SoakEvidence(budget, max_samples=max(2, min(100_000, expected_samples)))
-    start = time.monotonic()
-    deadline = start
+    evidence = SoakEvidence(budget, max_samples=profile.expected_samples)
     completed = False
     interrupted = False
     metrics_observed = False
     gui_observed = False
     error = ""
 
+    def persist() -> dict[str, Any]:
+        result = evidence.evaluate()
+        report = build_soak_report(
+            profile=profile, result=result, completed=completed,
+            interrupted=interrupted,
+        )
+        report["metric_coverage"] = {
+            "process_resources": result.sample_count > 0,
+            "process_tree": True,
+            "explicit_additional_roots": len(args.include_pid),
+            "queue_and_ui_runtime_file": metrics_observed,
+            "runtime_metrics_source": "authenticated-engine" if args.engine_metrics else "file" if args.metrics_json else "none",
+            "gui_latency": "measured" if gui_observed else "not-applicable-headless" if metrics_observed else "unavailable",
+        }
+        report["limitations"].extend([
+            "Process-tree polling excludes processes born and exited between samples, "
+            "and detached services unless their PID is supplied with --include-pid.",
+            "CPU percentage is normalized to host logical CPU capacity; native handles "
+            "on Windows and open file descriptors on Unix are not interchangeable.",
+            "Read/write bytes are native process I/O counters, not a measurement of "
+            "physical disk traffic; summed RSS can include shared pages more than once.",
+            "P95 latency/CPU covers retained samples; peak growth, write rate and "
+            "observed dropped-event deltas persist across sample eviction.",
+        ])
+        if metrics_observed and not gui_observed:
+            report["limitations"].append("The measured engine is headless; GUI latency is not applicable and no GUI SLO was asserted.")
+        if error:
+            report["gate_status"] = "fail"
+            report["runner_error"] = error
+        if not metrics_observed:
+            report["limitations"].append(
+                "Queue depth, dropped-event count, and GUI tick latency were not supplied."
+            )
+        write_soak_report(output, report)
+        return report
+
+    # An unavailable root or engine must not leave an earlier pass in place.
+    # Checkpoints are diagnostic only, never resumable or eligible to pass.
+    if continuous:
+        persist()
+    clock = _awake_seconds if continuous else time.monotonic
     try:
-        while True:
-            sample, had_metrics = _sample(process_id, args.metrics_json, sampler,
-                                          engine_client=engine_client, process_started_at=process_started_at)
+        sampler = ProcessTreeSampler(
+            process_id, additional_pids=tuple(args.include_pid), clock=clock,
+        )
+        process_started_at = sampler._births[0]
+        if args.engine_metrics:
+            from angerona.core.persistent_engine import EngineClient
+            engine_client = EngineClient()
+        else:
+            engine_client = None
+    except Exception as exc:
+        error = f"process sampler initialization failed ({type(exc).__name__})"
+        if continuous:
+            persist()
+        parser.error(str(exc) if isinstance(exc, (ValueError, RuntimeError)) else error)
+
+    try:
+        start = clock()
+        previous = start
+        wall = time.time()
+        for index in range(profile.expected_samples):
+            deadline = start + index * profile.sample_interval_seconds
+            if index:
+                # The sleep timer and awake clock can have different resolutions.
+                while (remaining := deadline - clock()) > 0:
+                    time.sleep(max(0.001, remaining))
+            sample, had_metrics = _sample(
+                process_id, args.metrics_json, sampler, engine_client=engine_client,
+                process_started_at=process_started_at,
+            )
             evidence.add(sample)
             metrics_observed = metrics_observed or had_metrics
             gui_observed = gui_observed or sample.tick_ms is not None
-            elapsed = time.monotonic() - start
-            if elapsed >= profile.duration_seconds:
+            if continuous:
+                now = time.time()
+                elapsed = sample.timestamp - previous
+                if not had_metrics:
+                    error = "runtime metrics missing"
+                    break
+                if abs((now - wall) - elapsed) > 1.0:
+                    error = "suspend or clock discontinuity detected"
+                    break
+                if not 0 <= sample.timestamp - deadline <= MONTH_JITTER_SECONDS:
+                    error = "sample outside scheduled interval"
+                    break
+                previous, wall = sample.timestamp, now
+                if index == 0:
+                    # Anchor all deadlines to the first actual observation so
+                    # collection latency cannot shorten the measured month.
+                    start = sample.timestamp
+                elif index % 60 == 0 and index < profile.expected_samples - 1:
+                    persist()
+            elif sample.timestamp - start >= profile.duration_seconds:
                 completed = True
                 break
-            deadline += profile.sample_interval_seconds
-            time.sleep(max(0.0, deadline - time.monotonic()))
+        else:
+            completed = True
     except KeyboardInterrupt:
         interrupted = True
     except Exception as exc:  # evidence is still written for operator diagnosis
         error = f"{type(exc).__name__}: runtime sampling failed"
 
-    result = evidence.evaluate()
-    report = build_soak_report(
-        profile=profile, result=result, completed=completed,
-        interrupted=interrupted,
-    )
-    report["metric_coverage"] = {
-        "process_resources": result.sample_count > 0,
-        "process_tree": True,
-        "explicit_additional_roots": len(args.include_pid),
-        "queue_and_ui_runtime_file": metrics_observed,
-        "runtime_metrics_source": "authenticated-engine" if args.engine_metrics else "file" if args.metrics_json else "none",
-        "gui_latency": "measured" if gui_observed else "not-applicable-headless" if metrics_observed else "unavailable",
-    }
-    report["limitations"].extend([
-        "Process-tree polling excludes processes born and exited between samples, "
-        "and detached services unless their PID is supplied with --include-pid.",
-        "CPU percentage is normalized to host logical CPU capacity; native handles "
-        "on Windows and open file descriptors on Unix are not interchangeable.",
-        "Read/write bytes are native process I/O counters, not a measurement of "
-        "physical disk traffic; summed RSS can include shared pages more than once.",
-        "P95 latency/CPU covers retained samples; peak growth, write rate and "
-        "observed dropped-event deltas persist across sample eviction.",
-    ])
-    if metrics_observed and not gui_observed:
-        report["limitations"].append("The measured engine is headless; GUI latency is not applicable and no GUI SLO was asserted.")
-    if error:
-        report["gate_status"] = "fail"
-        report["runner_error"] = error
-    if not metrics_observed:
-        report["limitations"].append(
-            "Queue depth, dropped-event count, and GUI tick latency were not supplied; "
-            "smoke evidence covers runner plumbing and process counters only."
-        )
-    write_soak_report(output, report)
+    report = persist()
     print(f"{report['gate_status']}: {output}")
     return 0 if report["gate_status"] == "pass" else 1
 

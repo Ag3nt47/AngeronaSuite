@@ -1,0 +1,84 @@
+{
+  "scenario": "Synthetic incident, no model or live pairing",
+  "request_parser": "Consilium 0.5.11 src/mcp.mjs",
+  "rpc_client": "scripted Consilium contract",
+  "transport": "in-memory stdio and Qt socket fixtures",
+  "administrator_eligibility": "simulated",
+  "protocol": "2025-11-25",
+  "tools_listed": [
+    "angerona_read",
+    "angerona_request",
+    "angerona_scan",
+    "angerona_review",
+    "angerona_manage"
+  ],
+  "requests": [
+    {
+      "server": "angerona",
+      "tool": "angerona_read",
+      "arguments": {
+        "operation": "analysis"
+      }
+    },
+    {
+      "server": "angerona",
+      "tool": "angerona_request",
+      "arguments": {
+        "operation": "local_network"
+      }
+    }
+  ],
+  "scripted_qt_choices": [
+    "Yes",
+    "No"
+  ],
+  "bridge_history": [
+    [
+      "analysis",
+      "approved"
+    ],
+    [
+      "analysis",
+      "shared"
+    ],
+    [
+      "local_network",
+      "denied"
+    ]
+  ],
+  "analysis": {
+    "verdict": "review_active_signals",
+    "advisory_only": true,
+    "window": 32,
+    "interval_seconds": 600,
+    "by_disposition": {
+      "active": 1,
+      "exposure": 1,
+      "health": 1
+    },
+    "by_severity": {
+      "HIGH": 2,
+      "CRITICAL": 1
+    },
+    "coverage": {
+      "scope": "current_bus_tail",
+      "examined": 5,
+      "verified": 4,
+      "invalid": 0,
+      "unverified": 0,
+      "observe_only": 1,
+      "outside_window": 0,
+      "incomplete": true,
+      "outside_interval": 1,
+      "unclassified": 0
+    }
+  },
+  "declined": {
+    "error": "Denied by the local administrator"
+  },
+  "dispatched": [
+    "analysis"
+  ],
+  "network_review_starts": 0,
+  "canary_and_session_absent_from_rpc": true
+}

@@ -12174,6 +12174,8 @@ class SettingsDialog(QDialog):
     def _tab_aria(self) -> QWidget:
         """ARIA assistant layer — HUD, Overdrive, voice, auto-brief, inbox, research.
         Everything here is local-first, independently optional, and off by default."""
+        from angerona.gui.setup_wizard import ARIA_CLOUD_NOTICE
+
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setSpacing(10)
@@ -12219,10 +12221,9 @@ class SettingsDialog(QDialog):
             "Allow sanitized cloud-AI fallback when local Ollama is offline")
         self._aria_cloud_fallback_chk.setChecked(
             getattr(self._cfg, "aria_cloud_fallback", False))
-        self._aria_cloud_fallback_chk.setToolTip(
-            "Default off. Sends only the redacted question and posture band; never live "
-            "alerts, runbooks, usernames, local paths, or raw telemetry.")
+        self._aria_cloud_fallback_chk.setToolTip(ARIA_CLOUD_NOTICE)
         lay.addWidget(self._aria_cloud_fallback_chk)
+        _note(ARIA_CLOUD_NOTICE)
         self._alert_analysis_cloud_chk = QCheckBox(
             "Allow privacy-sanitized live-alert evidence to use cloud AI after local triage")
         self._alert_analysis_cloud_chk.setChecked(

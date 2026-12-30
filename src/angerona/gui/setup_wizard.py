@@ -30,6 +30,11 @@ CONFIG_KINDS = frozenset({
     "check", "text", "multiline", "secret_config", "combo", "mic", "spin", "double",
 })
 SECRET_KINDS = frozenset({"password_env", "provider_secret"})
+ARIA_CLOUD_NOTICE = (
+    "Off by default. Your cloud provider receives your redacted question, posture label and score. "
+    "ARIA may also send one redacted excerpt from the bundled Defense Memory "
+    "(up to 1,200 characters). Operator runbooks and conversation history stay local."
+)
 _THEME_LABELS = dict(available_themes())
 
 
@@ -297,7 +302,8 @@ STEPS: tuple[Step, ...] = (
         "Privacy and research",
         "Every switch on this page can create outbound traffic and is off by default.",
         (
-            Field("check", "aria_cloud_fallback", "Allow sanitized ARIA questions to use cloud AI"),
+            Field("check", "aria_cloud_fallback", "Allow ARIA to use cloud AI when local AI is unavailable",
+                  note=ARIA_CLOUD_NOTICE),
             Field("check", "alert_analysis_cloud_fallback", "Allow separately sanitized alert evidence to use cloud AI"),
             Field("check", "aria_research_egress", "Allow background threat-research web requests"),
         ),

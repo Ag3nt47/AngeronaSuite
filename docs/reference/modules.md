@@ -484,7 +484,7 @@ Turns reviewed red-team misses into exact, rerun-verifiable detector signatures.
 
 Category: Detection. Source: [src/angerona/modules/purple_guard.py:5443](../../src/angerona/modules/purple_guard.py#L5443).
 
-Individual test: [src/angerona/modules/purple_guard.py:6103](../../src/angerona/modules/purple_guard.py#L6103). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/purple_guard.py:6107](../../src/angerona/modules/purple_guard.py#L6107). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## RAGProvenanceGuardModule
 

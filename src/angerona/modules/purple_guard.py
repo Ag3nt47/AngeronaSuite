@@ -5521,6 +5521,10 @@ class PurpleGuard(BaseModule):
                 state.target_registered_by_lease = not existed
                 lease.target_registered_by_lease = not existed
             self._validation_lease = lease
+        # An already-running guard may still be in the five-second idle wait.
+        # A wake only schedules the normal worker. Preflight still waits for
+        # a completed policy scan and the separate lifecycle boundary.
+        self._process_wake.set()
 
     def validation_cycle_snapshot(self) -> dict[str, object]:
         """Return the exact policy set observed by the last completed scan."""

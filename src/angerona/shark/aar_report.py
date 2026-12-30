@@ -577,9 +577,27 @@ def _remote_endpoint(value: object) -> tuple[str, int | None]:
     return host.casefold(), port
 
 
+def _conflicting_drill_identity(step: dict, details: dict) -> bool:
+    """An explicit run or step mismatch rules out weaker artifact matches."""
+    for expected_key, aliases in (
+        ("run_id", ("run_id", "drill_run_id")),
+        ("step_id", ("step_id", "drill_step_id")),
+    ):
+        expected = str(step.get(expected_key) or "")
+        if expected and any(
+            details.get(key) and str(details[key]) != expected for key in aliases
+        ):
+            return True
+    return False
+
+
 def _matches(step: dict, ev: Event) -> bool:
     """Match only deterministic drill evidence, never a basename or bare PID."""
     details = ev.details or {}
+    # Overlapping detector windows may share a marker path. Do not let an
+    # earlier step consume a receipt explicitly assigned to a later step.
+    if _conflicting_drill_identity(step, details):
+        return False
     step_id = str(step.get("step_id") or "")
     run_id = str(step.get("run_id") or "")
     event_step = str(details.get("step_id") or details.get("drill_step_id") or "")
@@ -644,15 +662,8 @@ def _response_trigger_identity(catch: Event, details: dict) -> tuple[object, obj
 def _matches_remediation(step: dict, catch: Event, ev: Event) -> bool:
     """Correlate an action without letting timestamp collisions imply identity."""
     details = ev.details or {}
-    for expected_key, aliases in (
-        ("run_id", ("run_id", "drill_run_id")),
-        ("step_id", ("step_id", "drill_step_id")),
-    ):
-        expected = str(step.get(expected_key) or "")
-        if expected and any(
-            details.get(key) and str(details[key]) != expected for key in aliases
-        ):
-            return False
+    if _conflicting_drill_identity(step, details):
+        return False
     trigger_module, trigger_time = _response_trigger_identity(catch, details)
     if trigger_module and trigger_module != catch.module:
         return False
@@ -1499,14 +1510,15 @@ def render(history: dict, verdicts: List[StepVerdict], title: str = "SHARK ATTAC
         1 for v in detection if v.finding_resolved and v.verification_catch)
     benign = [v for v in verdicts if v.category == "resilience"]
     unscored = [v for v in verdicts if v.category in {"informational", "unmonitored"}]
-    display_steps = len(history.get("steps") or []) if diagnostic is not None else n
+    display_steps = n if score_eligible else len(history.get("steps") or [])
     lines.append(f" Steps run  : {display_steps}     Expected-positive: {len(detection)}     "
                  f"Benign checks: {len(benign)}     Informational: {len(unscored)}")
-    lines.append(
-        " Matched detection evidence (simulation validation or native analytics): "
-        f"{det_caught}/{len(detection)}; "
-        f"correlated response actions: {det_remediated}/{det_caught}"
-    )
+    if score_eligible:
+        lines.append(
+            " Matched detection evidence (simulation validation or native analytics): "
+            f"{det_caught}/{len(detection)}; "
+            f"correlated response actions: {det_remediated}/{det_caught}"
+        )
     readiness = history.get("validation_readiness")
     if isinstance(readiness, dict) and readiness:
         lines.append(
@@ -1529,6 +1541,11 @@ def render(history: dict, verdicts: List[StepVerdict], title: str = "SHARK ATTAC
     lines.append(" TIMELINE")
     lines.append(_bar("-"))
     for v in verdicts:
+        if not score_eligible:
+            # A diagnostic plan includes placeholders for unattempted checks.
+            # Neither a miss nor a successful benign check can be inferred.
+            lines.extend([f" [WITHHELD] {v.stage} — {v.technique}", f"           {v.description}", ""])
+            continue
         if v.category in {"unmonitored", "informational"}:
             status = "N/A    "
         elif v.category == "resilience":
@@ -1674,10 +1691,11 @@ def render(history: dict, verdicts: List[StepVerdict], title: str = "SHARK ATTAC
         lines.append(
             "   Plan counts do not establish native producer readiness or detection."
         )
-    lines.append(
-        f"   Actions reported   : {det_remediated}/{det_caught} steps with "
-        "matched detection evidence"
-    )
+    if score_eligible:
+        lines.append(
+            f"   Actions reported   : {det_remediated}/{det_caught} steps with "
+            "matched detection evidence"
+        )
     if containment["rate"] is None:
         lines.append("   Response success   : WITHHELD — incomplete run or no eligible targets")
     else:
@@ -1688,12 +1706,13 @@ def render(history: dict, verdicts: List[StepVerdict], title: str = "SHARK ATTAC
     actionable = lifecycle["actionable_classes"]
     applied = lifecycle["actions_applied"]
     verified = lifecycle["verified_closures"]
-    lines.append(f"   Action contracts   : {applied}/{actionable} unique gap class(es) applied  "
-                 f"({(applied / actionable * 100 if actionable else 0):.0f}%)")
     if score_eligible:
+        lines.append(f"   Action contracts   : {applied}/{actionable} unique gap class(es) applied  "
+                     f"({(applied / actionable * 100 if actionable else 0):.0f}%)")
         lines.append(f"   Verified closure   : {verified}/{actionable} unique detector-fix class(es)  "
                      f"({(verified / actionable * 100 if actionable else 0):.0f}%)")
     else:
+        lines.append("   Action contracts   : WITHHELD — incomplete run")
         lines.append("   Verified closure   : WITHHELD — incomplete run")
     if verified_upgrades:
         lines.append(f"   Detector fixes proven by rerun: {verified_upgrades}  "
@@ -1703,7 +1722,7 @@ def render(history: dict, verdicts: List[StepVerdict], title: str = "SHARK ATTAC
                      "(detector-fix contract and fresh rerun proof; "
                      "expiry/future misses reopen)")
     resilience = [v for v in verdicts if v.category == "resilience"]
-    if resilience:
+    if resilience and score_eligible:
         fps = sum(1 for v in resilience if v.catch)
         lines.append(f"   Benign alerts      : {fps}/{len(resilience)} recorded check(s); "
                      "negative detector coverage unverified")
@@ -2203,7 +2222,7 @@ def _write_report(data_dir: Path, history: dict, verdicts: List[StepVerdict], te
         "outcome": containment["outcome"],
         "report_text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         "generated": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "steps_run": n,
+        "steps_run": n if score_eligible else len(history.get("steps") or []),
         "detected": caught,               # raw count, all categories — kept for backward compat
         "remediated": sum(1 for v in verdicts if v.target_containment_verified),
         "response_actions_applied": remediated,
@@ -2361,7 +2380,6 @@ def _write_report(data_dir: Path, history: dict, verdicts: List[StepVerdict], te
                 or diagnostic.get("readiness_scope") != "historical-at-launch"):
             raise ValueError("Diagnostic report metadata is invalid")
         payload.update(copy.deepcopy(diagnostic))
-        payload["steps_run"] = len(history.get("steps") or [])
         payload["planned_steps"] = n
     # Attest the structured payload with the per-install HMAC key so the
     # self-hardening loop can prove this AAR wasn't forged or tampered with

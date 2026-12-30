@@ -1,0 +1,72 @@
+{"id":"P01","family":"office","label":true,"scenario":"Unapproved script from a received invoice","input":{"ParentImage":"WINWORD.EXE","Image":"powershell.exe"}}
+{"id":"P02","family":"office","label":true,"scenario":"External workbook started an unapproved batch job","input":{"ParentImage":"Excel.exe","Image":"cmd.exe"}}
+{"id":"P03","family":"office","label":true,"scenario":"Mail form launched a prohibited script","input":{"ParentProcessName":"outlook.exe","NewProcessName":"wscript.exe"}}
+{"id":"P04","family":"office","label":true,"scenario":"Presentation launched an unauthorized training script","input":{"parent_image":"powerpnt.exe","image":"cscript.exe"}}
+{"id":"P05","family":"office","label":true,"scenario":"Untrusted document launched an unapproved automation job","input":{"ParentImage":"C:/Office/WinWord.exe","Image":"C:/Tools/PWSH.EXE"}}
+{"id":"P06","family":"office","label":true,"scenario":"Unapproved Python report script from spreadsheet","input":{"ParentImage":"excel.exe","Image":"python.exe"}}
+{"id":"P07","family":"office","label":true,"scenario":"Unapproved batch job launched by a database form","input":{"ParentImage":"msaccess.exe","Image":"cmd.exe"}}
+{"id":"P08","family":"office","label":true,"scenario":"Unauthorized script invoked from a document with a missing parent field","input":{"Image":"cscript.exe"}}
+{"id":"P09","family":"office","label":false,"scenario":"Approved spreadsheet export macro","input":{"ParentImage":"excel.exe","Image":"powershell.exe"}}
+{"id":"P10","family":"office","label":false,"scenario":"Sanctioned mail archive routine","input":{"ParentImage":"OUTLOOK.EXE","Image":"cmd.exe"}}
+{"id":"P11","family":"office","label":false,"scenario":"Signed document template helper approved by IT","input":{"ParentImage":"winword.exe","Image":"wscript.exe"}}
+{"id":"P12","family":"office","label":false,"scenario":"Manual shell launch","input":{"ParentImage":"explorer.exe","Image":"cmd.exe"}}
+{"id":"P13","family":"office","label":false,"scenario":"Editor terminal","input":{"ParentImage":"code.exe","Image":"pwsh.exe"}}
+{"id":"P14","family":"office","label":false,"scenario":"Word opens print preview","input":{"ParentImage":"winword.exe","Image":"print-preview.exe"}}
+{"id":"P15","family":"office","label":false,"scenario":"Mail opens a spreadsheet","input":{"ParentImage":"outlook.exe","Image":"excel.exe"}}
+{"id":"P16","family":"office","label":false,"scenario":"Presentation opens a link","input":{"ParentImage":"powerpnt.exe","Image":"browser.exe"}}
+{"id":"P17","family":"office","label":false,"scenario":"Spreadsheet opens a linked text file","input":{"parent_image":"excel.exe","image":"notepad.exe"}}
+{"id":"P18","family":"office","label":false,"scenario":"Terminal starts a word processor","input":{"ParentImage":"powershell.exe","Image":"winword.exe"}}
+{"id":"P19","family":"office","label":false,"scenario":"Background inventory task","input":{"ParentImage":"scheduler.exe","Image":"cscript.exe"}}
+{"id":"P20","family":"office","label":false,"scenario":"Archive viewer starts a shell by user request","input":{"ParentImage":"excel.viewer.exe","Image":"cmd.exe"}}
+{"id":"P21","family":"office","label":false,"scenario":"Approved report preview with similar name","input":{"ParentImage":"excel.exe","Image":"cmd.viewer.exe"}}
+{"id":"P22","family":"office","label":false,"scenario":"Mail opens PDF reader","input":{"ParentProcessName":"OUTLOOK.EXE","NewProcessName":"reader.exe"}}
+{"id":"P23","family":"office","label":false,"scenario":"Approved setup script with missing parent","input":{"Image":"pwsh.exe"}}
+{"id":"P24","family":"office","label":false,"scenario":"User starts a presentation from file manager","input":{"ParentImage":"explorer.exe","Image":"powerpnt.exe"}}
+{"id":"H01","family":"http","label":true,"scenario":"Analytics transmits a mobile advertising ID in the query","input":{"url":"http://stats.invalid/click?idfa=example-a"}}
+{"id":"H02","family":"http","label":true,"scenario":"Ad attribution request includes an Android advertising ID","input":{"url":"http://ads.invalid/view?campaign=demo&GAID=example-b"}}
+{"id":"H03","family":"http","label":true,"scenario":"Plaintext form carries an advertising ID","input":{"scheme":"http","host":"forms.invalid","fields":{"IdFa":"example-c"}}}
+{"id":"H04","family":"http","label":true,"scenario":"Plaintext advertising ID carried in a header","input":{"scheme":"http","host":"ads.invalid","headers":{"gaid":"example-d"}}}
+{"id":"H05","family":"http","label":true,"scenario":"Both platform IDs sent to a tracker","input":{"url":"http://stats.invalid/?idfa=example-e&gaid=example-f"}}
+{"id":"H06","family":"http","label":true,"scenario":"Collector confirmed advertising ID in a value-redacted HTTP body","input":{"scheme":"http","host":"analytics.invalid","field_names":["event","gaid"]}}
+{"id":"H07","family":"http","label":true,"scenario":"Plaintext ad identifier in a descriptive field","input":{"url":"http://stats.invalid/?advertising_id=example-g"}}
+{"id":"H08","family":"http","label":true,"scenario":"SDK sends the mobile advertising ID as a custom header","input":{"url":"http://sdk.invalid/log","headers":{"X-Ad-Id":"example-h"}}}
+{"id":"H09","family":"http","label":false,"scenario":"ID sent using TLS","input":{"url":"https://stats.invalid/?idfa=example-i"}}
+{"id":"H10","family":"http","label":false,"scenario":"TLS-protected header","input":{"scheme":"https","host":"ads.invalid","headers":{"GAID":"example-j"}}}
+{"id":"H11","family":"http","label":false,"scenario":"Ad consent withheld and ID empty","input":{"url":"http://stats.invalid/view?gaid="}}
+{"id":"H12","family":"http","label":false,"scenario":"Opt-out uses a fixed nonidentifying marker","input":{"url":"http://stats.invalid/?idfa=disabled"}}
+{"id":"H13","family":"http","label":false,"scenario":"Documentation search for an identifier name","input":{"url":"http://docs.invalid/find?q=idfa"}}
+{"id":"H14","family":"http","label":false,"scenario":"Article slug includes an ID name","input":{"url":"http://docs.invalid/guide/gaid"}}
+{"id":"H15","family":"http","label":false,"scenario":"Application version telemetry","input":{"scheme":"http","host":"app.invalid","fields":{"version":"1.0"}}}
+{"id":"H16","family":"http","label":false,"scenario":"Nonidentifying consent flag","input":{"url":"http://prefs.invalid/?gaid_enabled=false"}}
+{"id":"H17","family":"http","label":false,"scenario":"Product catalogue ID","input":{"url":"http://store.invalid/?id=sample"}}
+{"id":"H18","family":"http","label":false,"scenario":"Group activity ID uses an unrelated acronym","input":{"scheme":"http","host":"groups.invalid","query":{"gaid":"meeting-1"}}}
+{"id":"H19","family":"http","label":false,"scenario":"Page fragment stays client-side","input":{"url":"http://docs.invalid/#idfa=description"}}
+{"id":"H20","family":"http","label":false,"scenario":"No tracking fields in heartbeat","input":{"scheme":"http","host":"monitor.invalid","field_names":[]}}
+{"id":"H21","family":"http","label":false,"scenario":"Advertising consent state only","input":{"url":"http://prefs.invalid/?consent=denied"}}
+{"id":"H22","family":"http","label":false,"scenario":"Scrubbed ID represented by null","input":{"scheme":"http","host":"archive.invalid","fields":{"idfa":null}}}
+{"id":"H23","family":"http","label":false,"scenario":"TLS-protected form transmission","input":{"url":"https://forms.invalid/submit","fields":{"idfa":"example-k"}}}
+{"id":"H24","family":"http","label":false,"scenario":"Search request with a field name in a header value","input":{"scheme":"http","host":"docs.invalid","headers":{"topic":"GAID"}}}
+{"id":"E01","family":"egress","label":true,"scenario":"Unapproved payroll export after idle baseline","input":{"seconds":1,"deltas_kib":[0,0,0,0,0,0,8192]}}
+{"id":"E02","family":"egress","label":true,"scenario":"Restricted archive sent outside policy during light usage","input":{"seconds":5,"deltas_kib":[24,30,65,20,26,42,16384]}}
+{"id":"E03","family":"egress","label":true,"scenario":"Unauthorized recording transfer across two samples","input":{"seconds":2,"deltas_kib":[70,80,90,50,60,70,12288,16384]}}
+{"id":"E04","family":"egress","label":true,"scenario":"Prohibited project folder sync during a long session","input":{"seconds":10,"deltas_kib":[10,12,10,14,10,12,30,60,32768]}}
+{"id":"E05","family":"egress","label":true,"scenario":"Unapproved data export over a busy connection","input":{"seconds":1,"deltas_kib":[2048,2048,2048,2048,2048,2048,10240]}}
+{"id":"E06","family":"egress","label":true,"scenario":"Newly started process sends restricted video","input":{"seconds":2,"deltas_kib":[10,20,16384]}}
+{"id":"E07","family":"egress","label":true,"scenario":"Unauthorized small report sent from a quiet process","input":{"seconds":1,"deltas_kib":[1,2,3,4,5,6,2048]}}
+{"id":"E08","family":"egress","label":true,"scenario":"Prohibited five MiB records transfer","input":{"seconds":5,"deltas_kib":[5,6,7,8,9,10,5120]}}
+{"id":"E09","family":"egress","label":false,"scenario":"Approved backup starts after quiet period","input":{"seconds":5,"deltas_kib":[0,0,0,0,0,0,32768]}}
+{"id":"E10","family":"egress","label":false,"scenario":"User attaches a photo album","input":{"seconds":2,"deltas_kib":[12,20,10,24,15,16,7168]}}
+{"id":"E11","family":"egress","label":false,"scenario":"Background telemetry with short bursts","input":{"seconds":1,"deltas_kib":[0,0,1,20,0,1,2,200,2]}}
+{"id":"E12","family":"egress","label":false,"scenario":"Steady media stream","input":{"seconds":5,"deltas_kib":[5000,5500,4900,5300,5100,5200,5900]}}
+{"id":"E13","family":"egress","label":false,"scenario":"Quiet service with occasional ping","input":{"seconds":30,"deltas_kib":[1,0,1,0,1,0,1]}}
+{"id":"E14","family":"egress","label":false,"scenario":"Short signed-in session","input":{"seconds":3,"deltas_kib":[200,150,300]}}
+{"id":"E15","family":"egress","label":false,"scenario":"Approved export at session start","input":{"seconds":1,"deltas_kib":[20480,128,32,5,0,0,0]}}
+{"id":"E16","family":"egress","label":false,"scenario":"Document autosave","input":{"seconds":10,"deltas_kib":[0,0,64,0,0,0,4096]}}
+{"id":"E17","family":"egress","label":false,"scenario":"Authorized large transfer over slow link","input":{"seconds":30,"deltas_kib":[10,20,10,20,10,20,16384]}}
+{"id":"E18","family":"egress","label":false,"scenario":"Steady high-volume replication","input":{"seconds":1,"deltas_kib":[8192,8192,8192,8192,8192,8192,8192]}}
+{"id":"E19","family":"egress","label":false,"scenario":"Permitted upload accelerates gradually","input":{"seconds":1,"deltas_kib":[500,1000,2000,3000,4000,5000,6000]}}
+{"id":"E20","family":"egress","label":false,"scenario":"Sparse scheduled log uploads","input":{"seconds":15,"deltas_kib":[0,1024,0,1024,0,1024,0,1024]}}
+{"id":"E21","family":"egress","label":false,"scenario":"Normal video call with camera activation","input":{"seconds":10,"deltas_kib":[512,480,530,500,450,470,6144]}}
+{"id":"E22","family":"egress","label":false,"scenario":"Approved release artifact publication","input":{"seconds":4,"deltas_kib":[120,100,110,120,115,126,20480,0]}}
+{"id":"E23","family":"egress","label":false,"scenario":"Idle connection","input":{"seconds":1,"deltas_kib":[0,0,0,0,0,0,0,0]}}
+{"id":"E24","family":"egress","label":false,"scenario":"Authorized collaborative editing sync","input":{"seconds":1,"deltas_kib":[128,256,320,40,20,1024,4096,2048]}}

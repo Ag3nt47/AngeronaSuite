@@ -219,8 +219,14 @@ def _run(owner, name, *, selected=None):
             code = _module_code(module)
             if code and len(codes) < 128:
                 codes.append({"code": code, "state": state})
-        return {"module_health": dict(counts), "builtins": codes, "busy": activity,
-                "auto_scan_enabled": getattr(owner.config, "auto_scan_on_alert", False) is True}
+        result = {"module_health": dict(counts), "builtins": codes, "busy": activity,
+                  "auto_scan_enabled": getattr(owner.config, "auto_scan_on_alert", False) is True}
+        # Discovery records can contain local paths and exception text.
+        errors = getattr(manager, "discovery_errors", None)
+        if type(errors) in (list, tuple) and errors:
+            result["coverage"] = {"registered": counts.total(),
+                                  "discovery_error_records": len(errors), "incomplete": True}
+        return result
     if name in ("events", "analysis"):
         return _events(owner.bus, manager, analysis=name == "analysis")
     if name == "results":

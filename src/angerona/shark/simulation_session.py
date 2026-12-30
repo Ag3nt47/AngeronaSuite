@@ -617,6 +617,7 @@ class RedTeamRunObserver:
                     or type(rows) is not tuple or len(rows) > 16):
                 return
             now = time.monotonic()
+            file_work = False
             for offset, source in enumerate(rows):
                 row = asdict(source)
                 identifier = row.get("plan_step_id")
@@ -632,9 +633,32 @@ class RedTeamRunObserver:
                         continue
                     self._seen.add(identifier)
                     self._pending.append((identifier, position + offset, encoded, now + _SETTLE_SECONDS))
+                    if row.get("ok") is True and row.get("artifact_paths"):
+                        file_work = True
+            if file_work:
+                self._wake_file_observer()
         except Exception:
             with self._lock:
                 self._loss = True
+
+    def _wake_file_observer(self):
+        """One coalescing hint per completed file batch. Never supply a path,
+        issue evidence or acknowledge a final observation on this thread.
+        """
+        from angerona.modules.purple_guard import PurpleGuard, RedTeamValidationLease
+
+        if (self._disabled or self._loss or self.owner.cancelled.is_set()
+                or self.owner._active_redteam_observer is not self
+                or self.owner._active_lease is not self.lease
+                or type(self.lease) is not RedTeamValidationLease):
+            return
+        name = PurpleGuard.name
+        producer, generation = self._generations.get(name, (None, None))
+        if (type(producer) is PurpleGuard and self.owner.manager.modules.get(name) is producer
+                and producer._validation_lease is self.lease and not producer.stopping
+                and producer.lifecycle_generation == generation and generation > 0
+                and producer.status == "running"):
+            producer._process_wake.set()
 
     @staticmethod
     def _copy_event(event):

@@ -1,0 +1,266 @@
+{
+  "by_family": {
+    "egress": {
+      "benign": 6,
+      "false_positive_rate": 0.0,
+      "fn": 6,
+      "fp": 0,
+      "positive": 6,
+      "precision": null,
+      "recall": 0.0,
+      "tn": 6,
+      "tp": 0
+    },
+    "http": {
+      "benign": 6,
+      "false_positive_rate": 0.0,
+      "fn": 3,
+      "fp": 0,
+      "positive": 6,
+      "precision": 1.0,
+      "recall": 0.5,
+      "tn": 6,
+      "tp": 3
+    },
+    "office": {
+      "benign": 5,
+      "false_positive_rate": 0.2,
+      "fn": 2,
+      "fp": 1,
+      "positive": 5,
+      "precision": 0.75,
+      "recall": 0.6,
+      "tn": 4,
+      "tp": 3
+    }
+  },
+  "cases_sha256_lf": "9cfc345f1e7d7788d67aeba02824c74f286d90823a44203a559dc5286dc210aa",
+  "excluded_overlap": {
+    "Z01": "P01",
+    "Z06": "P09"
+  },
+  "pooled": {
+    "benign": 17,
+    "false_positive_rate": 0.058823529411764705,
+    "fn": 11,
+    "fp": 1,
+    "positive": 17,
+    "precision": 0.8571428571428571,
+    "recall": 0.35294117647058826,
+    "tn": 16,
+    "tp": 6
+  },
+  "reference_sha256_lf": "18f8930dc9ba489e813e9f915504d2e560c0c47924f4402559de6bd357167bdc",
+  "rows": [
+    {
+      "family": "office",
+      "id": "Z02",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "Z03",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "Z04",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "Z05",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "Z07",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "Z08",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "Z09",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "Z10",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "office",
+      "id": "Z11",
+      "label": false,
+      "predicted": true
+    },
+    {
+      "family": "office",
+      "id": "Z12",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "Z13",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z14",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "Z15",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "Z16",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z17",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z18",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z19",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z20",
+      "label": true,
+      "predicted": true
+    },
+    {
+      "family": "http",
+      "id": "Z21",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z22",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z23",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "http",
+      "id": "Z24",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z25",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z26",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z27",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z28",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z29",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z30",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z31",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z32",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z33",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z34",
+      "label": false,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z35",
+      "label": true,
+      "predicted": false
+    },
+    {
+      "family": "egress",
+      "id": "Z36",
+      "label": false,
+      "predicted": false
+    }
+  ],
+  "rules": {
+    "egress": "encrypted_egress_spike",
+    "http": "cleartext_advertising_identifier",
+    "office": "SL-OFFICE-SCRIPT"
+  },
+  "scope": "Synthetic challenge set. One binary outcome per case. No fleet inference."
+}

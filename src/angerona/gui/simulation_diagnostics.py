@@ -277,7 +277,9 @@ class SimulationDiagnosticsPanel(QDialog):
         root.addWidget(self.identity)
         controls = QHBoxLayout()
         self.filter = QComboBox()
-        self.filter.addItems(("All steps", "Pass", "Fail", "Held / inconclusive"))
+        self.filter.addItems(("All steps", "Pass", "Fail", "Held / inconclusive",
+                              "Detection misses", "Detected without verified containment",
+                              "Observation only", "No credited observation"))
         self.filter.setToolTip("Filter observed row status; the overall report result stays unchanged.")
         self.filter.currentIndexChanged.connect(self._apply_filter)
         controls.addWidget(self.filter)
@@ -426,6 +428,15 @@ class SimulationDiagnosticsPanel(QDialog):
         self.summary.setText(f"Overall: {data['overall_status']} · Report: {data['report_state']} · "
             f"Coverage score: {eligible} · Steps: {len(data['rows'])} · Omitted rows: {data['omitted_rows']} · "
             f"Text characters omitted by producer: {data['omitted_text_characters']}")
+        checks = [row for row in data["rows"] if row["category"] == "detection"]
+        if data["coverage_score_eligible"] and not data["omitted_rows"] and checks:
+            detected = sum(row["detection_status"] == "pass" for row in checks)
+            missed = sum(row["detection_status"] == "fail" for row in checks)
+            contained = sum(row["response_status"] == "pass" for row in checks)
+            self.summary.setText(self.summary.text() + (
+                f"\nTyped detections {detected}/{len(checks)} · Missed {missed} · "
+                f"Inconclusive {len(checks) - detected - missed} · Verified containment {contained}/{len(checks)}"
+            ))
         self.identity.setText(" · ".join(f"{key}: {data[key]}" for key in _IDENTITY_KEYS if key in data))
 
     def _selected_row(self):
@@ -446,6 +457,14 @@ class SimulationDiagnosticsPanel(QDialog):
             status = row["status"].lower()
             passing, failing = status == "pass", status == "fail"
             if group == 1 and not passing or group == 2 and not failing or group == 3 and (passing or failing):
+                return False
+            if group == 4 and row["detection_status"] != "fail":
+                return False
+            if group == 5 and not (row["detection_status"] == "pass" and row["response_status"] == "fail"):
+                return False
+            if group == 6 and row["reason_code"] != "detection.observation-only":
+                return False
+            if group == 7 and row["reason_code"] != "detection.not-credited":
                 return False
             return not query or any(query in row[key].casefold() for key in ("stage", "technique", "category", "reason"))
 

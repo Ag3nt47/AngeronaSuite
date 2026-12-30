@@ -233,26 +233,38 @@ class _CaughtMissedBar(QWidget):
         self.set_counts(None, None, self._reason)
 
     def set_counts(self, caught, missed, reason="", *, provisional=False,
-                   containment_required=False) -> None:
+                   containment_required=False, unobserved=0, planned=None) -> None:
         valid = (type(caught) is int and type(missed) is int
                  and 0 <= caught <= 10_000 and 0 <= missed <= 10_000
                  and 0 < caught + missed <= 10_000)
         self._caught, self._missed = (caught, missed) if valid else (None, None)
         self._provisional = provisional is True
-        self._left_label = "Caught + contained" if self._provisional and containment_required is True else "Caught"
+        response = self._provisional and containment_required is True
+        self._scope = "Live containment" if response else "Live detection" if self._provisional else "Final detection"
+        self._left_label = "Caught + contained" if response else "Caught"
         self._right_label = "Measured gaps" if self._provisional else "Missed"
+        self._gap_detail = ""
+        self._planned = planned
         self._reason = str(reason)[:512]
         if valid:
             total = caught + missed
-            text = (f"{self._left_label} {caught}/{total} ({caught * 100 / total:.0f}%) · "
-                    f"{self._right_label} {missed}/{total} ({missed * 100 / total:.0f}%). ")
-            text += (("LIVE PROVISIONAL selected-criteria outcomes; this denominator contains only "
-                      "independently verified settled checks. These gaps are not final detection misses. "
-                      + self._reason)
-                     if self._provisional else
-                     "Finalized expected-positive steps with authenticated matched analytic evidence; "
-                     "includes explicitly labeled simulation validation, not only native analytics. "
-                     "This is separate from verified containment and real-attack efficacy.")
+            if not self._provisional and missed and unobserved != 0:
+                self._right_label = "Uncaught"
+                self._gap_detail = (
+                    f"{missed - unobserved} observed misses · {unobserved} unobserved"
+                    if unobserved is not None else "Observation breakdown unavailable"
+                )
+            if self._provisional:
+                text = (f"{self._scope} · {self._left_label} {caught}/{total} settled · measured gaps {missed}. "
+                        "LIVE PROVISIONAL results include only independently verified settled checks. "
+                        "These gaps are not final detection misses. " + self._reason)
+            else:
+                text = (f"{self._scope} · {self._left_label} {caught}/{total} ({caught * 100 / total:.0f}%) · "
+                        f"{self._right_label} {missed}/{total} ({missed * 100 / total:.0f}%). ")
+                if self._gap_detail:
+                    text += self._gap_detail + ". "
+                text += ("Finalized expected-positive steps include native analytics and simulation validation. "
+                         "A check that matched both counts once. Containment is measured separately.")
         else:
             text = self._reason or "Detection comparison unavailable"
         self.setAccessibleName("Simulation caught versus missed: " + text)
@@ -288,9 +300,18 @@ class _CaughtMissedBar(QWidget):
         if self._missed:
             painter.setBrush(QColor("#b91c1c"))
             painter.drawRoundedRect(QRectF(left_width, track.y(), self.width() - left_width, track.height()), 5, 5)
-        left = f"{self._left_label} {self._caught} · {self._caught * 100 / total:.0f}%"
-        right = f"{self._right_label} {self._missed} · {self._missed * 100 / total:.0f}%"
         half = max(0, self.width() // 2 - 4)
+        left = f"{self._scope} {self._caught}/{total}"
+        if self._provisional:
+            left += " settled"
+            right = f"Gaps {self._missed}"
+            if self._planned is not None:
+                right += f" · {total}/{self._planned} settled"
+        else:
+            left += f" · {self._caught * 100 / total:.0f}%"
+            right = f"{self._right_label} {self._missed}/{total} · {self._missed * 100 / total:.0f}%"
+            if self._gap_detail and metrics.horizontalAdvance(self._gap_detail) <= half:
+                right = self._gap_detail
         painter.setPen(QColor("#4ade80"))
         painter.drawText(self.rect().adjusted(0, 0, -(self.width() // 2), -22), Qt.AlignmentFlag.AlignLeft,
                          metrics.elidedText(left, Qt.TextElideMode.ElideRight, half))
@@ -1257,6 +1278,10 @@ class RedTeamConsole(QDialog):
             accepted.append((row, metric))
         missed = sum(metric[1] for _row, metric in accepted)
         if missed:
+            if any(row.get("unobserved", 0) != 0 for row, _metric in accepted):
+                return "failing", f"Failing · {missed} detection gap{'s' if missed != 1 else ''}", (
+                    "Some checks lack a verified analytic match. Check the simulation log for "
+                    "observed misses and missing evidence. All count against the catch rate.")
             return "failing", f"Failing · {missed} measured miss{'es' if missed != 1 else ''}", (
                 "Authenticated completed expected-positive checks include measured detection misses. "
                 "Other profiles or coverage can still be pending; this does not identify a real breach.")
@@ -1435,6 +1460,43 @@ class RedTeamConsole(QDialog):
             return None
         return caught, total - caught
 
+    @staticmethod
+    def _detection_detail(taxonomy, caught, missed):
+        """Explain an accepted score without changing its signed denominator."""
+        def count(key):
+            row = taxonomy.get(key)
+            return row.get("count") if type(row) is dict else None
+
+        total = caught + missed
+        details = [f"Detected {caught}/{total} expected checks."]
+        native = count("native_analytic_detection")
+        simulation = count("simulation_contract_validation")
+        if (type(native) is int and type(simulation) is int
+                and 0 <= native <= caught and 0 <= simulation <= caught <= native + simulation):
+            details.append(
+                f"Native {native}/{total} · simulation validation {simulation}/{total} "
+                f"· {native + simulation - caught} matched both."
+            )
+        observed = count("sensor_observation")
+        observation_only = count("observation_only")
+        unobserved = None
+        if (type(observed) is int and type(observation_only) is int
+                and 0 <= observation_only <= missed and observed == caught + observation_only):
+            unobserved = missed - observation_only
+            details.append(f"{observation_only} observed without an analytic match · {unobserved} unobserved.")
+            if unobserved:
+                details.append("Check suite status, sensor coverage and recorder health for missing observations.")
+        elif missed:
+            details.append(f"{missed} uncaught. Observation breakdown unavailable.")
+        unscored = taxonomy.get("unscored_steps")
+        benign = taxonomy.get("benign_resilience")
+        controls = benign.get("denominator") if type(benign) is dict else None
+        if (type(unscored) is int and type(controls) is int
+                and 0 <= unscored <= 10_000 and 0 <= controls <= 10_000 and unscored + controls):
+            details.append(f"Outside the score · {unscored} unscored step{'s' if unscored != 1 else ''} "
+                           f"and {controls} benign control{'s' if controls != 1 else ''}.")
+        return unobserved, " ".join(details)
+
     def _render_catch_comparison(self) -> None:
         self._render_performance_badge()
         expected = set(self._report_runs)
@@ -1442,9 +1504,9 @@ class RedTeamConsole(QDialog):
         if pending:
             live = self._live_comparison_counts()
             if live is not None:
-                caught, gaps, detail = live
+                caught, gaps, planned, detail = live
                 self.catch_comparison.set_counts(caught, gaps, detail, provisional=True,
-                    containment_required=self._containment_requested)
+                    containment_required=self._containment_requested, planned=planned)
                 return
             self.catch_comparison.set_counts(None, None, "Detection results pending · awaiting authenticated reports")
             return
@@ -1453,8 +1515,10 @@ class RedTeamConsole(QDialog):
             self.catch_comparison.set_counts(None, None, "Detection comparison unavailable · incomplete or unverified report")
             return
         caught, missed = sum(row[0] for row in counts), sum(row[1] for row in counts)
+        missing = [self._report_results[kind].get("unobserved", 0) for kind in expected]
         self.catch_comparison.set_counts(caught, missed,
-            "No expected-positive steps were eligible for this run" if caught + missed == 0 else "")
+            "No expected-positive steps were eligible for this run" if caught + missed == 0 else "",
+            unobserved=None if None in missing else sum(missing))
 
     def _live_comparison_counts(self):
         """Use only validated cached rows; no event replay, estimates or authority."""
@@ -1472,7 +1536,9 @@ class RedTeamConsole(QDialog):
         if not 0 < passed + gaps <= evaluated <= 10_000:
             return None
         pending_response = evaluated - passed - gaps if self._containment_requested else 0
+        planned = sum(row.eligible_planned for row in rows)
         detail = (f"Live provisional profiles {len(rows)}/{len(pending_runs)} awaiting final reports; "
+            f"{passed + gaps}/{planned} settled; "
             f"{detected}/{evaluated} evaluated checks have verified analytic detection; "
             f"{sum(row.native_verified_steps for row in rows)} native and "
             f"{sum(row.simulation_verified_steps for row in rows)} simulation validations (may overlap). "
@@ -1482,7 +1548,7 @@ class RedTeamConsole(QDialog):
             f"{sum(row.unavailable_steps for row in rows)} unavailable. "
             "Pending/unavailable checks and prior finalized profiles are outside this live denominator. "
             "The signed final AAR remains authoritative; no real-attack protection is inferred.")
-        return passed, gaps, detail
+        return passed, gaps, planned, detail
 
     @staticmethod
     def _native_analytic_metric(payload: object) -> tuple[int, int] | None:
@@ -1565,8 +1631,15 @@ class RedTeamConsole(QDialog):
         except (KeyError, TypeError, ValueError) as exc:
             result = {"count": 0, "eligible": 0, "outcome": "inconclusive", "error": str(exc)}
         self._report_results[kind] = result
-        self._report_catch_counts[kind] = (
+        metric = (
             self._caught_metric(payload, run_id) if not error and not result.get("error") else None)
+        self._report_catch_counts[kind] = metric
+        if metric is not None and sum(metric) > 0:
+            unobserved, detail = self._detection_detail(payload["evidence_taxonomy"], *metric)
+            if metric[1]:
+                result["unobserved"] = unobserved
+            profile = "APT" if kind == "red_team" else "Shark"
+            self.log.append(escape(f"{profile} · {detail}"))
         self._render_catch_comparison()
         self._report_native_analytics[kind] = (
             self._native_analytic_metric(payload) if not error else None
