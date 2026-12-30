@@ -1,0 +1,36 @@
+{
+  "scope": "1.17.6 synthetic holdout. Context counts overlap. Each miss is counted once.",
+  "cases_sha256_lf": "7c4eefcdee17504f56a951aab033b052ac88fbf724650f7d5500a2d5a939a87b",
+  "groups": {
+    "positive": {
+      "cases": 100,
+      "context": {
+        "unauthorized_access": 100,
+        "same_process_increase_any_time": 100,
+        "same_process_increase_strictly_after_access": 91
+      },
+      "transfer_profiles": {
+        "ordered_access": 23
+      }
+    },
+    "benign": {
+      "cases": 100,
+      "context": {
+        "unauthorized_access": 66,
+        "same_process_increase_any_time": 44,
+        "same_process_increase_strictly_after_access": 20
+      },
+      "transfer_profiles": {
+        "single_interval": 1
+      }
+    }
+  },
+  "misses": {
+    "no_eligible_timed_baseline_at_access": 33,
+    "no_post_access_anchor": 4,
+    "no_complete_interval_after_anchor": 4,
+    "too_few_nonempty_intervals": 8,
+    "below_minimum_bytes": 27,
+    "rate_did_not_exceed_baseline_requirement": 1
+  }
+}

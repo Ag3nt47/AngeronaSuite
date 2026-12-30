@@ -13,19 +13,25 @@ DATA = ROOT / "analysis/validation-1.17.5/detection/access.jsonl"
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT / "src", help="Trusted checkout src directory")
-    parser.add_argument("--paired", action="store_true", help="Replay the last independent cohort")
+    cohort = parser.add_mutually_exclusive_group()
+    cohort.add_argument("--paired", action="store_true", help="Replay the 1.17.5 paired cohort")
+    cohort.add_argument("--holdout", action="store_true", help="Replay the 1.17.6 holdout")
     args = parser.parse_args()
     sys.path.insert(0, str(args.source.resolve()))
 
 from angerona.core.spyware_behavior import SpywareBehaviorEngine
 
 
-def benchmark(*, paired=False):
+def benchmark(*, paired=False, holdout=False):
     path = DATA.with_name("paired.jsonl") if paired else DATA
+    if holdout:
+        if paired:
+            raise ValueError("Choose one cohort")
+        path = ROOT / "analysis/validation-1.17.6/detection/holdout.jsonl"
     text = path.read_text(encoding="utf-8")
     seen = set()
     predictions = {}
-    positive = tp = fp = total = 0
+    positive = tp = fp = total = duplicates = 0
     for line in text.splitlines():
         case = json.loads(line)
         key, label, events = case["id"], case["positive"], case["events"]
@@ -43,7 +49,13 @@ def benchmark(*, paired=False):
             hits = engine.observe(row)
             if any(hit["kind"] == "encrypted_egress_spike" for hit in hits):
                 detected = True
-        if engine.stats()["accepted"] != len(events):
+        # Require explicit replay accounting for every exact duplicate. No
+        # rejected rows, unmatched bodies or cases can leave the denominator.
+        unique = len({json.dumps(row, sort_keys=True) for row in events})
+        stats = engine.stats()
+        duplicates += len(events) - unique
+        if (stats["accepted"] != unique or stats["rejected"]
+                or stats["duplicates"] != len(events) - unique):
             raise ValueError("Incomplete event stream")
         predictions[key] = detected
         positive += label
@@ -57,6 +69,7 @@ def benchmark(*, paired=False):
         "positive": positive, "benign": benign, "events": total,
         "tp": tp, "fp": fp, "fn": positive - tp, "tn": benign - fp,
         "predictions": predictions,
+        **({"duplicate_events": duplicates} if duplicates else {}),
     }
 
 
@@ -65,4 +78,4 @@ if __name__ == "__main__":
 
     if Path(angerona.__file__).resolve().parents[1] != args.source.resolve():
         parser.error("Loaded a different checkout")
-    print(json.dumps(benchmark(paired=args.paired), sort_keys=True, indent=2))
+    print(json.dumps(benchmark(paired=args.paired, holdout=args.holdout), sort_keys=True, indent=2))

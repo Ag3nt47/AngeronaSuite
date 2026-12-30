@@ -1,11 +1,25 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.5**. This is a present-tense capability and boundary
+Current development version: **v1.17.6**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+In [1.17.6](docs/releases/v1.17.6.md), **Flow Dashboard** checks completed
+encrypted transfers against a separate local policy. Choose paired Zeek
+`conn.log` and `ssl.log` files in JSON Lines format or normalized completed
+flows. For Zeek logs, recent signed local Sysmon events can corroborate a
+connection. Angerona records an audit summary. This review captures no
+traffic, decrypts no payloads and triggers no containment.
+
+Separately, [SpywareGuard](docs/spyware-guard.md#encrypted-transfers) can
+flag increased encrypted traffic after an observed unauthorized read by
+the same process. Missing counter or encryption evidence resets the
+transfer history. Process totals cannot identify the receiving peer.
+The [validation notes](analysis/validation-1.17.6/README.md) describe the
+scope of the checks.
 
 In [1.17.5](docs/releases/v1.17.5.md), SpywareGuard can flag an encrypted
 upload that spans several samples. A separate [offline tool](tools/review_encrypted_transfers.py)

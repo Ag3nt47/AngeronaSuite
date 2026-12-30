@@ -160,9 +160,9 @@ Individual test: [src/angerona/modules/compliance_mapper.py:445](../../src/anger
 
 Reviews timed discovery and action launches, corroborated process-linked outbound activity, and unexpected inference-port matches.
 
-Category: Detection. Source: [src/angerona/modules/counter_agentic.py:153](../../src/angerona/modules/counter_agentic.py#L153).
+Category: Detection. Source: [src/angerona/modules/counter_agentic.py:129](../../src/angerona/modules/counter_agentic.py#L129).
 
-Individual test: [src/angerona/modules/counter_agentic.py:715](../../src/angerona/modules/counter_agentic.py#L715). Exercise advisory discovery/action cadence with a benign control.
+Individual test: [src/angerona/modules/counter_agentic.py:691](../../src/angerona/modules/counter_agentic.py#L691). Exercise advisory discovery/action cadence with a benign control.
 
 ## Data Provenance Graph
 
@@ -604,7 +604,7 @@ Category: Spyware Defense. Source: [src/angerona/modules/spyware_guard.py:131](.
 
 Referenced settings: `data_dir`, `spyware_research_urls`, `spyware_scan_priority`.
 
-Individual test: [src/angerona/modules/spyware_guard.py:2054](../../src/angerona/modules/spyware_guard.py#L2054). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/spyware_guard.py:2070](../../src/angerona/modules/spyware_guard.py#L2070). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## SSH Surface / Key / Tunnel Guard
 
@@ -628,9 +628,9 @@ Individual test: [src/angerona/modules/storage_hygiene.py:472](../../src/angeron
 
 Reads the current Microsoft-Windows-Sysmon/Operational event range and emits them onto the Angerona bus. Falls back to psutil process-diff when Sysmon or win32evtlog is unavailable.
 
-Category: Endpoint. Source: [src/angerona/modules/sysmon_listener.py:304](../../src/angerona/modules/sysmon_listener.py#L304).
+Category: Endpoint. Source: [src/angerona/modules/sysmon_listener.py:376](../../src/angerona/modules/sysmon_listener.py#L376).
 
-Individual test: [src/angerona/modules/sysmon_listener.py:1338](../../src/angerona/modules/sysmon_listener.py#L1338). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/sysmon_listener.py:1498](../../src/angerona/modules/sysmon_listener.py#L1498). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## Telemetry Canary Drills
 

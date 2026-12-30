@@ -200,6 +200,8 @@ def _bounded_payload(record: dict) -> str | None:
 _EGRESS_WARMUP = 6
 _EGRESS_BYTES = 5 * 1024 * 1024
 _EGRESS_WINDOW = 120
+_ACCESS_BYTES = 256 * 1024
+_REPEAT_WINDOW = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +210,20 @@ class _EgressStart:
     sent: int
     intervals: int
     baseline: float
+
+
+@dataclass(slots=True)
+class _OrderedAccess:
+    """A pre-read rate and the first full poll strictly after the read."""
+
+    ts: float
+    baseline: float
+    warmup: int
+    repeated: bool
+    anchor_ts: float | None = None
+    anchor_sent: int = 0
+    intervals: int = 0
+    nonempty: int = 0
 
 
 @dataclass
@@ -225,6 +241,8 @@ class _Process:
     sensitive_ts: float | None = None
     access_ts: float | None = None
     repeated_read: _EgressStart | None = None
+    ordered_access: _OrderedAccess | None = None
+    timed_since: float | None = None
     read_deadline: float = 0.0
     media_ts: float | None = None
     destinations: OrderedDict = field(default_factory=OrderedDict)
@@ -232,10 +250,42 @@ class _Process:
     def reset_egress(self, ts: float | None = None, sent: int = 0) -> None:
         self.sensitive_ts = self.access_ts = None
         self.repeated_read = None
+        self.ordered_access = None
+        self.timed_since = None
         self.egress_ts = ts
         self.sent = self.last_sample_sent = sent
         self.intervals, self.rate = 0, 0.0
         self.fast_start = self.sustained_start = None
+
+
+def _ordered_access_evidence(state: _Process, ts: float, sent: int) -> dict | None:
+    """Require independent observations on both sides of an unauthorized read."""
+    read = state.ordered_access
+    if read is None:
+        return None
+    if ts - read.ts > _EGRESS_WINDOW:
+        state.ordered_access = None
+        return None
+    if read.anchor_ts is None:
+        # A straddling interval or tied timestamp cannot prove byte ordering.
+        if ts > read.ts:
+            read.anchor_ts, read.anchor_sent = ts, sent
+        return None
+    read.intervals += 1
+    if sent > state.sent:
+        read.nonempty += 1
+    delta = sent - read.anchor_sent
+    elapsed = ts - read.anchor_ts
+    # Keep idle time in the denominator. One read needs two independent
+    # increases, while two distinct reads can corroborate a single increase.
+    if (read.nonempty < (1 if read.repeated else 2) or delta < _ACCESS_BYTES
+            or delta / elapsed <= max(read.baseline, 1024) * 8):
+        return None
+    return {"profile": "ordered_access", "bytes_delta": delta,
+            "interval_seconds": round(elapsed, 3), "rate_bytes_per_second": round(delta / elapsed),
+            "baseline_bytes_per_second": round(read.baseline), "warmup_intervals": read.warmup,
+            "transfer_intervals": read.intervals, "nonempty_intervals": read.nonempty,
+            "repeated_access": read.repeated, "access_age_seconds": round(ts - read.ts, 3)}
 
 
 def _egress_start(state: _Process, start: _EgressStart | None, ts: float,
@@ -278,7 +328,7 @@ def _egress_evidence(state: _Process, ts: float, sent: int, rate: float) -> dict
                     state.egress_ts, state.sent, state.intervals, anchor.baseline)
             elapsed = ts - anchor.ts
             delta = sent - anchor.sent
-            if (delta >= 256 * 1024 and delta / elapsed > max(anchor.baseline, 1024) * 8):
+            if (delta >= _ACCESS_BYTES and delta / elapsed > max(anchor.baseline, 1024) * 8):
                 return {"profile": "repeated_unauthorized_access",
                         "bytes_delta": delta, "interval_seconds": round(elapsed, 3),
                         "rate_bytes_per_second": round(delta / elapsed),
@@ -413,6 +463,16 @@ class SpywareBehaviorEngine:
         self._counts["findings"] += 1
         return [finding]
 
+    def reset_egress_coverage(self, record: dict | None = None) -> None:
+        """Invalidate transfer windows after a local loss, keeping replay and alert history."""
+        with self._lock:
+            identity = _identity(record) if type(record) is dict else None
+            if identity is None:
+                for state in self._processes.values():
+                    state.reset_egress()
+            elif (state := self._processes.get(identity)) is not None:
+                state.reset_egress()
+
     def observe(self, record: dict) -> list[dict]:
         with self._lock:
             findings = self._observe(record)
@@ -422,7 +482,10 @@ class SpywareBehaviorEngine:
                 endpoint = self._ip_host(record["remote_ip"])
                 if endpoint is not None:
                     for finding in findings:
-                        finding["remote_ip"] = endpoint
+                        # A cumulative process counter covers every connection.
+                        # The last peer cannot own all bytes in the interval.
+                        if finding["kind"] != "encrypted_egress_spike":
+                            finding["remote_ip"] = endpoint
             return findings
 
     def _access_context(self, identity, ts, *, sensitive):
@@ -430,9 +493,18 @@ class SpywareBehaviorEngine:
         # and rates, never names, paths, handles or private identifiers.
         state = self._processes.get(identity)
         if (state is None or state.egress_ts is None or ts < state.last_sample_ts
+                or ts - state.egress_ts > _EGRESS_WINDOW
                 or ts <= (state.access_ts or 0)):
             return
-        if (state.access_ts is not None and ts - state.access_ts <= 30
+        # A short baseline is usable only with strict event ordering. Freeze
+        # its rate before the read, never after the first transfer sample.
+        previous = state.ordered_access
+        state.ordered_access = None
+        if (state.timed_since is not None and state.egress_ts > state.timed_since
+                and ts > state.last_sample_ts):
+            repeated = previous is not None and ts - previous.ts <= _REPEAT_WINDOW
+            state.ordered_access = _OrderedAccess(ts, state.rate, state.intervals, repeated)
+        if (state.access_ts is not None and ts - state.access_ts <= _REPEAT_WINDOW
                 and state.intervals >= _EGRESS_WARMUP):
             state.repeated_read = _EgressStart(ts, -1, state.intervals, state.rate)
             state.read_deadline = ts + _EGRESS_WINDOW
@@ -446,27 +518,35 @@ class SpywareBehaviorEngine:
     def _observe(self, record: dict) -> list[dict]:
         now = _number(self._clock(), positive=True)
         payload = _bounded_payload(record) if type(record) is dict else None
-        if now is None or payload is None:
+        if type(record) is not dict:
             self._counts["rejected"] += 1
             return []
-        ts = _number(record.get("ts", now), positive=True)
         event = record.get("event_type")
-        identity = _identity(record)
         origin_flags = ("remote", "node_origin", "drill", "practice", "synthetic", "simulation")
-        if (not isinstance(event, str) or event not in _EVENTS
-                or ts is None or now - ts > _MAX_AGE
-                or ts - now > _MAX_FUTURE
-                or any(bool(record.get(key)) for key in origin_flags)
+        if (type(event) is not str or event not in _EVENTS
+                or any(record.get(key) for key in origin_flags)
                 or record.get("response_authority") == "remote-observe-only"
                 or record.get("origin", "local") != "local"
-                or record.get("source_host", "local") != "local"
-                or (("pid" in record or "process_create_time" in record) and identity is None)
-                or (identity is not None and identity[1] > ts)):
+                or record.get("source_host", "local") != "local"):
+            self._counts["rejected"] += 1
+            return []
+        local_counter = event == "network_egress"
+        ts = _number(record.get("ts", now), positive=True)
+        if now is None or (ts is not None and not -_MAX_FUTURE <= now - ts <= _MAX_AGE):
+            self._counts["rejected"] += 1
+            return []
+        identity = _identity(record)
+        if (payload is None or ts is None or (identity is not None and identity[1] > ts)
+                or (identity is None and (local_counter or "pid" in record or "process_create_time" in record))):
+            if local_counter:
+                self.reset_egress_coverage(record)
             self._counts["rejected"] += 1
             return []
         self._trim(now)
         event_id = record.get("event_id")
         if event_id is not None and (not isinstance(event_id, str) or not 1 <= len(event_id) <= 128):
+            if local_counter:
+                self.reset_egress_coverage(record)
             self._counts["rejected"] += 1
             return []
         # Even a producer that changes event_id cannot replay an identical body.
@@ -501,7 +581,7 @@ class SpywareBehaviorEngine:
             return self._observe_child(record, identity, ts, now)
         # A denied attempt alone is insufficient. The adapter contract is
         # observed access with an explicit independent authorization decision.
-        observed = (record.get("success", True) is True
+        observed = ("ts" in record and ts <= now and record.get("success", True) is True
                     and record.get("outcome", "success") == "success"
                     and record.get("blocked", False) is False)
         if event == "api_access" and record.get("authorized") is False:
@@ -568,7 +648,17 @@ class SpywareBehaviorEngine:
         if (state.egress_ts is None or sent < state.last_sample_sent
                 or ts - state.egress_ts > _EGRESS_WINDOW):
             state.reset_egress(ts, sent)
+            if "ts" in record:
+                state.timed_since = ts
             return []
+        # Arrival time is usable for the original rate rule. The ordered
+        # profile needs an interval with two explicit sample timestamps.
+        if "ts" not in record:
+            state.timed_since = None
+            state.ordered_access = None
+        elif state.ordered_access is not None and ts < state.ordered_access.ts:
+            # A late pre-read poll makes the frozen baseline ambiguous.
+            state.ordered_access = None
         state.last_sample_sent = sent
         interval = ts - state.egress_ts
         if interval < 1:
@@ -577,18 +667,26 @@ class SpywareBehaviorEngine:
             return []
         rate = (sent - state.sent) / interval
         evidence = _egress_evidence(state, ts, sent, rate)
-        state.egress_ts, state.sent = ts, sent
         if evidence is None:
+            # Keep the ordinary rate history identical even when an ordered
+            # access independently supports review of this interval.
             state.rate = rate if state.intervals == 0 else state.rate * 0.8 + rate * 0.2
+            if state.ordered_access is not None:
+                evidence = _ordered_access_evidence(state, ts, sent)
+        if state.timed_since is None and "ts" in record:
+            state.timed_since = ts
+        state.egress_ts, state.sent = ts, sent
         state.intervals += 1
         if evidence is None:
             return []
         state.fast_start = state.sustained_start = state.repeated_read = None
+        state.ordered_access = None
         state.sensitive_ts = state.access_ts = None
+        review = evidence.get("profile") in {"sustained", "repeated_unauthorized_access", "ordered_access"}
         return self._finding("encrypted_egress_spike",
                              "Explicitly encrypted outbound telemetry exceeded the process baseline.",
                              evidence, identity, now,
-                             "Medium" if evidence.get("profile") in {"sustained", "repeated_unauthorized_access"} else "High")
+                             "Medium" if review else "High")
 
     def _observe_connection(self, record, identity, ts, now):
         domain = _domain(record.get("domain"))

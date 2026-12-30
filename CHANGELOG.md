@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.17.6 — Encrypted transfer review and process evidence (2026-12-30)
+
+- Review completed transfers in Flow Dashboard with normalized data or
+  paired Zeek connection and TLS logs. Show policy exceptions, unmatched
+  rows and corroborating local Sysmon observations separately.
+- Require unique, current signed network observations for process matches.
+  Bind the native XML to the original Sysmon Event ID 3 record and its
+  log generation. Treat imported files as untrusted. Keep audits to summaries.
+- Use complete, timed byte intervals before and after an unauthorized read
+  to recognize shorter transfers. Reset on lost evidence and avoid assigning
+  process totals to the last observed peer.
+- Publish [the new blind transfer replay](analysis/validation-1.17.6/README.md)
+  with all 77 misses, the unchanged false alarm and the scorer correction.
+
 ## 1.17.5 — Transfer evidence, host load and STOP controls (2026-12-30)
 
 - Space out routine scans and dashboard refreshes when CPU or memory

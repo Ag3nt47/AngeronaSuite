@@ -1299,6 +1299,7 @@ class SpywareGuardModule(BaseModule):
     def _consume_events(self) -> None:
         events, overflow = self.poll_bus_events()
         if overflow:
+            self._engine.reset_egress_coverage()
             with self._lock:
                 self._coverage["event_bus"] = "loss-detected"
         for event in events:
@@ -1322,16 +1323,31 @@ class SpywareGuardModule(BaseModule):
                     continue
             if self._bus is None or not self._bus.verify(event):
                 continue
-            age = self._clock() - event.ts
-            if not math.isfinite(age) or age < -5 or age > 300:
+            if event.module not in _LOCAL_PRODUCERS:
                 continue
             details = event.details
-            if event.module not in _LOCAL_PRODUCERS:
+            local_counter = (event.module == "Network Monitor" and not overflow and not remote
+                             and details.get("event_type") == "network_egress"
+                             and self._bus.integrity_enabled)
+            if type(event.ts) not in (int, float) or not -math.inf < event.ts < math.inf:
+                if local_counter:
+                    self._engine.reset_egress_coverage(details)
+                continue
+            now = self._clock()
+            if not now - 300 <= event.ts <= now + 5:
                 continue
             # Memory scan receipts cannot be relabelled as API/network telemetry.
             record = {} if event.module == "Memory Injection Scanner" else self._adapt_event(event)
             event_type = record.get("event_type") if record else None
+            if local_counter and not record:
+                # Contradictory endpoints never reach the counter validator.
+                self._engine.reset_egress_coverage(details)
             if event_type in _TELEMETRY:
+                if event_type == "network_egress" and (overflow or not self._bus.integrity_enabled):
+                    # An overflow can interleave older priority records with a
+                    # retained suffix. Preserve independent peer observations,
+                    # but only start measuring on an intact authenticated poll.
+                    record["event_type"] = "network_connection"
                 if event_type == "dns_query":
                     record["domain"] = details.get("domain") or details.get("qname") or details.get("query_name")
                 for finding in self._engine.observe(record):

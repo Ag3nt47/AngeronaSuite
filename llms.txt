@@ -1,11 +1,31 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.17.5
+Version: 1.17.6
 Date: 2026-12-30
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.17.5 — File evidence, encrypted transfers and local STOP controls)
+## LATEST (v1.17.6 — Local transfer policy review and ordered access evidence)
+
+- Read docs/releases/v1.17.6.md and analysis/validation-1.17.6/README.md.
+  Keep offline policy results separate from SpywareGuard detections.
+  Preserve exclusions, missed detections, false positives and unmeasured
+  cases. Keep earlier results attached to the versions that produced them.
+- Flow Dashboard → Parity & Interop → Network evidence import → Review
+  encrypted transfers… compares an independent local policy with paired
+  Zeek conn.log and ssl.log JSONL or normalized completed flows. Check
+  reviewed, unmatched and out-of-scope counts before drawing conclusions.
+  Treat log contents as untrusted. Keep raw evidence private.
+- Recent signed local Sysmon events can corroborate a Zeek connection.
+  Keep unavailable or ambiguous matches explicit. A match cannot attest
+  to the transferred content. Imported logs grant no trust or response
+  authority. The review performs no capture, decryption or containment.
+- SpywareGuard's ordered access check uses cumulative encrypted process
+  counters before and after observed unauthorized access. Missing evidence
+  breaks the sequence. Never assign process-wide bytes to the last peer
+  or infer encryption from a port number.
+
+## PREVIOUS (v1.17.5 — File evidence, encrypted transfers and local STOP controls)
 
 - Read docs/releases/v1.17.5.md and analysis/validation-1.17.5/README.md.
   Report each independent blind replay separately. Keep misses, false

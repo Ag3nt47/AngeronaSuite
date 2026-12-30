@@ -400,6 +400,25 @@ class LocalOperationsCenter:
         )
         return result
 
+    def review_encrypted_flows(
+        self, policy_path: Path, flows_path: Path, *, tls_path: Path | None = None,
+    ) -> dict[str, Any]:
+        """Review selected captures without importing them or granting enforcement."""
+        from angerona.core.transfer_review import review_files
+        source = "zeek" if tls_path is not None else "normalized"
+        try:
+            report = review_files(policy_path, flows_path, tls_path=tls_path,
+                                  manager=self.manager, clock=self._clock)
+        except (OSError, ValueError, RecursionError, OverflowError):
+            self._append_audit("interop.transfer-review", f"transfers/{source}",
+                               result="failure", decision="denied")
+            raise ValueError("Transfer review incomplete. Check local files, schema, "
+                             "record limits and duplicate identities.") from None
+        self._append_audit("interop.transfer-review", f"transfers/{source}",
+                           details={key: value for key, value in report.items() if key != "violations"}
+                           | {"violation_count": len(report["violations"])})
+        return report
+
     def run_osquery_snapshot(self, template_id: str) -> dict[str, Any]:
         """Run and retain one fixed read-only endpoint snapshot."""
         if self.evidence_store is None:

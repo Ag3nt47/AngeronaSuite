@@ -35,9 +35,9 @@ or a byte count. The stock connection inventory supplies neither. A local
 adapter must report explicit encryption and cumulative outbound bytes with
 a PID, process creation time and ordered timestamps.
 
-The rate rule needs six completed intervals. A single spike needs at least
+The original rate rule needs six completed intervals. A single spike needs at least
 5 MiB, at least 1 MiB/s and more than eight times the baseline (1 KiB/s
-floor). For smaller transfers, SpywareGuard requires separate evidence of an
+floor). The sensitive-access profile also requires evidence of an
 unauthorized sensitive API access or credential or browser-profile read by
 that same process. It counts only full intervals after the access. The
 5 MiB total must arrive within 120 seconds, either in a fast burst or over
@@ -52,9 +52,20 @@ same 1 KiB/s baseline floor. The flag `authorized=false` is an observation
 from the collector. Explicitly failed, blocked or denied attempts cannot
 supply transfer context.
 
-Missing counters, loss of explicit encryption, rollback or a long sampling
-gap restart warmup. These checks cannot
-determine which bytes left the device.
+The **ordered access** check can raise a medium-severity review while the
+ordinary rate baseline is warming. It needs one complete, explicitly timed
+interval before the unauthorized file or API read. The first complete poll
+strictly after the read supplies the starting count. No bytes from the
+interval spanning the read count. Within 120 seconds, the increase must
+reach 256 KiB and average more than eight times the frozen baseline
+(1 KiB/s floor). Idle time counts. Two intervals must show increases,
+or one after two eligible reads at distinct times within 30 seconds.
+
+Loss of explicit encryption, invalid counters, rollback and long sampling
+gaps restart warmup. A bus overflow clears the baselines and measurement
+resumes on an intact authenticated poll. Process totals cannot identify
+a peer or the contents of a transfer. The [separate policy review](../analysis/validation-1.17.6/README.md#review-a-zeek-capture)
+uses completed flows and never feeds imported data into the detector.
 
 For completed flows with known peers and independently reviewed transfer
 limits, see the [offline policy check](../analysis/validation-1.17.5/README.md#offline-policy-check).

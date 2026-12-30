@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QSplitter,
@@ -80,6 +81,162 @@ def _plain(value: Any, limit: int = 500) -> str:
     else:
         rendered = str(value)
     return rendered[:limit]
+
+
+def _transfer_summary(report: dict, *, zeek: bool) -> str:
+    """Show only counts and bounded references into the operator's own file."""
+    status = {
+        "review": "Review required",
+        "within_policy": "Within policy for the reviewed flows only",
+        "unmeasured": "Unmeasured — no eligible flows reviewed",
+    }[report["status"]]
+    violations = report["violations"]
+    lines = [
+        f"{status}  ·  Policy violations {len(violations)}",
+        f"Total flows {report['total']}  ·  Reviewed {report['reviewed']}  ·  "
+        f"Ineligible {report['ineligible']}  ·  Out of scope {report['out_of_scope']}",
+    ]
+    if zeek:
+        lines.append(
+            f"Without an eligible TLS pair  ·  conn.log {report['unmatched']}  ·  "
+            f"ssl.log {report['unmatched_tls']}"
+        )
+        native = {
+            "unavailable": "matching unavailable",
+            "unmatched": "no exact match",
+            "matched": "exact matches only",
+            "ambiguous": "ambiguous matches excluded",
+        }[report["native_status"]]
+        lines.append(
+            f"Matches to signed local process observations {report['native_matches']}  ·  {native}"
+        )
+    else:
+        lines.append("Process matching unavailable for normalized flows.")
+    if violations:
+        preview = violations[:20]
+        source = "conn.log" if zeek else "Flow file"
+        lines.extend(("", f"{source} lines  ·  showing {len(preview)} of {len(violations)}"))
+        reasons = {
+            "outside_grant": "Destination or port outside the grant",
+            "over_budget": "Rolling byte limit exceeded",
+        }
+        for row in preview:
+            lines.append(f"Line {row['line']}  ·  {reasons[row['reason']]}")
+    return "\n".join(lines)
+
+
+class _TransferReviewDialog(QDialog):
+    """Modeless, local file selection for a single completed-flow review."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Review encrypted transfers")
+        self.resize(610, 450)
+        root = QVBoxLayout(self)
+        self.inputs = QWidget()
+        form = QFormLayout(self.inputs)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.source = QComboBox()
+        self.source.addItem("Zeek JSON logs", "zeek")
+        self.source.addItem("Normalized completed flows (JSONL)", "normalized")
+        form.addRow("Input format", self.source)
+        self.instructions = QLabel()
+        self.instructions.setWordWrap(True)
+        form.addRow(self.instructions)
+        self.policy = QLineEdit()
+        self.policy.setPlaceholderText("angerona.transfer-policy.v1 (JSON)")
+        self.flows = QLineEdit()
+        self.tls = QLineEdit()
+        self.flow_button = QPushButton()
+        for button, field in (
+            (QPushButton("Choose policy…"), self.policy),
+            (self.flow_button, self.flows),
+            (QPushButton("Choose ssl.log…"), self.tls),
+        ):
+            field.setReadOnly(True)
+            button.clicked.connect(lambda _checked=False, target=field: self._choose(target))
+            form.addRow(button, field)
+        root.addWidget(self.inputs)
+        note = QLabel(
+            "Read-only local review. Angerona records an audit summary. "
+            "Policy violations do not establish intent or authorize a response."
+        )
+        note.setWordWrap(True)
+        root.addWidget(note)
+        self.result = QPlainTextEdit()
+        self.result.setReadOnly(True)
+        self.result.setPlaceholderText("Choose the required files, then select Review.")
+        root.addWidget(self.result, 1)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        self.run = QPushButton("Review")
+        actions.addWidget(self.run)
+        close = QPushButton("Close")
+        close.clicked.connect(self.close)
+        actions.addWidget(close)
+        root.addLayout(actions)
+        self.source.currentIndexChanged.connect(self._source_changed)
+        self.finished.connect(self._reset)
+        self._source_changed()
+
+    def _source_changed(self) -> None:
+        zeek = self.source.currentData() == "zeek"
+        self.inputs.layout().setRowVisible(self.tls, zeek)
+        self.flow_button.setText("Choose conn.log…" if zeek else "Choose flows…")
+        self.instructions.setText(
+            "Choose a local policy and Zeek conn.log and ssl.log from the same capture. "
+            "Use one JSON object per line."
+            if zeek else
+            "Choose a local policy and time-ordered completed flows with explicit "
+            "encryption and sent-byte counts. Use one JSON object per line."
+        )
+        self.flows.clear()
+        self.tls.clear()
+        self._selection_changed()
+
+    def _reset(self) -> None:
+        self.policy.clear()
+        self._source_changed()
+
+    def _choose(self, field: QLineEdit) -> None:
+        if field is self.policy:
+            title, filters = "Choose transfer policy", "JSON (*.json)"
+        elif self.source.currentData() == "zeek":
+            title = "Choose Zeek " + ("ssl.log" if field is self.tls else "conn.log")
+            filters = "Zeek JSON logs (*.log *.jsonl *.json)"
+        else:
+            title, filters = "Choose completed flows", "JSON Lines (*.jsonl)"
+        path, _ = QFileDialog.getOpenFileName(
+            self, title, "", filters + ";;All files (*)", "",
+            QFileDialog.Option.ReadOnly | QFileDialog.Option.DontResolveSymlinks,
+        )
+        if path:
+            field.setText(path)
+            self._selection_changed()
+
+    def _selection_changed(self) -> None:
+        self.result.clear()
+        self.run.setEnabled(bool(
+            self.policy.text() and self.flows.text()
+            and (self.source.currentData() != "zeek" or self.tls.text())
+        ))
+
+    def begin_review(self) -> tuple[Path, Path, Path | None]:
+        self.inputs.setEnabled(False)
+        self.run.setEnabled(False)
+        self.result.setPlainText("Reviewing local files…")
+        tls = Path(self.tls.text()) if self.source.currentData() == "zeek" else None
+        return Path(self.policy.text()), Path(self.flows.text()), tls
+
+    def finish_review(self, summary: str | None, error: str) -> None:
+        self.inputs.setEnabled(True)
+        self._selection_changed()
+        if self.isVisible():
+            # File and parser exceptions can contain private paths or capture content.
+            self.result.setPlainText(
+                "Review incomplete. Check the policy, file format, order and size limits, "
+                "then retry when local actions are available." if error else summary
+            )
 
 
 class RadialMetricCard(QWidget):
@@ -725,6 +882,14 @@ class OperationsCenterDialog(QDialog):
         self.interop_result.setWordWrap(True)
         self.interop_result.setStyleSheet("color:#8ea5bf")
         ingest_box.addWidget(self.interop_result)
+        self.transfer_review = _TransferReviewDialog(self)
+        self.transfer_review.run.clicked.connect(self._review_encrypted_flows)
+        self.finished.connect(self.transfer_review.close)
+        self.transfer_button = QPushButton("Review encrypted transfers…")
+        self.transfer_button.clicked.connect(self.transfer_review.show)
+        self.transfer_button.clicked.connect(self.transfer_review.raise_)
+        self.transfer_button.clicked.connect(self.transfer_review.activateWindow)
+        ingest_box.addWidget(self.transfer_button)
         ingest_box.addStretch()
         split.addWidget(ingest)
 
@@ -789,6 +954,8 @@ class OperationsCenterDialog(QDialog):
             self._activities.finish(self._local_task_handles.pop(name, None))
             finish_loading(self._task_loading.pop(name, None))
             self.busy.setText("Action launch failed; its exact native owner is retained because retirement is unproved.")
+            if name == "transfer-review":
+                self.transfer_review.result.setPlainText(self.busy.text())
 
     def _task_retired(self):
         worker = self.sender()
@@ -802,6 +969,12 @@ class OperationsCenterDialog(QDialog):
         finish_loading(self._task_loading.pop(name, None))
         self.busy.setText(
             "Working locally: " + ", ".join(sorted(self._tasks)) if self._tasks else "")
+        if name == "transfer-review":
+            self.transfer_button.setEnabled(True)
+            self.transfer_review.finish_review(result, error)
+            if not error:
+                self.refresh_all()
+            return
         if error:
             notice = getattr(self, "_task_notice", None)
             if notice is None:
@@ -995,6 +1168,18 @@ class OperationsCenterDialog(QDialog):
             "interop-import",
             lambda: self.service.import_security_evidence(Path(name), format_name),
         )
+
+    def _review_encrypted_flows(self) -> None:
+        # Capture values on Qt. Only the service and immutable paths cross to the worker.
+        service = self.service
+        policy, flows, tls = self.transfer_review.begin_review()
+        self.transfer_button.setEnabled(False)
+
+        def review() -> str:
+            report = service.review_encrypted_flows(policy, flows, tls_path=tls)
+            return _transfer_summary(report, zeek=tls is not None)
+
+        self._run_task("transfer-review", review)
 
     def _run_osquery_snapshot(self) -> None:
         template_id = str(self.osquery_template.currentData() or "")

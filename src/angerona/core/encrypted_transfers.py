@@ -81,6 +81,11 @@ def review_transfers(policy, events):
     The rolling budget is per individual sender and grant across all its peers.
     Only input row numbers are returned to locate evidence in the private capture.
     """
+    return _review_transfers(policy, events)
+
+
+def _review_transfers(policy, events, *, ticks_per_second=1, reviewed_lines=None):
+    """Also support subsecond log timestamps without truncating window boundaries."""
     rules = _policy(policy)
     seen = set()
     history = deque()
@@ -112,11 +117,13 @@ def review_transfers(policy, events):
             counts["out_of_scope"] += 1
             continue
         counts["reviewed"] += 1
+        if reviewed_lines is not None:
+            reviewed_lines.append(line)
         grant = next((g for g in grants if g.port == port and peer in g.destination), None)
         if grant is None:
             violations.append({"line": line, "reason": "outside_grant"})
             continue
-        while history and history[0][0] <= ts - WINDOW:
+        while history and history[0][0] <= ts - WINDOW * ticks_per_second:
             _, old_key, amount = history.popleft()
             totals[old_key] -= amount
             if not totals[old_key]:

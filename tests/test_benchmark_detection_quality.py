@@ -165,21 +165,29 @@ def test_first_pass_is_preserved_separately_from_the_revised_egress_rule():
         assert len(r["excluded_overlap"]) == 50
 
 
-@pytest.mark.parametrize("paired,expected", [(False, (18, 5, 4588)), (True, (0, 0, 2331))])
-def test_transfer_context_replays_exactly_without_new_false_alarms(paired, expected):
+@pytest.mark.parametrize("name,previous,current,fp,events", [
+    ("access", 18, 30, 5, 4588), ("paired", 0, 8, 0, 2331), ("holdout", 0, 23, 1, 4433),
+])
+def test_transfer_context_replays_exactly_without_new_false_alarms(name, previous, current, fp, events):
     from tools.benchmark_transfer_context import benchmark
-    name = "paired" if paired else "access"
-    report = benchmark(paired=paired)
-    assert report == json.loads((bench.LATEST / f"{name}-1.17.5.json").read_text(encoding="utf-8"))
-    assert (report["tp"], report["fp"], report["events"]) == expected
-    before = json.loads((bench.LATEST / f"{name}-1.17.4.json").read_text(encoding="utf-8"))
-    assert report["cases_sha256_lf"] == before["cases_sha256_lf"]
-    cases = (bench.LATEST / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()
+    folder = bench.ROOT / "analysis/validation-1.17.6/detection"
+    base = folder if name == "holdout" else bench.LATEST
+    report = benchmark(paired=name == "paired", holdout=name == "holdout")
+    assert report == json.loads((folder / f"{name}-1.17.6.json").read_text(encoding="utf-8"))
+    assert (report["tp"], report["fp"], report["events"]) == (current, fp, events)
+    assert report.get("duplicate_events", 0) == int(name == "holdout")
+    before = json.loads((base / f"{name}-1.17.5.json").read_text(encoding="utf-8"))
+    assert (before["tp"], before["fp"], before["events"]) == (previous, fp, events)
+    versions = [before, report]
+    if name != "holdout":
+        versions.insert(0, json.loads((base / f"{name}-1.17.4.json").read_text(encoding="utf-8")))
+    assert len({v["cases_sha256_lf"] for v in versions}) == 1
+    assert all(v["predictions"].keys() == report["predictions"].keys() for v in versions)
+    cases = (base / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()
     for case in map(json.loads, cases):
-        old = before["predictions"][case["id"]]
-        new = report["predictions"][case["id"]]
-        if old != new:
-            assert new and case["positive"]
+        decisions = [v["predictions"][case["id"]] for v in versions]
+        if len(set(decisions)) > 1:
+            assert case["positive"] and decisions == sorted(decisions)
 
 
 def test_readme_tracks_current_blind_totals_and_denominators():

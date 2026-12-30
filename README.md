@@ -15,7 +15,7 @@ platform and installation.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Source preview 1.17.5** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1175) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
+**Source preview 1.17.6** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1176) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
 
 <a id="see-angerona-in-action"></a>
 
@@ -68,7 +68,7 @@ and separate installation staging require additional space.
 | Task | Tools and coverage |
 | --- | --- |
 | Monitor a device | Follow processes, files, persistence, identity and removable media. [Check module health](#check-module-health) for gaps. |
-| Inspect the network | Review connections, protocol activity, wireless changes and beacon patterns using available sensors. |
+| Inspect the network | Review connections, beacon patterns and wireless changes. [Check encrypted transfers](analysis/validation-1.17.6/README.md#review-a-zeek-capture) against your local policy. |
 | Scan files and devices | Use Scan Center, YARA, memory checks, [SpywareGuard](docs/spyware-guard.md) and the [Mini Scanner companion](docs/mini-scanner.md). |
 | Investigate a case | Follow evidence through SentinelLens, MITRE ATT&CK, breach timelines and [after-action reports](docs/security-flow.md). |
 | Review a response | Use the SOAR queue for target-specific actions and available rollback. Managed lockdown requires installed authority. |
@@ -123,29 +123,50 @@ response authority and actual live coverage differ.
 
 </details>
 
-## What's new in 1.17.5
+## What's new in 1.17.6
 
-- **Under heavy load** Angerona spaces out routine scans and panel refreshes.
-  Live activity and response checks keep their usual schedule.
-- **To stop from the dashboard or tray**, check the box, choose **Unlock**
-  and press **Stop Angerona**. The [optional passphrase](docs/operator-review.md#lock-the-stop-controls)
-  adds a session lock. OS and supervisor controls remain available.
-- **Encrypted transfers** now show whether process counters are available.
-  Smaller transfers require evidence of recent unauthorized access
-  before triggering the new alerts. A separate [offline policy check](analysis/validation-1.17.5/README.md#offline-policy-check)
-  reviews destinations and byte limits in completed flows.
-- **Native file evidence** now has its own test. The report distinguishes
-  a signed file change from an inert simulation signature.
+- **Review encrypted transfers** in **Flow Dashboard → Parity & Interop**.
+  Choose a policy and a pair of Zeek JSON logs. See which connections
+  exceeded their byte budget or went outside the allowed destinations.
+  The review lists gaps and counts matches to signed local Sysmon events
+  when available. It never decrypts traffic or triggers a response.
+- **SpywareGuard** can flag a sustained increase in encrypted bytes after
+  the same process reads a file or uses an API without authorization.
+  It now breaks the calculation when telemetry is lost and keeps
+  process-wide totals separate from individual destinations.
 
-[Release notes](docs/releases/v1.17.5.md) · [Changelog](CHANGELOG.md) · [Updating from 1.17.2](docs/github-updates.md#moving-from-1172) · [Development status](#current-development-v1175)
+[Release notes](docs/releases/v1.17.6.md) · [Changelog](CHANGELOG.md) · [Updating](docs/github-updates.md) · [Development status](#current-development-v1176)
 
 ## Measured results
 
-### Blind detection on 1.17.5
+### Encrypted transfers on 1.17.6
 
-**48.32% recall, zero new false alarms.** Both 1.17.4 and 1.17.5 caught
-72 of 149 positive cases and flagged none of 173 controls in the
-[fresh synthetic replay](analysis/validation-1.17.5/detection/independent-1.17.5.json).
+**23 of 100 detected on a fresh blind replay, up from 0.** Both versions
+flagged the same one benign sequence. The new rule still missed **77**.
+These synthetic cases include process counters and access history.
+The detector never sees the labels. Live Windows detection is unmeasured.
+
+| Transfer sequences | 1.17.5 detected | 1.17.6 detected | 1.17.6 missed | False alarms in each version |
+| --- | ---: | ---: | ---: | ---: |
+| [Fresh blind set](analysis/validation-1.17.6/detection/holdout-1.17.6.json) | 0/100 | **23/100** | 77 | 1/100 |
+| [Published access set](analysis/validation-1.17.6/detection/access-1.17.6.json) | 18/64 | 30/64 | 34 | 5/64 |
+| [Published paired set](analysis/validation-1.17.6/detection/paired-1.17.6.json) | 0/60 | 8/60 | 52 | 0/60 |
+
+The [case-by-case comparison](analysis/validation-1.17.6/README.md)
+shows no lost detections or new false alarms on these sets. Flagging
+every post-access increase would catch 91 positives and flag 20 controls.
+[See the 77 misses](analysis/validation-1.17.6/README.md#why-77-cases-were-missed).
+
+The separate policy checker reproduced all 160 earlier decisions across
+2,466 synthetic flows converted to paired Zeek logs. That test supplied
+the network policy. A [mock Windows record](tests/test_sysmon_network_xml.py)
+also reached the reviewer through the signed local bus.
+
+### Three-family replay on 1.17.6
+
+**48.32% recall, zero new false alarms.** 1.17.6 reproduced the 1.17.4 and
+1.17.5 results with 72 of 149 positives and none of 173 controls flagged
+on the [previously published blind set](analysis/validation-1.17.5/detection/independent-1.17.5.json).
 The goal of exceeding 90% remains open. With only time and volume, the
 detector missed all 60 unauthorized encrypted transfers.
 
@@ -157,13 +178,13 @@ detector missed all 60 unauthorized encrypted transfers.
 | **All non-overlapping cases** | **72/149** | **77** | **0/173** |
 
 The [full 360-case replay](analysis/validation-1.17.5/detection/all-independent-1.17.5.json)
-includes 38 repeated inputs. Both versions scored 100/180 with 0/180 false
+includes 38 repeated inputs. All three versions scored 100/180 with 0/180 false
 alarms. An earlier candidate caught five more transfers and flagged five
 more benign transfers on a different set. We rejected that change.
 [Paired results and rerun instructions](analysis/validation-1.17.5/README.md)
 include the failed experiment.
 
-### What extra evidence changes
+### What extra evidence changed on 1.17.5
 
 - **Process access history.** In a [development replay](analysis/validation-1.17.5/detection/access-1.17.5.json),
   transfer hits rose from 7/64 to 18/64 with 5/64 false alarms in each version.
@@ -191,7 +212,11 @@ dashboard views refreshed 10 times instead of 30 in a simulated minute
 of high CPU. Live activity and response receipts still refreshed 30 times.
 Host CPU and memory savings and resistance to freezes remain unmeasured.
 
-### Red Team validation on 1.17.4
+### Red Team validation
+
+The [1.17.5 Windows campaign check](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52788724283/job/163396323734#step:9:1) also passed.
+Its two-cycle test requires 50/50 simulation validations and verified
+responses. The complete breakdown below is from 1.17.4.
 
 **Windows two-cycle simulation passed all 50 checks.** The
 [Windows CI campaign step](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52775645102/job/163351384968#step:9:1)
@@ -406,20 +431,36 @@ Wi-Fi approval requires a current connected observation with the network name,
 access point, authentication and cipher. If collection fails, refresh the
 observation before approving.
 
-## Current development: v1.17.5
+## Current development: v1.17.6
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.5.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.6.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.17.5.md) and
+The [current source companion](docs/releases/v1.17.6.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
 <details>
-<summary>Earlier updates from 1.17.4 through 1.15.1</summary>
+<summary>Earlier updates from 1.17.5 through 1.15.1</summary>
+
+## What's new in 1.17.5
+
+- **Under heavy load** Angerona spaces out routine scans and panel refreshes.
+  Live activity and response checks keep their usual schedule.
+- **To stop from the dashboard or tray**, check the box, choose **Unlock**
+  and press **Stop Angerona**. The [optional passphrase](docs/operator-review.md#lock-the-stop-controls)
+  adds a session lock. OS and supervisor controls remain available.
+- **Encrypted transfers** now show whether process counters are available.
+  Smaller transfers require evidence of recent unauthorized access
+  before triggering the new alerts. A separate [offline policy check](analysis/validation-1.17.5/README.md#offline-policy-check)
+  reviews destinations and byte limits in completed flows.
+- **Native file evidence** now has its own test. The report distinguishes
+  a signed file change from an inert simulation signature.
+
+[Release notes](docs/releases/v1.17.5.md) · [Changelog](CHANGELOG.md) · [Updating from 1.17.2](docs/github-updates.md#moving-from-1172)
 
 ## What's new in 1.17.4
 

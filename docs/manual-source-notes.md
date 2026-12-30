@@ -1,3 +1,37 @@
+**1.17.6 homelab update · December 30, 2026**
+
+To check completed transfers against your network policy, open **Flow
+Dashboard → Parity & Interop → Network evidence import → Review encrypted
+transfers…**.
+
+1. Choose **Zeek JSON logs**. Select a separate `angerona.transfer-policy.v1`
+   policy file, then `conn.log` and `ssl.log` from the same capture. Each
+   log needs one JSON object per line. For an existing file of time-ordered
+   flows, choose **Normalized completed flows (JSONL)** instead.
+2. Select **Review**. For each flagged line in `conn.log` or the normalized
+   flow file, check the destination, port and sender’s five-minute byte
+   budget. The dashboard shows up to 20 flagged lines. To list them all
+   for a Zeek capture, run
+   `python tools/review_encrypted_transfers.py policy.json conn.log --zeek-tls ssl.log`
+   from the repository root.
+3. Check how many flows qualified. **Unmeasured** means none did.
+   **Within policy** applies only to the reviewed flows. A connection
+   without a matching TLS record remains outside the verdict.
+
+For Zeek logs, the dashboard can also match connections to recent signed
+local Sysmon observations when available. A match adds context about the
+connection. It cannot identify the contents of a transfer or establish
+intent. The dashboard saves a local audit summary. The review leaves the
+files unchanged, captures no traffic, decrypts no payloads and takes no
+containment action.
+
+Separately, [SpywareGuard](spyware-guard.md#encrypted-transfers) can flag
+a rise in encrypted outbound bytes after a collector reports unauthorized
+access by the same process. The new check compares the rate before access
+with complete intervals after it. Missing counter or encryption evidence
+breaks the sequence. Check for gaps before interpreting a quiet period.
+See the [1.17.6 validation notes](../analysis/validation-1.17.6/README.md).
+
 **1.17.5 homelab update · December 30, 2026**
 
 To exit from dashboard **STOP** or tray **Quit**, check the confirmation

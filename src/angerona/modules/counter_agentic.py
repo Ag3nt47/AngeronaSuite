@@ -7,7 +7,6 @@ possible command-and-control separately. The inference-port watch is independent
 from __future__ import annotations
 
 from collections import OrderedDict, deque
-from datetime import datetime, timezone
 from ipaddress import ip_address
 import math
 import re
@@ -21,6 +20,7 @@ try:
 except Exception:  # pragma: no cover
     psutil = None
 
+from angerona.core.sysmon_fields import _event_utc, _guid, _positive_int
 from angerona.core.eventbus import is_remote_observe_only
 from angerona.core.module_base import BaseModule, Severity
 from angerona.core.url_policy import normalize_local_service_base
@@ -53,8 +53,6 @@ _PROCESS_MODULES = frozenset((
     "ETW Real-Time Process Sensor", "ETW Core Listener", "Process Monitor",
 ))
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
-_GUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z", re.I | re.ASCII)
-_UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?\Z")
 _DISCOVERY = re.compile(
     r"(?<![\w.-])(?:whoami|systeminfo|get-process|get-childitem|tasklist|ipconfig|quser|wmic|"
     r"arp|dir|ls)(?:\.exe)?(?![\w.-])", re.I | re.ASCII,
@@ -66,33 +64,11 @@ _ACTION = re.compile(
 )
 
 
-def _positive_int(value, maximum):
-    if type(value) is str and 0 < len(value) <= 10 and value.isascii() and value.isdecimal():
-        value = int(value)
-    return value if type(value) is int and 0 < value <= maximum else None
-
-
-def _guid(value):
-    if type(value) is not str or len(value) not in (36, 38):
-        return None
-    value = value[1:-1] if value.startswith("{") and value.endswith("}") else value
-    return value.lower() if _GUID.fullmatch(value) and value != "00000000-0000-0000-0000-000000000000" else None
-
-
 def _phase_tags(command):
     if type(command) is not str or len(command) > 8192:
         return ()
     return tuple(name for name, pattern in (("discovery", _DISCOVERY), ("action", _ACTION))
                  if pattern.search(command))
-
-
-def _event_utc(value):
-    if type(value) is not str or len(value) > 26 or not _UTC.fullmatch(value):
-        return None
-    try:
-        return datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp()
-    except (OSError, OverflowError, ValueError):
-        return None
 
 
 @dataclass(frozen=True, slots=True)

@@ -25,8 +25,11 @@ import hmac
 import json
 import math
 import os
+import re
 import time
 import uuid
+from contextlib import ExitStack
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -78,6 +81,8 @@ _EVTLOG_SEQ_FWD = 0x0001 | 0x0004   # EVENTLOG_SEQUENTIAL_READ | EVENTLOG_FORWAR
 _EVTLOG_SEEK_FWD = 0x0002 | 0x0004  # EVENTLOG_SEEK_READ | EVENTLOG_FORWARDS_READ
 _SYSMON_CHANNEL = "Microsoft-Windows-Sysmon/Operational"
 _SYSMON_PROVIDER = "Microsoft-Windows-Sysmon"
+_SYSMON_PROVIDER_GUID = "{5770385f-c22a-43e0-bf4c-06f5698ffbd9}"
+_NETWORK_NEXT_TIMEOUT_MS = 100
 _CURSOR_SCHEMA = 3
 _MAX_CURSOR_BYTES = 4096
 _CURSOR_SIG_FIELD = "_angerona_hmac"
@@ -86,6 +91,73 @@ _EMPTY_DIGEST = "0" * 64
 
 # XML namespace Sysmon uses in its event payloads
 _NS = "http://schemas.microsoft.com/win/2004/08/events/event"
+
+
+class _ReplayDeferred(Exception):
+    """Leave an unfinished record for the next bounded poll."""
+
+
+class _NetworkPoll(ExitStack):
+    """Own at most one independent classic anchor reader for this replay."""
+
+    def __init__(self, api, deadline: float):
+        super().__init__()
+        self.api = api
+        self.deadline = deadline
+        self._check = None
+
+    def verifier(self):
+        if self._check is None:
+            self._check = self.api.OpenEventLog(None, _SYSMON_CHANNEL)
+            self.callback(self.api.CloseEventLog, self._check)
+        return self._check
+
+
+def _network_event_data(xml: str, record: object) -> ET.Element:
+    """Bind the rendered event to the exact classic record that owns the cursor."""
+    if type(xml) is not str or not 0 < len(xml) <= _MAX_EVENT_XML_CHARS:
+        raise ValueError("invalid rendered event size")
+    root = ET.fromstring(xml, forbid_dtd=True)
+    ns = f"{{{_NS}}}"
+    if root.tag != ns + "Event":
+        raise ValueError("unexpected event root")
+    # Require one direct child per identity field. Never let a nested Data
+    # element elsewhere in the document override the verified payload.
+    system, = root.findall(ns + "System")
+    provider, = system.findall(ns + "Provider")
+    channel, = system.findall(ns + "Channel")
+    number, = system.findall(ns + "EventRecordID")
+    eid, = system.findall(ns + "EventID")
+    created, = system.findall(ns + "TimeCreated")
+    computer, = system.findall(ns + "Computer")
+    if (provider.get("Name") != _SYSMON_PROVIDER
+            or provider.get("Guid", "").lower() != _SYSMON_PROVIDER_GUID
+            or channel.text != _SYSMON_CHANNEL or number.text != str(record.RecordNumber)
+            or eid.text != "3" or not computer.text or computer.text != record.ComputerName
+            or any(len(node) for node in (provider, channel, number, eid, created, computer))):
+        raise ValueError("rendered event identity mismatch")
+    # EVENTLOGRECORD.TimeGenerated has only whole-second precision. The
+    # provider's UtcTime describes the connection and may precede logging.
+    stamp = created.get("SystemTime", "")
+    if (not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z",
+                         stamp)
+            or datetime.fromisoformat(stamp[:19] + "+00:00")
+            != record.TimeGenerated.astimezone(timezone.utc)):
+        raise ValueError("rendered event timestamp mismatch")
+    data, = root.findall(ns + "EventData")
+    if len(data) != len(record.StringInserts):
+        raise ValueError("rendered event field count mismatch")
+    names = set()
+    for node, original in zip(data, record.StringInserts):
+        name = node.get("Name")
+        if (node.tag != ns + "Data" or len(node) or not name or name in names
+                or (node.text or "") != original):
+            raise ValueError("rendered event field mismatch")
+        names.add(name)
+    if not {"UtcTime", "ProcessGuid", "ProcessId", "Image", "Protocol", "Initiated",
+            "SourceIp", "SourcePort", "DestinationIp", "DestinationPort"} <= names:
+        raise ValueError("incomplete network event")
+    return data
 
 
 def _extract_field(root: ET.Element, name: str) -> str:
@@ -354,6 +426,7 @@ class SysmonListenerModule(BaseModule):
         self._continuity_evidence: dict[str, object] = {}
         self._using_fallback = False
         self._evtlog_handle = None   # win32evtlog handle, if available
+        self._network_poll: _NetworkPoll | None = None
         self._seen_pids: set[int] = set()   # for psutil fallback dedup
         self._collection_session = uuid.uuid4().hex
         self._collection_cache = self._collection_state("unavailable", False, "native channel not started")
@@ -782,7 +855,10 @@ class SysmonListenerModule(BaseModule):
             if number != next_expected:
                 observed_gap = number
                 break
-            self._process_record(record)
+            try:
+                self._process_record(record)
+            except _ReplayDeferred:
+                break
             last = number
             last_record = record
             next_expected += 1
@@ -1033,6 +1109,16 @@ class SysmonListenerModule(BaseModule):
             return
         maximum = min(newest, cursor + self._MAX_RECORDS_PER_POLL)
         deadline = time.monotonic() + self._REPLAY_BUDGET_SECONDS
+        with _NetworkPoll(backend, deadline) as poll:
+            self._network_poll = poll
+            try:
+                self._drain_replay(backend, desired, newest, maximum, deadline)
+            finally:
+                self._network_poll = None
+
+    def _drain_replay(
+        self, backend: object, desired: int, newest: int, maximum: int, deadline: float
+    ) -> None:
         records = backend.ReadEventLog(
             self._evtlog_handle, _EVTLOG_SEEK_FWD, desired
         )
@@ -1213,6 +1299,66 @@ class SysmonListenerModule(BaseModule):
         self.emit("Sysmon record could not be verified or decoded; telemetry is unavailable.",
                   Severity.MEDIUM, **details)
 
+    def _read_network_event(self, rec: object, generation: str) -> ET.Element:
+        """Render one positional EID 3 without seeking the replay handle."""
+        channel = self._channel_generation
+        if (self._evtlog_handle is None or self._using_fallback or not generation or not channel
+                or channel["state"] != "observed" or channel["oldest_record_number"] < 1
+                or rec.SourceName != _SYSMON_PROVIDER or rec.EventID != 3
+                or type(rec.RecordNumber) is not int
+                or not channel["oldest_record_number"] <= rec.RecordNumber <= 0xFFFFFFFF
+                or not isinstance(rec.TimeGenerated, datetime)
+                or type(rec.StringInserts) not in (tuple, list)
+                or not 1 < len(rec.StringInserts) <= 64
+                or any(type(item) is not str for item in rec.StringInserts)
+                or sum(map(len, rec.StringInserts)) > _MAX_EVENT_XML_CHARS):
+            raise ValueError("unverified network record")
+
+        expression = (f"*[System[EventRecordID={rec.RecordNumber} and EventID=3 "
+                      f"and Provider[@Name='{_SYSMON_PROVIDER}']]]")
+        with ExitStack() as owned:
+            poll = self._network_poll
+            if poll is None:
+                raise ValueError("no active native poll")
+            api = poll.api
+
+            def remaining_ms() -> int:
+                remaining = poll.deadline - time.monotonic()
+                if self.stopping or remaining <= 0:
+                    raise _ReplayDeferred
+                return min(_NETWORK_NEXT_TIMEOUT_MS, int(remaining * 1000))
+
+            remaining_ms()
+            query = api.EvtQuery(_SYSMON_CHANNEL,
+                                 api.EvtQueryChannelPath | api.EvtQueryForwardDirection,
+                                 expression)
+            owned.callback(query.Close)
+            events = api.EvtNext(query, 1, remaining_ms(), 0)
+            for event in events:
+                owned.callback(event.Close)
+            remaining_ms()
+            event, = events
+            data = _network_event_data(api.EvtRender(event, api.EvtRenderEventXml), rec)
+
+            # A clear/refill can reuse a record ID while the modern query is
+            # in flight. Verify the oldest retained anchor on a separate handle
+            # so the next sequential classic read is still positioned correctly.
+            remaining_ms()
+            check = poll.verifier()
+            remaining_ms()
+            oldest = api.GetOldestEventLogRecord(check)
+            if oldest != channel["oldest_record_number"]:
+                raise ValueError("channel rolled during render")
+            remaining_ms()
+            first = api.ReadEventLog(check, _EVTLOG_SEEK_FWD, oldest, 65536)[0]
+            if (not self._verified_provider(first) or first.RecordNumber != oldest
+                    or self._record_digest(first) != channel["oldest_record_anchor"]):
+                raise ValueError("channel generation changed during render")
+        remaining_ms()
+        if self._using_fallback or generation != self._collection_generation():
+            raise ValueError("collection session changed during render")
+        return data
+
     def _process_record(self, rec: object) -> None:
         """Verify native provider identity before assigning any Sysmon meaning."""
         if not self._verified_provider(rec):
@@ -1227,21 +1373,35 @@ class SysmonListenerModule(BaseModule):
         if eid not in _EID_MAP:
             return
         label, tags, severity = _EID_MAP[eid]
-        xml_str = None
         try:
-            inserts = rec.StringInserts
-            if inserts:
-                xml_str = inserts[0] if isinstance(inserts[0], str) else None
-        except Exception:
-            pass
-        if not xml_str:
-            self._reject_sensor_record("XmlMissing", eid=eid, observed_severity=severity)
-            return
-        if len(xml_str) > _MAX_EVENT_XML_CHARS:
-            self._reject_sensor_record("XmlOversized", eid=eid, observed_severity=severity)
-            return
-        try:
-            root = ET.fromstring(xml_str)
+            if eid == 3 and (self._evtlog_handle is not None or self._network_poll is not None):
+                # A positional rule name can itself look like XML. Never parse
+                # it as a fallback when verification of a native record fails.
+                try:
+                    root = self._read_network_event(rec, generation)
+                except _ReplayDeferred:
+                    raise
+                except Exception:
+                    poll = self._network_poll
+                    if poll is not None and (self.stopping or time.monotonic() >= poll.deadline):
+                        raise _ReplayDeferred from None
+                    self._reject_sensor_record("NetworkXmlUnverified", eid=eid, observed_severity=severity)
+                    return
+            else:
+                xml_str = None
+                try:
+                    inserts = rec.StringInserts
+                    if inserts and (eid != 3 or len(inserts) == 1):
+                        xml_str = inserts[0] if isinstance(inserts[0], str) else None
+                except Exception:
+                    pass
+                if not xml_str:
+                    self._reject_sensor_record("XmlMissing", eid=eid, observed_severity=severity)
+                    return
+                if len(xml_str) > _MAX_EVENT_XML_CHARS:
+                    self._reject_sensor_record("XmlOversized", eid=eid, observed_severity=severity)
+                    return
+                root = ET.fromstring(xml_str)
             msg = _build_message(eid, root)
             details = _build_details(eid, root, label, tags)
             details["sensor_source"] = "sysmon-native"
