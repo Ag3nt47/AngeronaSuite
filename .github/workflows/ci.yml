@@ -31,11 +31,24 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           ANGERONA_PUBLIC_REPOSITORY: ${{ github.repository }}
-        run: >-
-          python tools/verify_published_readme_assets.py
-          --repository "$ANGERONA_PUBLIC_REPOSITORY"
-          --ref main
-          --attempts 5
+        shell: bash
+        run: |
+          # Closely spaced pushes can leave the raw main URL serving the
+          # preceding README. Retry only that mismatch, always against HEAD.
+          for delay in 0 30 90 180; do
+            if (( delay )); then sleep "$delay"; fi
+            if output=$(python tools/verify_published_readme_assets.py \
+                --repository "$ANGERONA_PUBLIC_REPOSITORY" \
+                --ref main --attempts 5 2>&1); then
+              printf '%s\n' "$output"
+              exit 0
+            fi
+            printf '%s\n' "$output" >&2
+            if [[ "$output" != *"README.md: published README differs from the captured commit"* ]]; then
+              exit 1
+            fi
+          done
+          exit 1
 
   python:
     name: Python ${{ matrix.python-version }}
