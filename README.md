@@ -141,6 +141,27 @@ response authority and actual live coverage differ.
 
 ### Red Team validation
 
+**Windows two-cycle simulation passed all 50 checks.** The
+[Windows CI campaign step](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52775645102/job/163351384968#step:9:1)
+passed on [1.17.4 source](https://github.com/Ag3nt47/AngeronaSuite/commit/81048d137456bcf0cc5ba3eb5f5ec54e1a6594b4).
+The [test](tests/test_redteam_live_scoring_regression.py) requires both
+authenticated simulation detections and independently verified response
+outcomes for every expected-positive step.
+
+| Inert Windows campaign | Validated | Verified responses | Unmonitored steps |
+| --- | ---: | ---: | ---: |
+| Base, one cycle | 13/13 | 13/13 | 1 |
+| Comprehensive, one cycle | 37/37 | 37/37 | 1 |
+| Comprehensive, two cycles | **50/50** | **50/50** | 2 |
+
+The plans overlap. The two-cycle test covers 48 files and two process
+steps across 37 distinct contracts. It uses fixed inert markers, owned
+test processes, zero jitter and no random noise. The result measures the
+simulation pipeline. Real-world attack detection remains unmeasured.
+
+<details>
+<summary>Linux file verification, passive replay and benign controls</summary>
+
 The [isolated file test](tests/test_guard_file_pipeline.py) verified **48/48**
 file markers through Purple Guard, the signed bus, the recorder and the report
 evaluator. None of **48 controls** triggered. A repeat scan added zero events.
@@ -155,12 +176,7 @@ matched all six file checks. Its two network checks remain unmeasured.
 There were no alerts on 50 paired Red Team controls, seven Shark controls or
 [130 independent benign inputs](analysis/validation-1.17.4/simulation/neutral.jsonl).
 
-The [previous Windows run](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52699218736/job/163094408399)
-passed the authenticated **13/13 base** and **37/37 comprehensive** one-cycle
-simulation checks and their response assertions on 1.17.3. These overlap.
-The 1.17.4 [Windows regression](tests/test_redteam_live_scoring_regression.py)
-also requires a two-cycle **50-check** run. The test exercises inert markers
-and owned test processes. It cannot establish a field catch rate.
+</details>
 
 ### Detection on unseen telemetry
 

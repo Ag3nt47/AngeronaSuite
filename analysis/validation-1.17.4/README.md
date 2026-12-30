@@ -114,6 +114,28 @@ duplicates. After release all 48 observations remain, but validation credit
 falls to zero. Empty process inventory is supplied and no response consumer
 is attached. The run does not generate a full desktop campaign report.
 
+### Windows campaign verification
+
+The dedicated [Windows Python 3.12 step](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52775645102/job/163351384968#step:9:1)
+completed successfully on [81048d1](https://github.com/Ag3nt47/AngeronaSuite/commit/81048d137456bcf0cc5ba3eb5f5ec54e1a6594b4).
+The [parameterized regression](https://github.com/Ag3nt47/AngeronaSuite/blob/81048d137456bcf0cc5ba3eb5f5ec54e1a6594b4/tests/test_redteam_live_scoring_regression.py)
+requires an eligible after-action report, unique plan and execution IDs,
+the expected number of validation receipts and all target postconditions.
+The counts below come from those exact passing assertions. Test success
+does not imply a particular native analytic count or a completed CI matrix.
+
+| Profile | Mandatory steps | Unmonitored | Simulation validation | Verified response |
+| --- | ---: | ---: | ---: | ---: |
+| Base | 14 | 1 | 13/13 | 13/13 |
+| Comprehensive | 38 | 1 | 37/37 | 37/37 |
+| Two-cycle comprehensive | 52 | 2 | 50/50 | 50/50 |
+
+These campaigns deliberately omit random noise. They provide no benign
+denominator. Use the separately measured controls above. A 100% campaign
+pass cannot be used as the detection rate for unknown threats.
+
+### Prior Windows evidence and test conditions
+
 The [Windows one-cycle tests](../../tests/test_redteam_live_scoring_regression.py)
 passed on 1.17.3 under [Python 3.10](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52699218736/job/163094408623),
 [3.11](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52699218736/job/163094408606),
