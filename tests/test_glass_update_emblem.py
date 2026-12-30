@@ -105,3 +105,14 @@ def test_badge_suspends_animation_when_hidden_and_honors_reduced_motion(badge, m
     monkeypatch.setattr(update_emblem, "motion_allowed", lambda config: False)
     badge.set_phase("downloading")
     assert "Downloading" in badge.text() and not badge._timer.isActive()
+
+
+def test_wide_system_spaces_reserve_room_for_the_divider(badge):
+    font = badge.font()
+    font.setWordSpacing(14)
+    badge.setFont(font)
+    badge.set_phase("checking")
+    QApplication.processEvents()
+    metrics = QFontMetrics(badge._label_font)
+    assert badge.width() >= metrics.horizontalAdvance(badge.text()) + 41
+    assert badge.width() >= badge._version_width + badge._caption_width + 58

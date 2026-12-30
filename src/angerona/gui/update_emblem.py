@@ -97,12 +97,14 @@ class UpdateEmblem(QAbstractButton):
         metrics = QFontMetrics(font)
         self._version_width = metrics.horizontalAdvance(f"v{__version__}")
         self._caption_width = metrics.horizontalAdvance(_STATES[self._phase][0])
-        # 30 to the left of the version for the glyph, 11 right, 17 for
-        # a hairline divider and space on each side of the caption.
-        width = 41 + self._version_width
+        # Keep 30px for the glyph and 11px of right padding. Windows
+        # fallback fonts can give the two spaces in the button text more
+        # width than the minimum 17px gap around the divider.
+        labels = self._version_width + self._caption_width
+        self._gap = 0
         if self._caption_width:
-            width += 17 + self._caption_width
-        self.setFixedSize(width, max(self._minimum_height, metrics.height() + 8))
+            self._gap = max(17, metrics.horizontalAdvance(self.text()) - labels)
+        self.setFixedSize(41 + labels + self._gap, max(self._minimum_height, metrics.height() + 8))
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt signature
         return self.minimumSize()
@@ -163,11 +165,12 @@ class UpdateEmblem(QAbstractButton):
         painter.setPen(QColor("#102b45" if light else "#f0f8ff"))
         painter.drawText(QRectF(30, 0, self._version_width, self.height()), Qt.AlignCenter, f"v{__version__}")
         if self._caption_width:
-            x = 30 + self._version_width + 8
+            start = 30 + self._version_width
+            x = start + self._gap // 2
             painter.setPen(QPen(edge, 1))
             painter.drawLine(QPointF(x, mid - 6), QPointF(x, mid + 6))
             painter.setPen(ink)
-            painter.drawText(QRectF(x + 9, 0, self._caption_width, self.height()),
+            painter.drawText(QRectF(start + self._gap, 0, self._caption_width, self.height()),
                              Qt.AlignCenter, _STATES[self._phase][0])
         painter.translate(16, mid)
         painter.setPen(QPen(ink, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
