@@ -5,7 +5,7 @@ import json
 import math
 
 from angerona.core.eventbus import (
-    ActiveSubscriberDelivery, SubscriberActivity, SubscriberMetrics,
+    SUBSCRIBER_LATENCY_WINDOW, ActiveSubscriberDelivery, SubscriberActivity, SubscriberMetrics,
 )
 
 ROW_LIMIT = 64
@@ -14,6 +14,8 @@ _MAX_COUNTER = 2**63 - 1
 _MAX_DURATION = 2**53 - 1
 _SCOPE = (
     "Advisory callback wall timings for current registrations; labels are not unique. "
+    f"Nearest-rank p95/p99 cover the last {SUBSCRIBER_LATENCY_WINDOW} completions per "
+    "registration, including failures. "
     "Removed registrations disappear and replacements can reset counters. Concurrent "
     "callbacks overlap. Start stamps and completed timings grant no liveness, coverage, "
     "thread-affinity, trust or response authority."
@@ -70,6 +72,13 @@ def _row(source: object, *, active: bool) -> dict:
             or not source.last_delivery_ms <= source.max_delivery_ms <= source.total_delivery_ms
             or (source.deliveries == 0 and any((*counters, *timings)))):
         raise ValueError("invalid metrics")
+    samples = source.latency_samples
+    p95, p99 = source.p95_delivery_ms, source.p99_delivery_ms
+    if (not _counter(samples) or samples > min(source.deliveries, SUBSCRIBER_LATENCY_WINDOW)
+            or (samples == 0 and (p95 is not None or p99 is not None))
+            or (samples and (not _number(p95) or not _number(p99)
+                             or not p95 <= p99 <= source.max_delivery_ms))):
+        raise ValueError("invalid latency window")
     return {
         **result, "delivery_budget_ms": source.delivery_budget_ms,
         "deliveries": source.deliveries, "failures": source.failures,
@@ -77,7 +86,32 @@ def _row(source: object, *, active: bool) -> dict:
         "last_delivery_ms": source.last_delivery_ms,
         "max_delivery_ms": source.max_delivery_ms,
         "total_delivery_ms": source.total_delivery_ms,
+        "latency_samples": samples, "p95_delivery_ms": p95, "p99_delivery_ms": p99,
     }
+
+
+def recent_latency_lines(completed: object) -> tuple[str, ...]:
+    """Plain text for the slowest sampled registrations in a bounded snapshot."""
+    if type(completed) is not tuple:
+        return ()
+    rows = _section(completed, 0, ROW_LIMIT, active=False)["rows"]
+    return format_latency_rows(rows)
+
+
+def format_latency_rows(rows: list[dict]) -> tuple[str, ...]:
+    """Render validated completed rows for both plain-text and desktop views."""
+    sampled = [row for row in rows[:ROW_LIMIT] if row.get("latency_samples")]
+    sampled.sort(key=lambda row: (row["p95_delivery_ms"], row["p99_delivery_ms"]), reverse=True)
+    lines = []
+    for row in sampled[:8]:
+        # A bound method's qualname can already start with its owner's class.
+        owner, _, method = row["name"].partition(".")
+        label = method if method.startswith(owner + ".") else row["name"]
+        lines.append(
+            f'p95 {row["p95_delivery_ms"]:.3g} ms · p99 {row["p99_delivery_ms"]:.3g} ms'
+            f' · n={row["latency_samples"]} · {label}'
+        )
+    return tuple(lines)
 
 
 def _section(rows: tuple, omitted: int, allowance: int, *, active: bool) -> dict:

@@ -99,6 +99,7 @@ def is_remote_observe_only(event: object) -> bool:
 
 
 Subscriber = Callable[[Event], None]
+SUBSCRIBER_LATENCY_WINDOW = 256
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,53 @@ class SubscriberMetrics:
     last_delivery_ms: float
     max_delivery_ms: float
     total_delivery_ms: float
+    latency_samples: int = 0
+    p95_delivery_ms: float | None = None
+    p99_delivery_ms: float | None = None
+
+
+@dataclass(slots=True)
+class _SubscriberStats:
+    """Owned by one registration. Only completion durations enter the window."""
+
+    name: str
+    delivery_budget_ms: float
+    deliveries: int = 0
+    failures: int = 0
+    budget_violations: int = 0
+    last_delivery_ms: float = 0.0
+    max_delivery_ms: float = 0.0
+    total_delivery_ms: float = 0.0
+    samples: deque[float] = field(default_factory=lambda: deque(maxlen=SUBSCRIBER_LATENCY_WINDOW))
+
+    def record(self, elapsed_ms: float, failed: bool) -> None:
+        self.deliveries += 1
+        self.failures += failed
+        self.budget_violations += elapsed_ms > self.delivery_budget_ms
+        self.last_delivery_ms = elapsed_ms
+        self.max_delivery_ms = max(self.max_delivery_ms, elapsed_ms)
+        self.total_delivery_ms += elapsed_ms
+        self.samples.append(elapsed_ms)
+
+    def snapshot(self) -> tuple[SubscriberMetrics, tuple[float, ...]]:
+        return SubscriberMetrics(
+            self.name, self.delivery_budget_ms, self.deliveries, self.failures,
+            self.budget_violations, self.last_delivery_ms, self.max_delivery_ms,
+            self.total_delivery_ms, len(self.samples),
+        ), tuple(self.samples)
+
+
+def _with_percentiles(row: SubscriberMetrics, samples: tuple[float, ...]) -> SubscriberMetrics:
+    if not samples:
+        return row
+    ordered = sorted(samples)
+    count = len(ordered)
+    # Nearest rank, zero-based. Small windows report actual observations.
+    return dataclasses.replace(
+        row,
+        p95_delivery_ms=ordered[(95 * count - 1) // 100],
+        p99_delivery_ms=ordered[(99 * count - 1) // 100],
+    )
 
 
 @dataclass(frozen=True)
@@ -244,7 +292,10 @@ class EventBus:
         *,
         priority_ring_size: int | None = None,
     ) -> None:
-        self._subs:      List[Subscriber]          = []
+        # Copy on registration changes. An in-flight publish keeps its original
+        # callbacks and counters even if the same callable is registered again.
+        self._subscriptions: tuple[tuple[Subscriber, _SubscriberStats], ...] = ()
+        self._subscriber_metrics_cache: tuple[SubscriberMetrics, ...] | None = ()
         self._ring:      Deque[Event]              = deque(maxlen=ring_size)
         # Security consumers must not lose a HIGH/CRITICAL event merely because
         # a chatty INFO producer filled the general presentation ring between
@@ -279,7 +330,6 @@ class EventBus:
         self._revision: int = 0
         self._priority_revision: int = 0
         self._flow: blood_telemetry.FlowCounters | None = blood_telemetry.FlowCounters()
-        self._subscriber_stats: dict[int, dict[str, object]] = {}
         # No Event, payload, callable or publisher identity is retained here.
         # Concurrent/reentrant publications have separate bounded observations.
         self._active_subscriber_deliveries: dict[object, ActiveSubscriberDelivery] = {}
@@ -419,6 +469,11 @@ class EventBus:
         """Whether newly published events are HMAC authenticated."""
         return self._authority is not None or self._mesh_required
 
+    @property
+    def _subs(self) -> list[Subscriber]:
+        """Snapshot of registered callbacks in delivery order."""
+        return [fn for fn, _ in self._subscriptions]
+
     def subscribe(self, fn: Subscriber, *, delivery_budget_ms: float = 25.0) -> None:
         """Register one deterministic, bounded inline callback.
 
@@ -439,21 +494,12 @@ class EventBus:
             # Every later event was then delivered N times, multiplying CPU and
             # state updates for the rest of the process lifetime.
             if fn not in self._subs:
-                self._subs.append(fn)
                 owner = getattr(fn, "__self__", None)
                 owner_name = type(owner).__name__ if owner is not None else ""
                 callback_name = getattr(fn, "__qualname__", getattr(fn, "__name__", "subscriber"))
                 name = f"{owner_name}.{callback_name}" if owner_name else callback_name
-                self._subscriber_stats[id(fn)] = {
-                    "name": str(name)[:200],
-                    "delivery_budget_ms": budget,
-                    "deliveries": 0,
-                    "failures": 0,
-                    "budget_violations": 0,
-                    "last_delivery_ms": 0.0,
-                    "max_delivery_ms": 0.0,
-                    "total_delivery_ms": 0.0,
-                }
+                self._subscriptions += ((fn, _SubscriberStats(str(name)[:200], budget)),)
+                self._subscriber_metrics_cache = None
 
     def unsubscribe(self, fn: Subscriber) -> None:
         """Detach one callback; an already copied delivery may still finish.
@@ -462,10 +508,10 @@ class EventBus:
         in-flight publisher cannot enqueue work for a stopped generation.
         """
         with self._lock:
-            for index, registered in enumerate(self._subs):
+            for index, (registered, _) in enumerate(self._subscriptions):
                 if registered == fn:
-                    self._subs.pop(index)
-                    self._subscriber_stats.pop(id(registered), None)
+                    self._subscriptions = self._subscriptions[:index] + self._subscriptions[index + 1:]
+                    self._subscriber_metrics_cache = None
                     break
 
     def publish(self, event: Event, *, _module_source=None) -> None:
@@ -523,23 +569,21 @@ class EventBus:
                 self._priority_ring.append(
                     (self._revision, self._priority_revision, event)
                 )
-            subs = list(self._subs)
+            subs = self._subscriptions
 
         # Notify outside the lock so callbacks cannot hold up ring readers or
         # other publishers waiting on the mutex. Delivery is intentionally
         # inline for deterministic response ordering, so every callback must be
         # an O(1), bounded memory/queue handoff; storage and other I/O use their
         # dedicated workers in both GUI and headless service graphs.
-        for fn in subs:
+        for fn, stats in subs:
             failed = False
             active_token = object()
             with self._lock:
-                stats = self._subscriber_stats.get(id(fn))
-                name = stats["name"] if stats is not None else "unregistered callback"
                 started = time.perf_counter()
                 if len(self._active_subscriber_deliveries) < 64:
                     self._active_subscriber_deliveries[active_token] = ActiveSubscriberDelivery(
-                        name=name, started_monotonic=started,
+                        name=stats.name, started_monotonic=started,
                     )
                 else:
                     self._untracked_active_subscriber_deliveries += 1
@@ -556,15 +600,8 @@ class EventBus:
                         self._untracked_active_subscriber_deliveries -= 1
                     else:
                         self._active_subscriber_deliveries.pop(active_token, None)
-                    stats = self._subscriber_stats.get(id(fn))
-                    if stats is not None:
-                        stats["deliveries"] = int(stats["deliveries"]) + 1
-                        stats["failures"] = int(stats["failures"]) + int(failed)
-                        stats["last_delivery_ms"] = elapsed_ms
-                        stats["max_delivery_ms"] = max(float(stats["max_delivery_ms"]), elapsed_ms)
-                        stats["total_delivery_ms"] = float(stats["total_delivery_ms"]) + elapsed_ms
-                        if elapsed_ms > float(stats["delivery_budget_ms"]):
-                            stats["budget_violations"] = int(stats["budget_violations"]) + 1
+                    stats.record(elapsed_ms, failed)
+                    self._subscriber_metrics_cache = None
 
     def flow_counts(self) -> tuple[int, int, int]:
         """Published over 10 s, 1 s, and HIGH/CRITICAL over 10 s (10 ms bins).
@@ -579,10 +616,27 @@ class EventBus:
         return blood_telemetry.reduce_counts(*snapshot)
 
     def subscriber_metrics(self) -> tuple[SubscriberMetrics, ...]:
-        """Return bounded inline-delivery SLO evidence for diagnostics/UI."""
+        """Return per-registration totals and rolling callback wall times.
+
+        P95 and P99 use nearest ranks over the last SUBSCRIBER_LATENCY_WINDOW
+        completions including failed callbacks, or None before the first one.
+        Sort detached samples outside the publisher lock.
+        """
         with self._lock:
-            rows = [SubscriberMetrics(**dict(row)) for row in self._subscriber_stats.values()]
-        return tuple(sorted(rows, key=lambda row: row.name.casefold()))
+            if self._subscriber_metrics_cache is not None:
+                return self._subscriber_metrics_cache
+            subscriptions = self._subscriptions
+            snapshots = [stats.snapshot() for _, stats in subscriptions]
+        rows = [_with_percentiles(row, samples) for row, samples in snapshots]
+        result = tuple(sorted(rows, key=lambda row: row.name.casefold()))
+        # Several readers poll the same bus. Reuse the immutable result only
+        # when no registration or completion changed during percentile work.
+        with self._lock:
+            if self._subscriptions is subscriptions and all(
+                stats.deliveries == row.deliveries for (_, stats), row in zip(subscriptions, rows)
+            ):
+                self._subscriber_metrics_cache = result
+        return result
 
     def subscriber_activity(self) -> SubscriberActivity | None:
         """Copy bounded in-flight metadata without clocks, callbacks or I/O.

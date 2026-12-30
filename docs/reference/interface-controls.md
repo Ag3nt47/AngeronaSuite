@@ -148,7 +148,7 @@ The linked source gives the exact handler. The master manual explains supported 
 
 | Control | Kind | Owning function | Handler or source |
 | --- | --- | --- | --- |
-| Use experimental Blood | QAction | `BloodIndicator.__init__` | `self._toggle_engine` · [src/angerona/gui/blood_indicator.py:29](../../src/angerona/gui/blood_indicator.py#L29) |
+| Use experimental Blood | QAction | `BloodIndicator.__init__` | `self._toggle_engine` · [src/angerona/gui/blood_indicator.py:31](../../src/angerona/gui/blood_indicator.py#L31) |
 
 ## Breach display
 
@@ -400,16 +400,16 @@ The linked source gives the exact handler. The master manual explains supported 
 | 🛡 Scan Center | Tab | `MainWindow.__init__` | [src/angerona/gui/main_window.py:789](../../src/angerona/gui/main_window.py#L789) |
 | UGCAP | Tab | `MainWindow.__init__` | [src/angerona/gui/main_window.py:790](../../src/angerona/gui/main_window.py#L790) |
 | Workspace | Tab | `MainWindow.__init__` | [src/angerona/gui/main_window.py:886](../../src/angerona/gui/main_window.py#L886) |
-| Updates | Menu | `MainWindow.__init__` | [src/angerona/gui/main_window.py:1104](../../src/angerona/gui/main_window.py#L1104) |
-| Orbital overview | Tab | `MainWindow._apply_dashboard_display` | [src/angerona/gui/main_window.py:1448](../../src/angerona/gui/main_window.py#L1448) |
-| Close | QPushButton | `MainWindow._open_usb_scan_review.create` | `dialog.close` · [src/angerona/gui/main_window.py:2037](../../src/angerona/gui/main_window.py#L2037) |
-| Generated label | Tab | `MainWindow._open_help` | [src/angerona/gui/main_window.py:6165](../../src/angerona/gui/main_window.py#L6165) |
-| ▶  Take the interactive tour | QPushButton | `MainWindow._open_help` | `lambda: (dlg.accept(), self._start_tour())` · [src/angerona/gui/main_window.py:6175](../../src/angerona/gui/main_window.py#L6175) |
-| Close | QPushButton | `MainWindow._open_help` | `dlg.close` · [src/angerona/gui/main_window.py:6177](../../src/angerona/gui/main_window.py#L6177) |
-| Open | QPushButton | `MainWindow._open_forensics_hub` | `_make(cb)` · [src/angerona/gui/main_window.py:6367](../../src/angerona/gui/main_window.py#L6367) |
-| Close | QPushButton | `MainWindow._open_forensics_hub` | `dlg.close` · [src/angerona/gui/main_window.py:6375](../../src/angerona/gui/main_window.py#L6375) |
-| Open Angerona | QAction | `MainWindow._build_tray` | `self._restore_from_background` · [src/angerona/gui/main_window.py:7394](../../src/angerona/gui/main_window.py#L7394) |
-| Quit | QAction | `MainWindow._build_tray` | `self._quit` · [src/angerona/gui/main_window.py:7396](../../src/angerona/gui/main_window.py#L7396) |
+| Updates | Menu | `MainWindow.__init__` | [src/angerona/gui/main_window.py:1100](../../src/angerona/gui/main_window.py#L1100) |
+| Orbital overview | Tab | `MainWindow._apply_dashboard_display` | [src/angerona/gui/main_window.py:1444](../../src/angerona/gui/main_window.py#L1444) |
+| Close | QPushButton | `MainWindow._open_usb_scan_review.create` | `dialog.close` · [src/angerona/gui/main_window.py:2033](../../src/angerona/gui/main_window.py#L2033) |
+| Generated label | Tab | `MainWindow._open_help` | [src/angerona/gui/main_window.py:6161](../../src/angerona/gui/main_window.py#L6161) |
+| ▶  Take the interactive tour | QPushButton | `MainWindow._open_help` | `lambda: (dlg.accept(), self._start_tour())` · [src/angerona/gui/main_window.py:6171](../../src/angerona/gui/main_window.py#L6171) |
+| Close | QPushButton | `MainWindow._open_help` | `dlg.close` · [src/angerona/gui/main_window.py:6173](../../src/angerona/gui/main_window.py#L6173) |
+| Open | QPushButton | `MainWindow._open_forensics_hub` | `_make(cb)` · [src/angerona/gui/main_window.py:6363](../../src/angerona/gui/main_window.py#L6363) |
+| Close | QPushButton | `MainWindow._open_forensics_hub` | `dlg.close` · [src/angerona/gui/main_window.py:6371](../../src/angerona/gui/main_window.py#L6371) |
+| Open Angerona | QAction | `MainWindow._build_tray` | `self._restore_from_background` · [src/angerona/gui/main_window.py:7396](../../src/angerona/gui/main_window.py#L7396) |
+| Quit | QAction | `MainWindow._build_tray` | `self._quit` · [src/angerona/gui/main_window.py:7398](../../src/angerona/gui/main_window.py#L7398) |
 
 ## Mini scanner
 
@@ -480,200 +480,200 @@ The linked source gives the exact handler. The master manual explains supported 
 
 | Control | Kind | Owning function | Handler or source |
 | --- | --- | --- | --- |
-| Refresh | QPushButton | `EventsWindow.__init__` | `self._refresh` · [src/angerona/gui/pages.py:2093](../../src/angerona/gui/pages.py#L2093) |
-| Close | QPushButton | `EventsWindow.__init__` | `self.close` · [src/angerona/gui/pages.py:2095](../../src/angerona/gui/pages.py#L2095) |
-| Turn all on | QPushButton | `ModulesStatusWindow.__init__` | `self._turn_all_on` · [src/angerona/gui/pages.py:2548](../../src/angerona/gui/pages.py#L2548) |
-| Review all needing attention | QPushButton | `ModulesStatusWindow.__init__` | `lambda: self._reset_filters('Needs attention')` · [src/angerona/gui/pages.py:2564](../../src/angerona/gui/pages.py#L2564) |
-| Clear filters | QPushButton | `ModulesStatusWindow.__init__` | `lambda: self._reset_filters('All status')` · [src/angerona/gui/pages.py:2568](../../src/angerona/gui/pages.py#L2568) |
-| Refresh | QPushButton | `ModulesStatusWindow.__init__` | `self._refresh` · [src/angerona/gui/pages.py:2571](../../src/angerona/gui/pages.py#L2571) |
-| Close | QPushButton | `ModulesStatusWindow.__init__` | `self.close` · [src/angerona/gui/pages.py:2574](../../src/angerona/gui/pages.py#L2574) |
-| Generate advisory + vetted plan | QPushButton | `ThreatWindow.__init__` | `self._attempt_fix` · [src/angerona/gui/pages.py:3021](../../src/angerona/gui/pages.py#L3021) |
-| Apply vetted typed fixes… | QPushButton | `ThreatWindow.__init__` | `self._apply_fix` · [src/angerona/gui/pages.py:3023](../../src/angerona/gui/pages.py#L3023) |
-| Harden system | QPushButton | `ThreatWindow.__init__` | `self._harden` · [src/angerona/gui/pages.py:3026](../../src/angerona/gui/pages.py#L3026) |
-| Blast radius | QPushButton | `ThreatWindow.__init__` | `self._open_blast` · [src/angerona/gui/pages.py:3028](../../src/angerona/gui/pages.py#L3028) |
-| Shark vs Shield | QPushButton | `ThreatWindow.__init__` | `self._open_collision` · [src/angerona/gui/pages.py:3030](../../src/angerona/gui/pages.py#L3030) |
-| Refresh | QPushButton | `ThreatWindow.__init__` | `self._refresh` · [src/angerona/gui/pages.py:3032](../../src/angerona/gui/pages.py#L3032) |
-| Refresh | QPushButton | `BlastRadiusDialog.__init__` | `self._refresh` · [src/angerona/gui/pages.py:3379](../../src/angerona/gui/pages.py#L3379) |
-| Close | QPushButton | `BlastRadiusDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:3381](../../src/angerona/gui/pages.py#L3381) |
-| Refresh | QPushButton | `CollisionView.__init__` | `self._refresh` · [src/angerona/gui/pages.py:3504](../../src/angerona/gui/pages.py#L3504) |
-| Close | QPushButton | `CollisionView.__init__` | `self.close` · [src/angerona/gui/pages.py:3506](../../src/angerona/gui/pages.py#L3506) |
-| Generated label or icon | QPushButton | `CollisionView._verdict_detail` | `lambda: webbrowser.open(url)` · [src/angerona/gui/pages.py:3604](../../src/angerona/gui/pages.py#L3604) |
-| Copy details | QPushButton | `CollisionView._verdict_detail` | `lambda: QApplication.clipboard().setText(det.toPlainText())` · [src/angerona/gui/pages.py:3607](../../src/angerona/gui/pages.py#L3607) |
-| Close | QPushButton | `CollisionView._verdict_detail` | `dlg.close` · [src/angerona/gui/pages.py:3610](../../src/angerona/gui/pages.py#L3610) |
-| Shark — lure drops, discovery, BYOVD driver-drop, exfil markers | QCheckBox | `RedTeamSimulationDialog.__init__` | [src/angerona/gui/pages.py:3691](../../src/angerona/gui/pages.py#L3691) |
-| APT Red-Team — credential-access, WMI persistence, defense-evasion markers | QCheckBox | `RedTeamSimulationDialog.__init__` | [src/angerona/gui/pages.py:3693](../../src/angerona/gui/pages.py#L3693) |
-| New | QPushButton | `RedTeamSimulationDialog.__init__` | `self._new_custom` · [src/angerona/gui/pages.py:3733](../../src/angerona/gui/pages.py#L3733) |
-| Save / Update | QPushButton | `RedTeamSimulationDialog.__init__` | `self._save_custom` · [src/angerona/gui/pages.py:3735](../../src/angerona/gui/pages.py#L3735) |
-| Delete | QPushButton | `RedTeamSimulationDialog.__init__` | `self._delete_custom` · [src/angerona/gui/pages.py:3737](../../src/angerona/gui/pages.py#L3737) |
-| Cancel | QPushButton | `RedTeamSimulationDialog.__init__` | `self.reject` · [src/angerona/gui/pages.py:3764](../../src/angerona/gui/pages.py#L3764) |
-| ▶  Run simulation | QPushButton | `RedTeamSimulationDialog.__init__` | `self._on_run` · [src/angerona/gui/pages.py:3766](../../src/angerona/gui/pages.py#L3766) |
-| Columns | QPushButton | `ModulesPanel.__init__` | `self._toggle_contract_columns` · [src/angerona/gui/pages.py:3996](../../src/angerona/gui/pages.py#L3996) |
-| Filters | QPushButton | `ModulesPanel.__init__` | `self._filters_row.setVisible` · [src/angerona/gui/pages.py:4035](../../src/angerona/gui/pages.py#L4035) |
-| Close | QPushButton | `ModuleHealthEvidenceDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:4564](../../src/angerona/gui/pages.py#L4564) |
-| Close | QPushButton | `ModuleAssuranceDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:4698](../../src/angerona/gui/pages.py#L4698) |
-| Overview | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4769](../../src/angerona/gui/pages.py#L4769) |
-| Assurance | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4770](../../src/angerona/gui/pages.py#L4770) |
-| Contract v12 | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4771](../../src/angerona/gui/pages.py#L4771) |
-| ⚡ Performance | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4772](../../src/angerona/gui/pages.py#L4772) |
-| 📋 History | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4773](../../src/angerona/gui/pages.py#L4773) |
-| 🔗 Dependencies | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4774](../../src/angerona/gui/pages.py#L4774) |
-| API Keys | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4776](../../src/angerona/gui/pages.py#L4776) |
-| Help | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4777](../../src/angerona/gui/pages.py#L4777) |
-| Generated label or icon | QPushButton | `ModuleInspector._overview_tab` | `self._open_health_evidence` · [src/angerona/gui/pages.py:4812](../../src/angerona/gui/pages.py#L4812) |
-| Inspect capability assurance… | QPushButton | `ModuleInspector._overview_tab` | `self._open_assurance` · [src/angerona/gui/pages.py:4820](../../src/angerona/gui/pages.py#L4820) |
-| Generated label or icon | QPushButton | `ModuleInspector._overview_tab` | `self._toggle` · [src/angerona/gui/pages.py:4831](../../src/angerona/gui/pages.py#L4831) |
-| Restart module | QPushButton | `ModuleInspector._overview_tab` | `self._restart` · [src/angerona/gui/pages.py:4832](../../src/angerona/gui/pages.py#L4832) |
-| Run self-test | QPushButton | `ModuleInspector._overview_tab` | `self._selftest` · [src/angerona/gui/pages.py:4835](../../src/angerona/gui/pages.py#L4835) |
-| Open source sandbox | QPushButton | `ModuleInspector._overview_tab` | `self._open_in_sandbox` · [src/angerona/gui/pages.py:4840](../../src/angerona/gui/pages.py#L4840) |
-| Open every deduction, file path, GitHub line, and red source highlight | QPushButton | `ModuleInspector._assurance_tab` | `self._open_assurance` · [src/angerona/gui/pages.py:4902](../../src/angerona/gui/pages.py#L4902) |
-| Copy contract JSON | QPushButton | `ModuleInspector._contract_tab` | `lambda: QGuiApplication.clipboard().setText(self._contract_body.toPlainText())` · [src/angerona/gui/pages.py:4923](../../src/angerona/gui/pages.py#L4923) |
-| Open source sandbox | QPushButton | `ModuleInspector._deps_tab` | `self._open_in_sandbox` · [src/angerona/gui/pages.py:5046](../../src/angerona/gui/pages.py#L5046) |
-| Open Settings ▸ API Keys | QPushButton | `ModuleInspector._api_keys_tab` | `self._open_api_key_settings` · [src/angerona/gui/pages.py:5151](../../src/angerona/gui/pages.py#L5151) |
-| Open full instructions | QPushButton | `ModuleInspector._help_tab` | `self._open_help` · [src/angerona/gui/pages.py:5177](../../src/angerona/gui/pages.py#L5177) |
-| Close | QPushButton | `ModuleInspector._open_help` | `dlg.close` · [src/angerona/gui/pages.py:5188](../../src/angerona/gui/pages.py#L5188) |
-| Allow | QPushButton | `AlertDetailDialog.__init__` | `self._act_allow` · [src/angerona/gui/pages.py:5931](../../src/angerona/gui/pages.py#L5931) |
-| Undo Allow | QPushButton | `AlertDetailDialog.__init__` | `self._act_undo_allow` · [src/angerona/gui/pages.py:5935](../../src/angerona/gui/pages.py#L5935) |
-| Block | QPushButton | `AlertDetailDialog.__init__` | `self._act_block` · [src/angerona/gui/pages.py:5938](../../src/angerona/gui/pages.py#L5938) |
-| Analyze | QPushButton | `AlertDetailDialog.__init__` | `self._act_analyze` · [src/angerona/gui/pages.py:5942](../../src/angerona/gui/pages.py#L5942) |
-| 🔎 Research | QPushButton | `AlertDetailDialog.__init__` | `self._act_research` · [src/angerona/gui/pages.py:5943](../../src/angerona/gui/pages.py#L5943) |
-| 📋 Copy | QPushButton | `AlertDetailDialog.__init__` | `self._act_copy` · [src/angerona/gui/pages.py:5944](../../src/angerona/gui/pages.py#L5944) |
-| Close | QPushButton | `AlertDetailDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:5956](../../src/angerona/gui/pages.py#L5956) |
-| Details | QPushButton | `AlertsPanel.__init__` | `self._toggle_preview` · [src/angerona/gui/pages.py:6311](../../src/angerona/gui/pages.py#L6311) |
-| Columns | QPushButton | `AlertsPanel.__init__` | [src/angerona/gui/pages.py:6319](../../src/angerona/gui/pages.py#L6319) |
-| Artifact path | QAction | `AlertsPanel.__init__` | `self._update_optional_columns` · [src/angerona/gui/pages.py:6321](../../src/angerona/gui/pages.py#L6321) |
-| Inline Allow / Block / Analyze | QAction | `AlertsPanel.__init__` | `self._update_optional_columns` · [src/angerona/gui/pages.py:6326](../../src/angerona/gui/pages.py#L6326) |
-| 🛡  Scan Center | QPushButton | `AlertsPanel.__init__` | `lambda _checked=False: self.scan_requested.emit()` · [src/angerona/gui/pages.py:6338](../../src/angerona/gui/pages.py#L6338) |
-| Allow | QPushButton | `AlertsPanel._make_allow_btn` | `lambda: self._allow_event(event)` · [src/angerona/gui/pages.py:6542](../../src/angerona/gui/pages.py#L6542) |
-| Block | QPushButton | `AlertsPanel._make_block_btn` | `lambda: self._block_event(event)` · [src/angerona/gui/pages.py:6553](../../src/angerona/gui/pages.py#L6553) |
-| Analyze | QPushButton | `AlertsPanel._make_analyze_btn` | `lambda: self._analyze_event(event, btn)` · [src/angerona/gui/pages.py:6567](../../src/angerona/gui/pages.py#L6567) |
-| Review details | QPushButton | `SoarPanel.__init__` | `self._review_selected` · [src/angerona/gui/pages.py:7276](../../src/angerona/gui/pages.py#L7276) |
-| Approve | QPushButton | `SoarPanel.__init__` | `self._approve_selected` · [src/angerona/gui/pages.py:7283](../../src/angerona/gui/pages.py#L7283) |
-| Reject / Dismiss | QPushButton | `SoarPanel.__init__` | `self._dismiss_selected` · [src/angerona/gui/pages.py:7293](../../src/angerona/gui/pages.py#L7293) |
-| Execute approved containment | QPushButton | `SoarPanel.__init__` | `self._execute_selected` · [src/angerona/gui/pages.py:7301](../../src/angerona/gui/pages.py#L7301) |
-| 🤖 Ask AI (selected) | QPushButton | `SoarPanel.__init__` | `self._consult_ai_selected` · [src/angerona/gui/pages.py:7318](../../src/angerona/gui/pages.py#L7318) |
-| 🤖 Consult AI on queue | QPushButton | `SoarPanel.__init__` | `self._consult_ai` · [src/angerona/gui/pages.py:7325](../../src/angerona/gui/pages.py#L7325) |
-| Archive & clear history | QPushButton | `SoarPanel.__init__` | `self._clear` · [src/angerona/gui/pages.py:7331](../../src/angerona/gui/pages.py#L7331) |
-| Restore last clear | QPushButton | `SoarPanel.__init__` | `self._restore_last_clear` · [src/angerona/gui/pages.py:7337](../../src/angerona/gui/pages.py#L7337) |
-| Review details | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8138](../../src/angerona/gui/pages.py#L8138) |
-| Approve | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8139](../../src/angerona/gui/pages.py#L8139) |
-| Execute approved containment | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8140](../../src/angerona/gui/pages.py#L8140) |
-| Reject / Dismiss | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8141](../../src/angerona/gui/pages.py#L8141) |
-| 🤖 Ask AI about this alert | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8142](../../src/angerona/gui/pages.py#L8142) |
-| 📋 Copy message | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8143](../../src/angerona/gui/pages.py#L8143) |
-| Pause | QPushButton | `StatusStrip.__init__` | `self._pause_changed` · [src/angerona/gui/pages.py:8545](../../src/angerona/gui/pages.py#L8545) |
-| 🎓 Flight Instructor Mode — AI coaching narration | QCheckBox | `SharkMonitorDialog.__init__` | [src/angerona/gui/pages.py:9006](../../src/angerona/gui/pages.py#L9006) |
-| Close (drill keeps running) | QPushButton | `SharkMonitorDialog.__init__` | `self.hide` · [src/angerona/gui/pages.py:9049](../../src/angerona/gui/pages.py#L9049) |
-| AngeronaPatch | QPushButton | `AARDialog.__init__` | `self._open_patch_center` · [src/angerona/gui/pages.py:9441](../../src/angerona/gui/pages.py#L9441) |
-| Diagnostics / Explain failures | QPushButton | `AARDialog.__init__` | `self._open_diagnostics` · [src/angerona/gui/pages.py:9446](../../src/angerona/gui/pages.py#L9446) |
-| Generated label or icon | QPushButton | `AARDialog.__init__` | `self.refresh` · [src/angerona/gui/pages.py:9458](../../src/angerona/gui/pages.py#L9458) |
-| Generated label or icon | QPushButton | `AARDialog.__init__` | `self._attempt_fix` · [src/angerona/gui/pages.py:9465](../../src/angerona/gui/pages.py#L9465) |
-| ✓  Test Fix Again | QPushButton | `AARDialog.__init__` | `self._attempt_fix` · [src/angerona/gui/pages.py:9478](../../src/angerona/gui/pages.py#L9478) |
-| </>  Open Fix Source | QPushButton | `AARDialog.__init__` | `self._open_fix_source` · [src/angerona/gui/pages.py:9486](../../src/angerona/gui/pages.py#L9486) |
-| 🧹  Clean & Close | QPushButton | `AARDialog.__init__` | `self._clean_and_close` · [src/angerona/gui/pages.py:9494](../../src/angerona/gui/pages.py#L9494) |
-| Overview | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9950](../../src/angerona/gui/pages.py#L9950) |
-| Information | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9951](../../src/angerona/gui/pages.py#L9951) |
-| General | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9952](../../src/angerona/gui/pages.py#L9952) |
-| System | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9953](../../src/angerona/gui/pages.py#L9953) |
-| Watchdog | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9956](../../src/angerona/gui/pages.py#L9956) |
-| Adversary Combat | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9957](../../src/angerona/gui/pages.py#L9957) |
-| Enterprise | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9958](../../src/angerona/gui/pages.py#L9958) |
-| Integrations | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9959](../../src/angerona/gui/pages.py#L9959) |
-| ARIA | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9960](../../src/angerona/gui/pages.py#L9960) |
-| Trusted Processes | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9961](../../src/angerona/gui/pages.py#L9961) |
-| Mobile Integration | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9962](../../src/angerona/gui/pages.py#L9962) |
-| API Keys | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9963](../../src/angerona/gui/pages.py#L9963) |
-| Self-Test | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9966](../../src/angerona/gui/pages.py#L9966) |
-| Restore privacy defaults | QPushButton | `SettingsDialog.__init__` | `self._restore_privacy_defaults` · [src/angerona/gui/pages.py:9975](../../src/angerona/gui/pages.py#L9975) |
-| Open Tab Code Sandbox | QPushButton | `SettingsDialog.__init__` | `self._open_current_tab_sandbox` · [src/angerona/gui/pages.py:9984](../../src/angerona/gui/pages.py#L9984) |
-| Save | QPushButton | `SettingsDialog.__init__` | `self._save` · [src/angerona/gui/pages.py:9992](../../src/angerona/gui/pages.py#L9992) |
-| Cancel | QPushButton | `SettingsDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:9993](../../src/angerona/gui/pages.py#L9993) |
-| Take me there | QPushButton | `SettingsDialog._tab_information` | `self._info_navigate` · [src/angerona/gui/pages.py:10384](../../src/angerona/gui/pages.py#L10384) |
-| Enable interface motion | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10580](../../src/angerona/gui/pages.py#L10580) |
-| Compact header: group tools into tree menus | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10588](../../src/angerona/gui/pages.py#L10588) |
-| Adaptive background scan pacing | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10597](../../src/angerona/gui/pages.py#L10597) |
-| Show the holographic Angerona Orb when windows minimize | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10606](../../src/angerona/gui/pages.py#L10606) |
-| Run Angerona with administrator privileges | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10621](../../src/angerona/gui/pages.py#L10621) |
-| Require signed After-Action Reports (refuse unsigned/forged self-hardening input) | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10641](../../src/angerona/gui/pages.py#L10641) |
-| Offload ransomware entropy scanning to worker processes (experimental) | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10650](../../src/angerona/gui/pages.py#L10650) |
-| Check now | QPushButton | `SettingsDialog._tab_general` | `self._on_check_updates` · [src/angerona/gui/pages.py:10666](../../src/angerona/gui/pages.py#L10666) |
-| Check Angerona source and releases once a day while open (network) | QCheckBox | `SettingsDialog._tab_general` | `self._on_daily_update_staged` · [src/angerona/gui/pages.py:10670](../../src/angerona/gui/pages.py#L10670) |
-| Check GitHub every 30 minutes and download new versions in the background (network) | QCheckBox | `SettingsDialog._tab_general` | `self._on_auto_update_staged`, `self._on_daily_update_staged` · [src/angerona/gui/pages.py:10675](../../src/angerona/gui/pages.py#L10675) |
-| Install downloaded updates and restart automatically (waits for running work) | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10683](../../src/angerona/gui/pages.py#L10683) |
-| Enable maintained scanner integrations | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10725](../../src/angerona/gui/pages.py#L10725) |
-| Prepare the pinned Zero-Breach scanner after the dashboard opens | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10727](../../src/angerona/gui/pages.py#L10727) |
-| Allow verified downloads for missing scanner files | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10729](../../src/angerona/gui/pages.py#L10729) |
-| Check maintained GitHub tools daily; prepare and test reviewed managed updates | QCheckBox | `SettingsDialog._tab_general` | `self._on_daily_update_staged` · [src/angerona/gui/pages.py:10731](../../src/angerona/gui/pages.py#L10731) |
-| Automatically request network lockdown for confirmed breaches | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10760](../../src/angerona/gui/pages.py#L10760) |
-| Automatically try verified recovery when source startup fails | QCheckBox | `SettingsDialog._tab_general` | `self._startup_recovery_github_enabled.setEnabled` · [src/angerona/gui/pages.py:10767](../../src/angerona/gui/pages.py#L10767) |
-| Allow public GitHub source candidates during startup recovery | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10770](../../src/angerona/gui/pages.py#L10770) |
-| Arm Adversary Combat and act automatically on my behalf | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10810](../../src/angerona/gui/pages.py#L10810) |
-| Block the named remote IP and offending program at Windows Firewall | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10868](../../src/angerona/gui/pages.py#L10868) |
-| Quarantine the exact file artifact (reversible) | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10874](../../src/angerona/gui/pages.py#L10874) |
-| Automatically isolate the whole host on critical/correlated attack evidence | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10880](../../src/angerona/gui/pages.py#L10880) |
-| Keep Smart Deception honeypots active automatically | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10886](../../src/angerona/gui/pages.py#L10886) |
-| Refresh action history | QPushButton | `SettingsDialog._tab_adversary_combat` | `self._refresh_combat_actions` · [src/angerona/gui/pages.py:10911](../../src/angerona/gui/pages.py#L10911) |
-| Undo selected | QPushButton | `SettingsDialog._tab_adversary_combat` | `self._undo_selected_combat_action` · [src/angerona/gui/pages.py:10912](../../src/angerona/gui/pages.py#L10912) |
-| Undo all reversible | QPushButton | `SettingsDialog._tab_adversary_combat` | `self._undo_all_combat_actions` · [src/angerona/gui/pages.py:10913](../../src/angerona/gui/pages.py#L10913) |
-| Generated label or icon | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11264](../../src/angerona/gui/pages.py#L11264) |
-| Enable local MCP server on port | QCheckBox | `SettingsDialog._tab_system` | `self._mcp_port.setEnabled` · [src/angerona/gui/pages.py:11288](../../src/angerona/gui/pages.py#L11288) |
-| Start in Chill Mode (network-first, low-resource all-day monitoring) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11302](../../src/angerona/gui/pages.py#L11302) |
-| Confirm & reset USB PIN | QPushButton | `SettingsDialog._tab_system` | `self._reset_usb_pin` · [src/angerona/gui/pages.py:11358](../../src/angerona/gui/pages.py#L11358) |
-| Launch the Black Box recorder automatically with Angerona | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11395](../../src/angerona/gui/pages.py#L11395) |
-| Collect Windows session security events after restart (read-only) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11413](../../src/angerona/gui/pages.py#L11413) |
-| Inventory current-user Chromium extension manifests after restart | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11420](../../src/angerona/gui/pages.py#L11420) |
-| Enable same-user live diagnostic sharing after restart | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11437](../../src/angerona/gui/pages.py#L11437) |
-| Refresh connection status | QPushButton | `SettingsDialog._tab_system` | `self._refresh_live_debug_status` · [src/angerona/gui/pages.py:11457](../../src/angerona/gui/pages.py#L11457) |
-| Copy AI reader command | QPushButton | `SettingsDialog._tab_system` | `self._copy_live_debug_command` · [src/angerona/gui/pages.py:11459](../../src/angerona/gui/pages.py#L11459) |
-| Place hidden honeytokens in my Desktop/Documents/AppData (advanced opt-in) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11468](../../src/angerona/gui/pages.py#L11468) |
-| Enable native eBPF kernel telemetry (Linux + BCC + root only) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11488](../../src/angerona/gui/pages.py#L11488) |
-| Automatically remove old runtime alert archives | QCheckBox | `SettingsDialog._alert_retention_controls` | `widget.setEnabled` · [src/angerona/gui/pages.py:11547](../../src/angerona/gui/pages.py#L11547) |
-| Clean archives now | QPushButton | `SettingsDialog._alert_retention_controls` | `self._request_alert_cleanup` · [src/angerona/gui/pages.py:11579](../../src/angerona/gui/pages.py#L11579) |
-| Refresh status | QPushButton | `SettingsDialog._alert_retention_controls` | `self._refresh_alert_cleanup` · [src/angerona/gui/pages.py:11583](../../src/angerona/gui/pages.py#L11583) |
-| Enable authenticated local fleet service | QCheckBox | `SettingsDialog._tab_enterprise` | [src/angerona/gui/pages.py:11636](../../src/angerona/gui/pages.py#L11636) |
-| Refresh assessment | QPushButton | `SettingsDialog._tab_enterprise` | `self._refresh_enterprise_assessment` · [src/angerona/gui/pages.py:11697](../../src/angerona/gui/pages.py#L11697) |
-| Build current causal snapshot | QPushButton | `SettingsDialog._tab_enterprise` | `self._refresh_enterprise_causal` · [src/angerona/gui/pages.py:11698](../../src/angerona/gui/pages.py#L11698) |
-| Copy fleet API contract | QPushButton | `SettingsDialog._tab_enterprise` | `self._copy_fleet_api_contract` · [src/angerona/gui/pages.py:11699](../../src/angerona/gui/pages.py#L11699) |
-| Copy public-safe evidence | QPushButton | `SettingsDialog._tab_enterprise` | `self._copy_enterprise_evidence` · [src/angerona/gui/pages.py:11704](../../src/angerona/gui/pages.py#L11704) |
-| Browse… | QPushButton | `SettingsDialog._tab_integrations` | `select_ca_file` · [src/angerona/gui/pages.py:11886](../../src/angerona/gui/pages.py#L11886) |
-| I explicitly approve plaintext TCP/UDP export | QCheckBox | `SettingsDialog._tab_integrations` | [src/angerona/gui/pages.py:11909](../../src/angerona/gui/pages.py#L11909) |
-| Include raw event summaries instead of privacy-redacted summaries | QCheckBox | `SettingsDialog._tab_integrations` | [src/angerona/gui/pages.py:11915](../../src/angerona/gui/pages.py#L11915) |
-| I explicitly approve a non-loopback receiver bind | QCheckBox | `SettingsDialog._tab_integrations` | [src/angerona/gui/pages.py:11973](../../src/angerona/gui/pages.py#L11973) |
-| Explain trust and delivery details | QPushButton | `SettingsDialog._tab_integrations` | `self._show_integration_details` · [src/angerona/gui/pages.py:11998](../../src/angerona/gui/pages.py#L11998) |
-| Enable ARIA (HUD + local assistant) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12044](../../src/angerona/gui/pages.py#L12044) |
-| Scale cosmetic/UI work to live load (never throttles detection/response) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12062](../../src/angerona/gui/pages.py#L12062) |
-| Speak threat narration and accept voice commands ('hey aria') | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12068](../../src/angerona/gui/pages.py#L12068) |
-| Allow ElevenLabs cloud TTS (opt-in egress; else local SAPI/pyttsx3) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12071](../../src/angerona/gui/pages.py#L12071) |
-| Allow sanitized cloud-AI fallback when local Ollama is offline | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12074](../../src/angerona/gui/pages.py#L12074) |
-| Allow privacy-sanitized live-alert evidence to use cloud AI after local triage | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12082](../../src/angerona/gui/pages.py#L12082) |
-| Download verified offline speech model (39 MB) | QPushButton | `SettingsDialog._tab_aria` | `self._install_voice_model` · [src/angerona/gui/pages.py:12108](../../src/angerona/gui/pages.py#L12108) |
-| Remember a short room discussion and allow no-wake follow-up questions | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12128](../../src/angerona/gui/pages.py#L12128) |
-| Always-listen: accept every multi-word utterance without saying ARIA | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12133](../../src/angerona/gui/pages.py#L12133) |
-| Enable camera hand-gesture navigation | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12152](../../src/angerona/gui/pages.py#L12152) |
-| Push CRITICAL posture to a channel | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12177](../../src/angerona/gui/pages.py#L12177) |
-| Scan a mailbox for phishing (read-only IMAP, local scoring) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12197](../../src/angerona/gui/pages.py#L12197) |
-| Allow headless research fetches (else open vetted lookups in the browser) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12235](../../src/angerona/gui/pages.py#L12235) |
-| Chat with ARIA from Microsoft Teams (needs an Azure Bot) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12243](../../src/angerona/gui/pages.py#L12243) |
-| JWT bypass unavailable in saved settings (direct-loopback tests only) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12270](../../src/angerona/gui/pages.py#L12270) |
-| 🔊  Test voice | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_voice` · [src/angerona/gui/pages.py:12282](../../src/angerona/gui/pages.py#L12282) |
-| ✉  Test email | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_email` · [src/angerona/gui/pages.py:12283](../../src/angerona/gui/pages.py#L12283) |
-| 📣  Test channel push | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_push` · [src/angerona/gui/pages.py:12284](../../src/angerona/gui/pages.py#L12284) |
-| 💬  Test Teams creds | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_teams` · [src/angerona/gui/pages.py:12285](../../src/angerona/gui/pages.py#L12285) |
-| Trust name | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._trust_process_name` · [src/angerona/gui/pages.py:12456](../../src/angerona/gui/pages.py#L12456) |
-| Browse executable… | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._browse_trusted_process` · [src/angerona/gui/pages.py:12457](../../src/angerona/gui/pages.py#L12457) |
-| Remove selected | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._remove_trusted_process` · [src/angerona/gui/pages.py:12458](../../src/angerona/gui/pages.py#L12458) |
-| Learn stable signed executables and suggest them for review | QCheckBox | `SettingsDialog._tab_trusted_processes` | [src/angerona/gui/pages.py:12469](../../src/angerona/gui/pages.py#L12469) |
-| Refresh learned candidates | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._refresh_process_baseline` · [src/angerona/gui/pages.py:12496](../../src/angerona/gui/pages.py#L12496) |
-| Approve eligible candidate | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._approve_process_baseline` · [src/angerona/gui/pages.py:12497](../../src/angerona/gui/pages.py#L12497) |
-| Dismiss for 30 days | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._dismiss_process_baseline` · [src/angerona/gui/pages.py:12498](../../src/angerona/gui/pages.py#L12498) |
-| Reset learned state | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._reset_process_baseline` · [src/angerona/gui/pages.py:12499](../../src/angerona/gui/pages.py#L12499) |
-| Scan running processes | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._scan_running_processes` · [src/angerona/gui/pages.py:12536](../../src/angerona/gui/pages.py#L12536) |
-| Trust selected exact path | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._trust_selected_process` · [src/angerona/gui/pages.py:12537](../../src/angerona/gui/pages.py#L12537) |
-| Enable Mobile Response Bridge | QCheckBox | `SettingsDialog._tab_mobile` | `_lock` · [src/angerona/gui/pages.py:12801](../../src/angerona/gui/pages.py#L12801) |
-| Browse… | QPushButton | `SettingsDialog._tab_mobile` | `self._browse_signal_cli` · [src/angerona/gui/pages.py:12820](../../src/angerona/gui/pages.py#L12820) |
-| Save PIN and rearm remote commands… | QPushButton | `SettingsDialog._tab_mobile` | `self._save_mobile_pin` · [src/angerona/gui/pages.py:12866](../../src/angerona/gui/pages.py#L12866) |
-| Save keys | QPushButton | `SettingsDialog._tab_apikeys` | `lambda: self._save_api_keys(notify=True)` · [src/angerona/gui/pages.py:12950](../../src/angerona/gui/pages.py#L12950) |
-| ▲  Up | QPushButton | `SettingsDialog._tab_apikeys` | `lambda: self._move_ai_order(-1)` · [src/angerona/gui/pages.py:12994](../../src/angerona/gui/pages.py#L12994) |
-| ▼  Down | QPushButton | `SettingsDialog._tab_apikeys` | `lambda: self._move_ai_order(1)` · [src/angerona/gui/pages.py:12994](../../src/angerona/gui/pages.py#L12994) |
+| Refresh | QPushButton | `EventsWindow.__init__` | `self._refresh` · [src/angerona/gui/pages.py:2094](../../src/angerona/gui/pages.py#L2094) |
+| Close | QPushButton | `EventsWindow.__init__` | `self.close` · [src/angerona/gui/pages.py:2096](../../src/angerona/gui/pages.py#L2096) |
+| Turn all on | QPushButton | `ModulesStatusWindow.__init__` | `self._turn_all_on` · [src/angerona/gui/pages.py:2550](../../src/angerona/gui/pages.py#L2550) |
+| Review all needing attention | QPushButton | `ModulesStatusWindow.__init__` | `lambda: self._reset_filters('Needs attention')` · [src/angerona/gui/pages.py:2566](../../src/angerona/gui/pages.py#L2566) |
+| Clear filters | QPushButton | `ModulesStatusWindow.__init__` | `lambda: self._reset_filters('All status')` · [src/angerona/gui/pages.py:2570](../../src/angerona/gui/pages.py#L2570) |
+| Refresh | QPushButton | `ModulesStatusWindow.__init__` | `self._refresh` · [src/angerona/gui/pages.py:2573](../../src/angerona/gui/pages.py#L2573) |
+| Close | QPushButton | `ModulesStatusWindow.__init__` | `self.close` · [src/angerona/gui/pages.py:2576](../../src/angerona/gui/pages.py#L2576) |
+| Generate advisory + vetted plan | QPushButton | `ThreatWindow.__init__` | `self._attempt_fix` · [src/angerona/gui/pages.py:3034](../../src/angerona/gui/pages.py#L3034) |
+| Apply vetted typed fixes… | QPushButton | `ThreatWindow.__init__` | `self._apply_fix` · [src/angerona/gui/pages.py:3036](../../src/angerona/gui/pages.py#L3036) |
+| Harden system | QPushButton | `ThreatWindow.__init__` | `self._harden` · [src/angerona/gui/pages.py:3039](../../src/angerona/gui/pages.py#L3039) |
+| Blast radius | QPushButton | `ThreatWindow.__init__` | `self._open_blast` · [src/angerona/gui/pages.py:3041](../../src/angerona/gui/pages.py#L3041) |
+| Shark vs Shield | QPushButton | `ThreatWindow.__init__` | `self._open_collision` · [src/angerona/gui/pages.py:3043](../../src/angerona/gui/pages.py#L3043) |
+| Refresh | QPushButton | `ThreatWindow.__init__` | `self._refresh` · [src/angerona/gui/pages.py:3045](../../src/angerona/gui/pages.py#L3045) |
+| Refresh | QPushButton | `BlastRadiusDialog.__init__` | `self._refresh` · [src/angerona/gui/pages.py:3392](../../src/angerona/gui/pages.py#L3392) |
+| Close | QPushButton | `BlastRadiusDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:3394](../../src/angerona/gui/pages.py#L3394) |
+| Refresh | QPushButton | `CollisionView.__init__` | `self._refresh` · [src/angerona/gui/pages.py:3517](../../src/angerona/gui/pages.py#L3517) |
+| Close | QPushButton | `CollisionView.__init__` | `self.close` · [src/angerona/gui/pages.py:3519](../../src/angerona/gui/pages.py#L3519) |
+| Generated label or icon | QPushButton | `CollisionView._verdict_detail` | `lambda: webbrowser.open(url)` · [src/angerona/gui/pages.py:3617](../../src/angerona/gui/pages.py#L3617) |
+| Copy details | QPushButton | `CollisionView._verdict_detail` | `lambda: QApplication.clipboard().setText(det.toPlainText())` · [src/angerona/gui/pages.py:3620](../../src/angerona/gui/pages.py#L3620) |
+| Close | QPushButton | `CollisionView._verdict_detail` | `dlg.close` · [src/angerona/gui/pages.py:3623](../../src/angerona/gui/pages.py#L3623) |
+| Shark — lure drops, discovery, BYOVD driver-drop, exfil markers | QCheckBox | `RedTeamSimulationDialog.__init__` | [src/angerona/gui/pages.py:3704](../../src/angerona/gui/pages.py#L3704) |
+| APT Red-Team — credential-access, WMI persistence, defense-evasion markers | QCheckBox | `RedTeamSimulationDialog.__init__` | [src/angerona/gui/pages.py:3706](../../src/angerona/gui/pages.py#L3706) |
+| New | QPushButton | `RedTeamSimulationDialog.__init__` | `self._new_custom` · [src/angerona/gui/pages.py:3746](../../src/angerona/gui/pages.py#L3746) |
+| Save / Update | QPushButton | `RedTeamSimulationDialog.__init__` | `self._save_custom` · [src/angerona/gui/pages.py:3748](../../src/angerona/gui/pages.py#L3748) |
+| Delete | QPushButton | `RedTeamSimulationDialog.__init__` | `self._delete_custom` · [src/angerona/gui/pages.py:3750](../../src/angerona/gui/pages.py#L3750) |
+| Cancel | QPushButton | `RedTeamSimulationDialog.__init__` | `self.reject` · [src/angerona/gui/pages.py:3777](../../src/angerona/gui/pages.py#L3777) |
+| ▶  Run simulation | QPushButton | `RedTeamSimulationDialog.__init__` | `self._on_run` · [src/angerona/gui/pages.py:3779](../../src/angerona/gui/pages.py#L3779) |
+| Columns | QPushButton | `ModulesPanel.__init__` | `self._toggle_contract_columns` · [src/angerona/gui/pages.py:4009](../../src/angerona/gui/pages.py#L4009) |
+| Filters | QPushButton | `ModulesPanel.__init__` | `self._filters_row.setVisible` · [src/angerona/gui/pages.py:4048](../../src/angerona/gui/pages.py#L4048) |
+| Close | QPushButton | `ModuleHealthEvidenceDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:4577](../../src/angerona/gui/pages.py#L4577) |
+| Close | QPushButton | `ModuleAssuranceDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:4711](../../src/angerona/gui/pages.py#L4711) |
+| Overview | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4782](../../src/angerona/gui/pages.py#L4782) |
+| Assurance | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4783](../../src/angerona/gui/pages.py#L4783) |
+| Contract v12 | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4784](../../src/angerona/gui/pages.py#L4784) |
+| ⚡ Performance | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4785](../../src/angerona/gui/pages.py#L4785) |
+| 📋 History | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4786](../../src/angerona/gui/pages.py#L4786) |
+| 🔗 Dependencies | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4787](../../src/angerona/gui/pages.py#L4787) |
+| API Keys | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4789](../../src/angerona/gui/pages.py#L4789) |
+| Help | Tab | `ModuleInspector.__init__` | [src/angerona/gui/pages.py:4790](../../src/angerona/gui/pages.py#L4790) |
+| Generated label or icon | QPushButton | `ModuleInspector._overview_tab` | `self._open_health_evidence` · [src/angerona/gui/pages.py:4825](../../src/angerona/gui/pages.py#L4825) |
+| Inspect capability assurance… | QPushButton | `ModuleInspector._overview_tab` | `self._open_assurance` · [src/angerona/gui/pages.py:4833](../../src/angerona/gui/pages.py#L4833) |
+| Generated label or icon | QPushButton | `ModuleInspector._overview_tab` | `self._toggle` · [src/angerona/gui/pages.py:4844](../../src/angerona/gui/pages.py#L4844) |
+| Restart module | QPushButton | `ModuleInspector._overview_tab` | `self._restart` · [src/angerona/gui/pages.py:4845](../../src/angerona/gui/pages.py#L4845) |
+| Run self-test | QPushButton | `ModuleInspector._overview_tab` | `self._selftest` · [src/angerona/gui/pages.py:4848](../../src/angerona/gui/pages.py#L4848) |
+| Open source sandbox | QPushButton | `ModuleInspector._overview_tab` | `self._open_in_sandbox` · [src/angerona/gui/pages.py:4853](../../src/angerona/gui/pages.py#L4853) |
+| Open every deduction, file path, GitHub line, and red source highlight | QPushButton | `ModuleInspector._assurance_tab` | `self._open_assurance` · [src/angerona/gui/pages.py:4915](../../src/angerona/gui/pages.py#L4915) |
+| Copy contract JSON | QPushButton | `ModuleInspector._contract_tab` | `lambda: QGuiApplication.clipboard().setText(self._contract_body.toPlainText())` · [src/angerona/gui/pages.py:4936](../../src/angerona/gui/pages.py#L4936) |
+| Open source sandbox | QPushButton | `ModuleInspector._deps_tab` | `self._open_in_sandbox` · [src/angerona/gui/pages.py:5059](../../src/angerona/gui/pages.py#L5059) |
+| Open Settings ▸ API Keys | QPushButton | `ModuleInspector._api_keys_tab` | `self._open_api_key_settings` · [src/angerona/gui/pages.py:5164](../../src/angerona/gui/pages.py#L5164) |
+| Open full instructions | QPushButton | `ModuleInspector._help_tab` | `self._open_help` · [src/angerona/gui/pages.py:5190](../../src/angerona/gui/pages.py#L5190) |
+| Close | QPushButton | `ModuleInspector._open_help` | `dlg.close` · [src/angerona/gui/pages.py:5201](../../src/angerona/gui/pages.py#L5201) |
+| Allow | QPushButton | `AlertDetailDialog.__init__` | `self._act_allow` · [src/angerona/gui/pages.py:5944](../../src/angerona/gui/pages.py#L5944) |
+| Undo Allow | QPushButton | `AlertDetailDialog.__init__` | `self._act_undo_allow` · [src/angerona/gui/pages.py:5948](../../src/angerona/gui/pages.py#L5948) |
+| Block | QPushButton | `AlertDetailDialog.__init__` | `self._act_block` · [src/angerona/gui/pages.py:5951](../../src/angerona/gui/pages.py#L5951) |
+| Analyze | QPushButton | `AlertDetailDialog.__init__` | `self._act_analyze` · [src/angerona/gui/pages.py:5955](../../src/angerona/gui/pages.py#L5955) |
+| 🔎 Research | QPushButton | `AlertDetailDialog.__init__` | `self._act_research` · [src/angerona/gui/pages.py:5956](../../src/angerona/gui/pages.py#L5956) |
+| 📋 Copy | QPushButton | `AlertDetailDialog.__init__` | `self._act_copy` · [src/angerona/gui/pages.py:5957](../../src/angerona/gui/pages.py#L5957) |
+| Close | QPushButton | `AlertDetailDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:5969](../../src/angerona/gui/pages.py#L5969) |
+| Details | QPushButton | `AlertsPanel.__init__` | `self._toggle_preview` · [src/angerona/gui/pages.py:6324](../../src/angerona/gui/pages.py#L6324) |
+| Columns | QPushButton | `AlertsPanel.__init__` | [src/angerona/gui/pages.py:6332](../../src/angerona/gui/pages.py#L6332) |
+| Artifact path | QAction | `AlertsPanel.__init__` | `self._update_optional_columns` · [src/angerona/gui/pages.py:6334](../../src/angerona/gui/pages.py#L6334) |
+| Inline Allow / Block / Analyze | QAction | `AlertsPanel.__init__` | `self._update_optional_columns` · [src/angerona/gui/pages.py:6339](../../src/angerona/gui/pages.py#L6339) |
+| 🛡  Scan Center | QPushButton | `AlertsPanel.__init__` | `lambda _checked=False: self.scan_requested.emit()` · [src/angerona/gui/pages.py:6351](../../src/angerona/gui/pages.py#L6351) |
+| Allow | QPushButton | `AlertsPanel._make_allow_btn` | `lambda: self._allow_event(event)` · [src/angerona/gui/pages.py:6555](../../src/angerona/gui/pages.py#L6555) |
+| Block | QPushButton | `AlertsPanel._make_block_btn` | `lambda: self._block_event(event)` · [src/angerona/gui/pages.py:6566](../../src/angerona/gui/pages.py#L6566) |
+| Analyze | QPushButton | `AlertsPanel._make_analyze_btn` | `lambda: self._analyze_event(event, btn)` · [src/angerona/gui/pages.py:6580](../../src/angerona/gui/pages.py#L6580) |
+| Review details | QPushButton | `SoarPanel.__init__` | `self._review_selected` · [src/angerona/gui/pages.py:7289](../../src/angerona/gui/pages.py#L7289) |
+| Approve | QPushButton | `SoarPanel.__init__` | `self._approve_selected` · [src/angerona/gui/pages.py:7296](../../src/angerona/gui/pages.py#L7296) |
+| Reject / Dismiss | QPushButton | `SoarPanel.__init__` | `self._dismiss_selected` · [src/angerona/gui/pages.py:7306](../../src/angerona/gui/pages.py#L7306) |
+| Execute approved containment | QPushButton | `SoarPanel.__init__` | `self._execute_selected` · [src/angerona/gui/pages.py:7314](../../src/angerona/gui/pages.py#L7314) |
+| 🤖 Ask AI (selected) | QPushButton | `SoarPanel.__init__` | `self._consult_ai_selected` · [src/angerona/gui/pages.py:7331](../../src/angerona/gui/pages.py#L7331) |
+| 🤖 Consult AI on queue | QPushButton | `SoarPanel.__init__` | `self._consult_ai` · [src/angerona/gui/pages.py:7338](../../src/angerona/gui/pages.py#L7338) |
+| Archive & clear history | QPushButton | `SoarPanel.__init__` | `self._clear` · [src/angerona/gui/pages.py:7344](../../src/angerona/gui/pages.py#L7344) |
+| Restore last clear | QPushButton | `SoarPanel.__init__` | `self._restore_last_clear` · [src/angerona/gui/pages.py:7350](../../src/angerona/gui/pages.py#L7350) |
+| Review details | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8151](../../src/angerona/gui/pages.py#L8151) |
+| Approve | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8152](../../src/angerona/gui/pages.py#L8152) |
+| Execute approved containment | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8153](../../src/angerona/gui/pages.py#L8153) |
+| Reject / Dismiss | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8154](../../src/angerona/gui/pages.py#L8154) |
+| 🤖 Ask AI about this alert | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8155](../../src/angerona/gui/pages.py#L8155) |
+| 📋 Copy message | QAction | `SoarPanel._row_context_menu` | [src/angerona/gui/pages.py:8156](../../src/angerona/gui/pages.py#L8156) |
+| Pause | QPushButton | `StatusStrip.__init__` | `self._pause_changed` · [src/angerona/gui/pages.py:8558](../../src/angerona/gui/pages.py#L8558) |
+| 🎓 Flight Instructor Mode — AI coaching narration | QCheckBox | `SharkMonitorDialog.__init__` | [src/angerona/gui/pages.py:9019](../../src/angerona/gui/pages.py#L9019) |
+| Close (drill keeps running) | QPushButton | `SharkMonitorDialog.__init__` | `self.hide` · [src/angerona/gui/pages.py:9062](../../src/angerona/gui/pages.py#L9062) |
+| AngeronaPatch | QPushButton | `AARDialog.__init__` | `self._open_patch_center` · [src/angerona/gui/pages.py:9454](../../src/angerona/gui/pages.py#L9454) |
+| Diagnostics / Explain failures | QPushButton | `AARDialog.__init__` | `self._open_diagnostics` · [src/angerona/gui/pages.py:9459](../../src/angerona/gui/pages.py#L9459) |
+| Generated label or icon | QPushButton | `AARDialog.__init__` | `self.refresh` · [src/angerona/gui/pages.py:9471](../../src/angerona/gui/pages.py#L9471) |
+| Generated label or icon | QPushButton | `AARDialog.__init__` | `self._attempt_fix` · [src/angerona/gui/pages.py:9478](../../src/angerona/gui/pages.py#L9478) |
+| ✓  Test Fix Again | QPushButton | `AARDialog.__init__` | `self._attempt_fix` · [src/angerona/gui/pages.py:9491](../../src/angerona/gui/pages.py#L9491) |
+| </>  Open Fix Source | QPushButton | `AARDialog.__init__` | `self._open_fix_source` · [src/angerona/gui/pages.py:9499](../../src/angerona/gui/pages.py#L9499) |
+| 🧹  Clean & Close | QPushButton | `AARDialog.__init__` | `self._clean_and_close` · [src/angerona/gui/pages.py:9507](../../src/angerona/gui/pages.py#L9507) |
+| Overview | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9963](../../src/angerona/gui/pages.py#L9963) |
+| Information | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9964](../../src/angerona/gui/pages.py#L9964) |
+| General | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9965](../../src/angerona/gui/pages.py#L9965) |
+| System | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9966](../../src/angerona/gui/pages.py#L9966) |
+| Watchdog | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9969](../../src/angerona/gui/pages.py#L9969) |
+| Adversary Combat | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9970](../../src/angerona/gui/pages.py#L9970) |
+| Enterprise | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9971](../../src/angerona/gui/pages.py#L9971) |
+| Integrations | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9972](../../src/angerona/gui/pages.py#L9972) |
+| ARIA | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9973](../../src/angerona/gui/pages.py#L9973) |
+| Trusted Processes | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9974](../../src/angerona/gui/pages.py#L9974) |
+| Mobile Integration | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9975](../../src/angerona/gui/pages.py#L9975) |
+| API Keys | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9976](../../src/angerona/gui/pages.py#L9976) |
+| Self-Test | Tab | `SettingsDialog.__init__` | [src/angerona/gui/pages.py:9979](../../src/angerona/gui/pages.py#L9979) |
+| Restore privacy defaults | QPushButton | `SettingsDialog.__init__` | `self._restore_privacy_defaults` · [src/angerona/gui/pages.py:9988](../../src/angerona/gui/pages.py#L9988) |
+| Open Tab Code Sandbox | QPushButton | `SettingsDialog.__init__` | `self._open_current_tab_sandbox` · [src/angerona/gui/pages.py:9997](../../src/angerona/gui/pages.py#L9997) |
+| Save | QPushButton | `SettingsDialog.__init__` | `self._save` · [src/angerona/gui/pages.py:10005](../../src/angerona/gui/pages.py#L10005) |
+| Cancel | QPushButton | `SettingsDialog.__init__` | `self.close` · [src/angerona/gui/pages.py:10006](../../src/angerona/gui/pages.py#L10006) |
+| Take me there | QPushButton | `SettingsDialog._tab_information` | `self._info_navigate` · [src/angerona/gui/pages.py:10403](../../src/angerona/gui/pages.py#L10403) |
+| Enable interface motion | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10615](../../src/angerona/gui/pages.py#L10615) |
+| Compact header: group tools into tree menus | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10623](../../src/angerona/gui/pages.py#L10623) |
+| Adaptive background scan pacing | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10632](../../src/angerona/gui/pages.py#L10632) |
+| Show the holographic Angerona Orb when windows minimize | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10641](../../src/angerona/gui/pages.py#L10641) |
+| Run Angerona with administrator privileges | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10656](../../src/angerona/gui/pages.py#L10656) |
+| Require signed After-Action Reports (refuse unsigned/forged self-hardening input) | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10676](../../src/angerona/gui/pages.py#L10676) |
+| Offload ransomware entropy scanning to worker processes (experimental) | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10685](../../src/angerona/gui/pages.py#L10685) |
+| Check now | QPushButton | `SettingsDialog._tab_general` | `self._on_check_updates` · [src/angerona/gui/pages.py:10701](../../src/angerona/gui/pages.py#L10701) |
+| Check Angerona source and releases once a day while open (network) | QCheckBox | `SettingsDialog._tab_general` | `self._on_daily_update_staged` · [src/angerona/gui/pages.py:10705](../../src/angerona/gui/pages.py#L10705) |
+| Check GitHub every 30 minutes and download new versions in the background (network) | QCheckBox | `SettingsDialog._tab_general` | `self._on_auto_update_staged`, `self._on_daily_update_staged` · [src/angerona/gui/pages.py:10710](../../src/angerona/gui/pages.py#L10710) |
+| Install downloaded updates and restart automatically (waits for running work) | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10718](../../src/angerona/gui/pages.py#L10718) |
+| Enable maintained scanner integrations | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10760](../../src/angerona/gui/pages.py#L10760) |
+| Prepare the pinned Zero-Breach scanner after the dashboard opens | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10762](../../src/angerona/gui/pages.py#L10762) |
+| Allow verified downloads for missing scanner files | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10764](../../src/angerona/gui/pages.py#L10764) |
+| Check maintained GitHub tools daily; prepare and test reviewed managed updates | QCheckBox | `SettingsDialog._tab_general` | `self._on_daily_update_staged` · [src/angerona/gui/pages.py:10766](../../src/angerona/gui/pages.py#L10766) |
+| Automatically request network lockdown for confirmed breaches | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10795](../../src/angerona/gui/pages.py#L10795) |
+| Automatically try verified recovery when source startup fails | QCheckBox | `SettingsDialog._tab_general` | `self._startup_recovery_github_enabled.setEnabled` · [src/angerona/gui/pages.py:10802](../../src/angerona/gui/pages.py#L10802) |
+| Allow public GitHub source candidates during startup recovery | QCheckBox | `SettingsDialog._tab_general` | [src/angerona/gui/pages.py:10805](../../src/angerona/gui/pages.py#L10805) |
+| Arm Adversary Combat and act automatically on my behalf | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10845](../../src/angerona/gui/pages.py#L10845) |
+| Block the named remote IP and offending program at Windows Firewall | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10903](../../src/angerona/gui/pages.py#L10903) |
+| Quarantine the exact file artifact (reversible) | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10909](../../src/angerona/gui/pages.py#L10909) |
+| Automatically isolate the whole host on critical/correlated attack evidence | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10915](../../src/angerona/gui/pages.py#L10915) |
+| Keep Smart Deception honeypots active automatically | QCheckBox | `SettingsDialog._tab_adversary_combat` | [src/angerona/gui/pages.py:10921](../../src/angerona/gui/pages.py#L10921) |
+| Refresh action history | QPushButton | `SettingsDialog._tab_adversary_combat` | `self._refresh_combat_actions` · [src/angerona/gui/pages.py:10946](../../src/angerona/gui/pages.py#L10946) |
+| Undo selected | QPushButton | `SettingsDialog._tab_adversary_combat` | `self._undo_selected_combat_action` · [src/angerona/gui/pages.py:10947](../../src/angerona/gui/pages.py#L10947) |
+| Undo all reversible | QPushButton | `SettingsDialog._tab_adversary_combat` | `self._undo_all_combat_actions` · [src/angerona/gui/pages.py:10948](../../src/angerona/gui/pages.py#L10948) |
+| Generated label or icon | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11299](../../src/angerona/gui/pages.py#L11299) |
+| Enable local MCP server on port | QCheckBox | `SettingsDialog._tab_system` | `self._mcp_port.setEnabled` · [src/angerona/gui/pages.py:11323](../../src/angerona/gui/pages.py#L11323) |
+| Start in Chill Mode (network-first, low-resource all-day monitoring) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11337](../../src/angerona/gui/pages.py#L11337) |
+| Confirm & reset USB PIN | QPushButton | `SettingsDialog._tab_system` | `self._reset_usb_pin` · [src/angerona/gui/pages.py:11393](../../src/angerona/gui/pages.py#L11393) |
+| Launch the Black Box recorder automatically with Angerona | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11430](../../src/angerona/gui/pages.py#L11430) |
+| Collect Windows session security events after restart (read-only) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11448](../../src/angerona/gui/pages.py#L11448) |
+| Inventory current-user Chromium extension manifests after restart | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11455](../../src/angerona/gui/pages.py#L11455) |
+| Enable same-user live diagnostic sharing after restart | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11472](../../src/angerona/gui/pages.py#L11472) |
+| Refresh connection status | QPushButton | `SettingsDialog._tab_system` | `self._refresh_live_debug_status` · [src/angerona/gui/pages.py:11492](../../src/angerona/gui/pages.py#L11492) |
+| Copy AI reader command | QPushButton | `SettingsDialog._tab_system` | `self._copy_live_debug_command` · [src/angerona/gui/pages.py:11494](../../src/angerona/gui/pages.py#L11494) |
+| Place hidden honeytokens in my Desktop/Documents/AppData (advanced opt-in) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11503](../../src/angerona/gui/pages.py#L11503) |
+| Enable native eBPF kernel telemetry (Linux + BCC + root only) | QCheckBox | `SettingsDialog._tab_system` | [src/angerona/gui/pages.py:11523](../../src/angerona/gui/pages.py#L11523) |
+| Automatically remove old runtime alert archives | QCheckBox | `SettingsDialog._alert_retention_controls` | `widget.setEnabled` · [src/angerona/gui/pages.py:11582](../../src/angerona/gui/pages.py#L11582) |
+| Clean archives now | QPushButton | `SettingsDialog._alert_retention_controls` | `self._request_alert_cleanup` · [src/angerona/gui/pages.py:11614](../../src/angerona/gui/pages.py#L11614) |
+| Refresh status | QPushButton | `SettingsDialog._alert_retention_controls` | `self._refresh_alert_cleanup` · [src/angerona/gui/pages.py:11618](../../src/angerona/gui/pages.py#L11618) |
+| Enable authenticated local fleet service | QCheckBox | `SettingsDialog._tab_enterprise` | [src/angerona/gui/pages.py:11671](../../src/angerona/gui/pages.py#L11671) |
+| Refresh assessment | QPushButton | `SettingsDialog._tab_enterprise` | `self._refresh_enterprise_assessment` · [src/angerona/gui/pages.py:11732](../../src/angerona/gui/pages.py#L11732) |
+| Build current causal snapshot | QPushButton | `SettingsDialog._tab_enterprise` | `self._refresh_enterprise_causal` · [src/angerona/gui/pages.py:11733](../../src/angerona/gui/pages.py#L11733) |
+| Copy fleet API contract | QPushButton | `SettingsDialog._tab_enterprise` | `self._copy_fleet_api_contract` · [src/angerona/gui/pages.py:11734](../../src/angerona/gui/pages.py#L11734) |
+| Copy public-safe evidence | QPushButton | `SettingsDialog._tab_enterprise` | `self._copy_enterprise_evidence` · [src/angerona/gui/pages.py:11739](../../src/angerona/gui/pages.py#L11739) |
+| Browse… | QPushButton | `SettingsDialog._tab_integrations` | `select_ca_file` · [src/angerona/gui/pages.py:11921](../../src/angerona/gui/pages.py#L11921) |
+| I explicitly approve plaintext TCP/UDP export | QCheckBox | `SettingsDialog._tab_integrations` | [src/angerona/gui/pages.py:11944](../../src/angerona/gui/pages.py#L11944) |
+| Include raw event summaries instead of privacy-redacted summaries | QCheckBox | `SettingsDialog._tab_integrations` | [src/angerona/gui/pages.py:11950](../../src/angerona/gui/pages.py#L11950) |
+| I explicitly approve a non-loopback receiver bind | QCheckBox | `SettingsDialog._tab_integrations` | [src/angerona/gui/pages.py:12008](../../src/angerona/gui/pages.py#L12008) |
+| Explain trust and delivery details | QPushButton | `SettingsDialog._tab_integrations` | `self._show_integration_details` · [src/angerona/gui/pages.py:12033](../../src/angerona/gui/pages.py#L12033) |
+| Enable ARIA (HUD + local assistant) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12079](../../src/angerona/gui/pages.py#L12079) |
+| Scale cosmetic/UI work to live load (never throttles detection/response) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12097](../../src/angerona/gui/pages.py#L12097) |
+| Speak threat narration and accept voice commands ('hey aria') | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12103](../../src/angerona/gui/pages.py#L12103) |
+| Allow ElevenLabs cloud TTS (opt-in egress; else local SAPI/pyttsx3) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12106](../../src/angerona/gui/pages.py#L12106) |
+| Allow sanitized cloud-AI fallback when local Ollama is offline | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12109](../../src/angerona/gui/pages.py#L12109) |
+| Allow privacy-sanitized live-alert evidence to use cloud AI after local triage | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12117](../../src/angerona/gui/pages.py#L12117) |
+| Download verified offline speech model (39 MB) | QPushButton | `SettingsDialog._tab_aria` | `self._install_voice_model` · [src/angerona/gui/pages.py:12143](../../src/angerona/gui/pages.py#L12143) |
+| Remember a short room discussion and allow no-wake follow-up questions | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12163](../../src/angerona/gui/pages.py#L12163) |
+| Always-listen: accept every multi-word utterance without saying ARIA | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12168](../../src/angerona/gui/pages.py#L12168) |
+| Enable camera hand-gesture navigation | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12187](../../src/angerona/gui/pages.py#L12187) |
+| Push CRITICAL posture to a channel | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12212](../../src/angerona/gui/pages.py#L12212) |
+| Scan a mailbox for phishing (read-only IMAP, local scoring) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12232](../../src/angerona/gui/pages.py#L12232) |
+| Allow headless research fetches (else open vetted lookups in the browser) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12270](../../src/angerona/gui/pages.py#L12270) |
+| Chat with ARIA from Microsoft Teams (needs an Azure Bot) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12278](../../src/angerona/gui/pages.py#L12278) |
+| JWT bypass unavailable in saved settings (direct-loopback tests only) | QCheckBox | `SettingsDialog._tab_aria` | [src/angerona/gui/pages.py:12305](../../src/angerona/gui/pages.py#L12305) |
+| 🔊  Test voice | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_voice` · [src/angerona/gui/pages.py:12317](../../src/angerona/gui/pages.py#L12317) |
+| ✉  Test email | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_email` · [src/angerona/gui/pages.py:12318](../../src/angerona/gui/pages.py#L12318) |
+| 📣  Test channel push | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_push` · [src/angerona/gui/pages.py:12319](../../src/angerona/gui/pages.py#L12319) |
+| 💬  Test Teams creds | QPushButton | `SettingsDialog._tab_aria` | `self._aria_test_teams` · [src/angerona/gui/pages.py:12320](../../src/angerona/gui/pages.py#L12320) |
+| Trust name | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._trust_process_name` · [src/angerona/gui/pages.py:12491](../../src/angerona/gui/pages.py#L12491) |
+| Browse executable… | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._browse_trusted_process` · [src/angerona/gui/pages.py:12492](../../src/angerona/gui/pages.py#L12492) |
+| Remove selected | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._remove_trusted_process` · [src/angerona/gui/pages.py:12493](../../src/angerona/gui/pages.py#L12493) |
+| Learn stable signed executables and suggest them for review | QCheckBox | `SettingsDialog._tab_trusted_processes` | [src/angerona/gui/pages.py:12504](../../src/angerona/gui/pages.py#L12504) |
+| Refresh learned candidates | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._refresh_process_baseline` · [src/angerona/gui/pages.py:12531](../../src/angerona/gui/pages.py#L12531) |
+| Approve eligible candidate | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._approve_process_baseline` · [src/angerona/gui/pages.py:12532](../../src/angerona/gui/pages.py#L12532) |
+| Dismiss for 30 days | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._dismiss_process_baseline` · [src/angerona/gui/pages.py:12533](../../src/angerona/gui/pages.py#L12533) |
+| Reset learned state | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._reset_process_baseline` · [src/angerona/gui/pages.py:12534](../../src/angerona/gui/pages.py#L12534) |
+| Scan running processes | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._scan_running_processes` · [src/angerona/gui/pages.py:12571](../../src/angerona/gui/pages.py#L12571) |
+| Trust selected exact path | QPushButton | `SettingsDialog._tab_trusted_processes` | `self._trust_selected_process` · [src/angerona/gui/pages.py:12572](../../src/angerona/gui/pages.py#L12572) |
+| Enable Mobile Response Bridge | QCheckBox | `SettingsDialog._tab_mobile` | `_lock` · [src/angerona/gui/pages.py:12836](../../src/angerona/gui/pages.py#L12836) |
+| Browse… | QPushButton | `SettingsDialog._tab_mobile` | `self._browse_signal_cli` · [src/angerona/gui/pages.py:12855](../../src/angerona/gui/pages.py#L12855) |
+| Save PIN and rearm remote commands… | QPushButton | `SettingsDialog._tab_mobile` | `self._save_mobile_pin` · [src/angerona/gui/pages.py:12901](../../src/angerona/gui/pages.py#L12901) |
+| Save keys | QPushButton | `SettingsDialog._tab_apikeys` | `lambda: self._save_api_keys(notify=True)` · [src/angerona/gui/pages.py:12985](../../src/angerona/gui/pages.py#L12985) |
+| ▲  Up | QPushButton | `SettingsDialog._tab_apikeys` | `lambda: self._move_ai_order(-1)` · [src/angerona/gui/pages.py:13029](../../src/angerona/gui/pages.py#L13029) |
+| ▼  Down | QPushButton | `SettingsDialog._tab_apikeys` | `lambda: self._move_ai_order(1)` · [src/angerona/gui/pages.py:13029](../../src/angerona/gui/pages.py#L13029) |
 
 ## Patch center
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.17.2 — Isolation status, subscriber timings and module recovery (2026-12-29)
+
+- Show network isolation status in Respond and status reports. Treat
+  isolation as unverified in Source Observe and when current enforcement
+  authority cannot be confirmed.
+- Report p95 and p99 callback durations for the latest 256 completions
+  per EventBus subscription, including failed callbacks.
+- Cancel queued watchdog restarts when STOP closes startup. Exercise
+  crash limits, cooldowns, stalls and unrelated worker progress.
+- Move the droplet from the dashboard to **Settings → General**. Search
+  for **Blood** to find the current engine and the session toggle.
+- Keep **Use experimental Blood** immediate and limited to the current
+  session. Python remains the default and fallback for Flow counts.
+- See [source setup and status indicators](docs/releases/v1.17.2.md).
+
 ## 1.17.1 — macOS Observe and native Blood trial (2026-12-29)
 
 - Add opt-in macOS support for In-Memory Flight Cache, AI Model Integrity

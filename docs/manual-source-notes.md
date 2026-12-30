@@ -1,3 +1,29 @@
+**1.17.2 homelab update · December 29, 2026**
+
+Check **Flow → Respond** or a status report for network isolation.
+Source Observe cannot isolate a host. Even in an installed build, a
+receipt for managed rules cannot prove that the host blocks all traffic.
+Check the receipt and its scope in **Action history**.
+
+Hover over the **Capability Center** summary for slow EventBus subscribers.
+The p95 and p99 values summarize up to 256 recent callback times per
+subscription, including failures. Check the sample count in small windows.
+Status reports also include these timings.
+
+When a module stalls, its replacement waits for it to finish. STOP cancels
+that queued restart. The original operation may still need time to exit.
+
+The [Blood droplet](releases/v1.17.2.md) moved to **Settings → General**.
+You can also search Settings for **Blood**. Hover over the droplet for
+details or read the status beside it. Click the droplet and select
+**Use experimental Blood** to change how Flow counts events.
+
+An outlined droplet means Python is active. A filled red droplet means
+the Blood WebAssembly module is counting. An amber warning means Python
+has taken over. Hover for the reason. Clear the check mark to return to
+Python. The change applies immediately and survives closing Settings.
+Angerona starts each new session on Python.
+
 **1.17.1 homelab update · December 29, 2026**
 
 On macOS, enable **In-Memory Flight Cache**, **AI Model Integrity Guard**
@@ -14,13 +40,7 @@ Both rates count EventBus publications even after older events leave the
 recent history. A recorder rejection means the recorder refused a delivery.
 Other subscribers may still have received it.
 
-Hover over the droplet in the dashboard status bar to check the current
-engine. Click the droplet and select **Use experimental Blood** to switch
-it on for this session. A filled red droplet means the Blood WebAssembly
-module is handling Flow counts. If an amber warning appears, Python has
-taken over. Hover to read the reason. Clear the check mark to return to
-the default outlined droplet and Python. See the
-[setup and comparison results](releases/v1.17.0.md).
+See the [original Flow comparison results](releases/v1.17.0.md).
 
 **1.16.4 homelab update · December 29, 2026**
 

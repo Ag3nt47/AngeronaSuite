@@ -973,9 +973,6 @@ class MainWindow(QMainWindow):
         self.component_heartbeat_strip.set_signing_source(
             self._third_watchdog_signing_snapshot)
         self.statusBar().addPermanentWidget(self.component_heartbeat_strip)
-        from angerona.gui.blood_indicator import BloodIndicator
-        self._blood_indicator = BloodIndicator(self)
-        self.statusBar().addPermanentWidget(self._blood_indicator)
         from angerona.gui.responsiveness_monitor import ResponsivenessMonitor
         self._responsiveness_monitor = ResponsivenessMonitor(self._dashboard_footer, self)
         self._responsiveness_monitor.sample_ready.connect(
@@ -1069,7 +1066,6 @@ class MainWindow(QMainWindow):
         self._tick_count = 0
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh)
-        self.timer.timeout.connect(self._blood_indicator.refresh)
         self.timer.start(1000)
         self._sync_idle_presentation()
         QApplication.instance().applicationStateChanged.connect(
@@ -7003,6 +6999,13 @@ class MainWindow(QMainWindow):
         if locked == getattr(self, "_ugcap_workspace_locked", False):
             return
         self._ugcap_workspace_locked = locked
+        # Settings stays accessible while locked. Its session switch must not.
+        for name in ("_settings_dialog", "_retiring_settings_dialog"):
+            dialog = getattr(self, name, None)
+            if dialog is not None and isValid(dialog):
+                drop = getattr(dialog, "_blood_indicator", None)
+                if drop is not None and isValid(drop):
+                    drop.setEnabled(not locked)
         if locked:
             if getattr(self, "_consilium_dialog", None) is not None:
                 self._consilium_dialog.revoke()
@@ -7015,7 +7018,6 @@ class MainWindow(QMainWindow):
                     widget.setEnabled(False)
                     tabs.setTabEnabled(index, False)
             for widget in [getattr(self, "modules_panel", None), getattr(self, "console", None),
-                           getattr(self, "_blood_indicator", None),
                            getattr(self, "_spyware_guard_dialog", None),
                            getattr(self, "_github_tools_dialog", None),
                            getattr(self, "_rules_playbooks_dialog", None),

@@ -724,8 +724,18 @@ class BreachStateController:
                 continue
             state = result.get("state")
             if action == "isolate":
-                case["containment"] = ("locked-down" if _applied_receipt(action, result)
-                                       else "unknown" if state in {"unknown", "applied"} else "held")
+                # An async response can outlive installed authority. Neither the
+                # breach view nor a correlated row may credit a stale completion.
+                # Leave the original record intact for signed journal recovery.
+                if state == "applied" and (not _applied_receipt(action, result)
+                                           or protect_authority()[0] is not True):
+                    state = "unknown"
+                    result = dict(result, state=state, message=(
+                        "Network isolation unverified. Confirm the receipt, native scope "
+                        "and current Protect authority in Action history."
+                    ))
+                case["containment"] = ("locked-down" if state == "applied"
+                                       else "unknown" if state == "unknown" else "held")
                 case["receipt_available"] = case["containment"] == "locked-down"
             elif action == "lift_lockdown":
                 if state == "lifted":
@@ -1668,6 +1678,42 @@ class BreachStateController:
                         details = tuple(row for row in self._snapshot.details if row[0] != notice[0])
                         self._snapshot = replace(self._snapshot, sequence=self._sequence, details=(*details, notice))
             self._stop.wait(.25)
+
+
+def network_containment_snapshot(manager) -> dict:
+    """Report the displayed case only. Never start a controller or query the host."""
+    state = "unavailable"
+    reason = "No cached network isolation evidence available."
+    if not getattr(sys, "frozen", False):
+        state = "source-observe"
+        reason = "Source Observe cannot enforce host network isolation."
+    elif os.name != "nt":
+        state = "unsupported"
+        reason = "No supported host network isolation adapter."
+    else:
+        try:
+            controller = vars(manager).get("_breach_state_controller")
+            if (type(controller) is BreachStateController and controller.manager is manager
+                    and not controller._stop.is_set()):
+                # One immutable, atomically replaced display. Don't wait behind
+                # case review or call replaceable methods from the UI thread.
+                view = controller._snapshot
+                if type(view) is BreachDisplaySnapshot and type(view.containment_state) is str:
+                    labels = {
+                        "not-requested": ("not-requested", "No isolation requested for the displayed case."),
+                        "requested": ("pending", "Isolation requested. Completion unverified."),
+                        "held": ("held", "Isolation request held."),
+                        "unknown": ("unknown", "Managed restrictions require review."),
+                        "lifted": ("lifted", "Managed isolation lifted for the displayed case."),
+                        "locked-down": ("managed-receipt", "Cached managed-rule receipt for the displayed case."),
+                    }
+                    state, reason = labels.get(view.containment_state, (state, reason))
+        except (TypeError, AttributeError):
+            pass
+    return {
+        "state": state, "reason": reason, "advisory_only": True,
+        "host_wide_verified": False, "response_authorized": False,
+    }
 
 
 _FACTORY_LOCK = threading.Lock()

@@ -13,6 +13,7 @@ Pan by dragging, zoom with the mouse wheel.
 """
 from __future__ import annotations
 
+from angerona.core.breach_state import network_containment_snapshot
 from angerona.gui.async_snapshot import AsyncSnapshot
 from angerona.gui.presentation_timer import PresentationTimer
 
@@ -72,9 +73,8 @@ _NODES = [
      "honest — only real detections raise the gauge."),
     ("respond", "④ RESPOND\nSOAR · AUTH · HMAC · Review-gate",
      "respond", 540, 195,
-     "SOAR recommends or (opt-in) contains — always review-gated, never auto-executed. AUTH "
-     "enforces zero-trust HMAC auth on the loopback control channel so nothing local can "
-     "spoof the suite."),
+     "Response depends on policy, evidence and installed authority. Review the "
+     "case and Action history for specific actions and their scope."),
     ("attack", "⑤ ATTACK\nAI red team · mutation · detection-score",
      "attack", 270, 195,
      "Press F9: a decoupled AI red team launches four randomised techniques, mutating stealthier "
@@ -519,7 +519,11 @@ class FlowWindow(QDialog):
         lines = [meta.get("label", nid).replace("\n", " — "), ""]
         lines.append(meta.get("desc", ""))
         lines.append("")
-        lines.append("State  " + nd.get("state", "unavailable").upper())
+        if nid == "respond":
+            isolation = network_containment_snapshot(self.manager)
+            lines.extend((isolation["reason"], "Host-wide traffic blocking unverified.", ""))
+        lines.append(("Pipeline state  " if nid == "respond" else "State  ")
+                     + nd.get("state", "unavailable").upper())
         for k, v in (nd.get("metrics") or {}).items():
             lines.append(f"  {k}: {v}")
         self.detail.setPlainText("\n".join(lines))

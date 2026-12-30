@@ -1,11 +1,31 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.17.1
+Version: 1.17.2
 Date: 2026-12-29
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.17.1 — macOS Observe ports and native Blood comparison)
+## LATEST (v1.17.2 — Isolation status, EventBus timings and module recovery)
+
+- Read docs/releases/v1.17.2.md. The Blood droplet moved from the dashboard
+  to Settings → General. Search Settings for Blood, hover for engine status
+  or click the droplet and toggle “Use experimental Blood”.
+- Apply the toggle immediately. Closing Settings preserves the session
+  choice. Never save it to the persistent configuration. Each session
+  starts on Python. Only Flow display counts can opt into WebAssembly.
+  Preserve Python fallback and the Windows process policy checks.
+- Keep network isolation unverified in Source Observe. Respond and status
+  reports must downgrade stale isolation receipts when current enforcement
+  authority cannot be confirmed.
+- EventBus subscriber p95/p99 use nearest rank over the last 256 completed
+  callbacks per registration, including failures. Preserve sample counts,
+  unknown values for empty windows and separate in-flight observations.
+  These are advisory wall times, independent of the Blood Flow counter.
+- Keep STOP effective for deferred restarts after the retiring worker
+  exits. Run tests/test_supervised_module_recovery.py for crash budgets,
+  cooldowns, stall recovery, disabled modules and peer progress.
+
+## PREVIOUS (v1.17.1 — macOS Observe ports and native Blood comparison)
 
 - Read docs/releases/v1.17.1.md. On macOS, In-Memory Flight Cache,
   AI Model Integrity Guard and Scheduled AI Security Briefing are bundled,
@@ -19,8 +39,8 @@ Repository: https://github.com/Ag3nt47/AngeronaSuite
 
 ## PREVIOUS (v1.17.0 — Flow counters and experimental Blood)
 
-- Read docs/releases/v1.17.0.md. The status bar drop enables Blood for the
-  current session only. Python is the default and handles the same snapshot
+- Read docs/releases/v1.17.0.md for the original Flow implementation.
+  Python is the default and handles the same snapshot
   after a failure. Only fixed-size numeric counters enter the WebAssembly
   module in src/angerona/core/flow_counts.wasm. Rebuild it from native/blood
   and verify the pinned digest when changing the implementation.

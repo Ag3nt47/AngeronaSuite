@@ -1,11 +1,22 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.1**. This is a present-tense capability and boundary
+Current development version: **v1.17.2**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+In [1.17.2](docs/releases/v1.17.2.md), **Flow → Respond** and status reports
+show network isolation as unverified in Source Observe. **Capability
+Center** and status reports show per-subscription p95 and p99 callback
+times. STOP cancels queued module restarts as shutdown begins.
+
+Open **Settings → General** or search Settings for **Blood**. Click the
+droplet and select **Use experimental Blood** to try the WebAssembly
+counter for this session.
+Python remains the default and fallback for Flow counts and retains all
+protection decisions.
 
 The [1.17.1 macOS preview](docs/releases/v1.17.1.md) adds three optional
 Observe modules for signed event caching, model integrity and scheduled
@@ -13,9 +24,7 @@ briefings. Native Blood runs only in a separate developer benchmark.
 
 The [1.17.0 Flow update](docs/releases/v1.17.0.md) tracks one-second and
 ten-second publication rates independently of event history. Recorder
-rejections refer to that subscriber alone. The status bar droplet lets
-you try the Blood WebAssembly counter for the current session. Python
-remains available for counting and retains all protection decisions.
+rejections refer to that subscriber alone.
 
 The [1.16.1 source-session STOP update](docs/releases/v1.16.1.md) separates
 ordinary-user Windows shutdown from protected installed-service authority. The

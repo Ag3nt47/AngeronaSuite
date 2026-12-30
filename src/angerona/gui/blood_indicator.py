@@ -1,7 +1,7 @@
 """Session control for the optional Blood telemetry engine."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Slot
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
@@ -20,6 +20,8 @@ def _start_blood(worker) -> None:
 class BloodIndicator(QAbstractButton):
     """Hover previews the current backend. Clicking pins the session switch."""
 
+    status_changed = Signal(str)
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("BloodIndicator")
@@ -34,8 +36,20 @@ class BloodIndicator(QAbstractButton):
         self._held = False
         self._cancelled = False
         self._state = None
+        self._poll = QTimer(self)
+        self._poll.setInterval(1000)
+        self._poll.timeout.connect(self.refresh)
         self.refresh()
         self._tree = attach_button_menu(self, "Blood telemetry", [self._toggle])
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        super().showEvent(event)
+        self.refresh()
+        self._poll.start()
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        self._poll.stop()
+        super().hideEvent(event)
 
     def _toggle_engine(self, enabled: bool) -> None:
         if self._worker is not None or not self.isEnabled():
@@ -78,7 +92,7 @@ class BloodIndicator(QAbstractButton):
             self._tree.panel().focus_first()
 
     def refresh(self, *, force: bool = False) -> None:
-        """Use the dashboard's clock and update only when the backend changes."""
+        """Reflect runtime fallback while Settings is visible."""
         state = blood_telemetry.status()
         if self._state == state and not force:
             return
@@ -101,6 +115,7 @@ class BloodIndicator(QAbstractButton):
             text = "Experimental Blood is off. Python handles Flow telemetry."
         text += "\nProtection decisions stay in Python."
         self.setAccessibleName(name)
+        self.status_changed.emit(name)
         self.setAccessibleDescription(text)
         self.setToolTip(text)
         self.update()

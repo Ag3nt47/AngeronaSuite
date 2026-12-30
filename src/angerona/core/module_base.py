@@ -829,6 +829,11 @@ class BaseModule:
         self._lifecycle_generation = 0
         self._restart_request: Optional[tuple[int, float]] = None
         self._restart_waiter: Optional[threading.Thread] = None
+        # Only the deferred handoff runs outside the manager's start lock.
+        # STOP must be able to close it without taking a stalled worker's
+        # lifecycle lock or waiting for that worker to exit.
+        self._deferred_start_lock = threading.Lock()
+        self._deferred_starts_fenced = False
         self._run_context = threading.local()
         self._health_lock = threading.RLock()
         self._status: str = "stopped"
@@ -1020,6 +1025,11 @@ class BaseModule:
             self.set_health(0, self.last_error)
             raise
 
+    def _fence_deferred_starts(self) -> None:
+        """Permanently close queued starts when this manager shuts down."""
+        with self._deferred_start_lock:
+            self._deferred_starts_fenced = True
+
     def _await_stopped_generation(self, old_thread: threading.Thread) -> None:
         """Complete a deferred restart after the prior generation exits."""
         old_thread.join()
@@ -1031,12 +1041,17 @@ class BaseModule:
             request = self._restart_request
             if request is None or request[0] != self._lifecycle_serial:
                 return
-            self._spawn_generation_locked(request[1])
+            with self._deferred_start_lock:
+                if self._deferred_starts_fenced:
+                    self._restart_request = None
+                    self.status = "stopped"
+                    return
+                self._spawn_generation_locked(request[1])
 
-    def _ensure_restart_waiter_locked(self, old_thread: threading.Thread) -> None:
+    def _ensure_restart_waiter_locked(self, old_thread: threading.Thread) -> threading.Thread:
         waiter = self._restart_waiter
         if waiter is not None and waiter.is_alive():
-            return
+            return waiter
         waiter = threading.Thread(
             target=self._await_stopped_generation,
             args=(old_thread,),
@@ -1045,6 +1060,7 @@ class BaseModule:
         )
         self._restart_waiter = waiter
         waiter.start()
+        return waiter
 
     def start(self, initial_delay: float = 0.0) -> None:
         """Start the module, or safely restart an exiting generation.
@@ -1129,8 +1145,21 @@ class BaseModule:
                 self._restart_request = (request_serial, delay)
                 self._stop.set()
                 self.status = "restarting"
+            if only_if_faulted:
+                # The manager still owns its control lock. A retiring worker
+                # can reclaim lifecycle custody after we signal it, so hand
+                # off now and never block the manager on a second acquisition.
+                if not old_thread.is_alive():
+                    self._spawn_generation_locked(delay)
+                    return True
+                waiter = self._ensure_restart_waiter_locked(old_thread)
         finally:
             self._lifecycle_lock.release()
+
+        if only_if_faulted:
+            if old_thread is not threading.current_thread():
+                waiter.join(timeout=max(0.0, float(self._RESTART_JOIN_TIMEOUT)))
+            return True
 
         # A failed Thread.start() leaves a generation without a joinable
         # thread. The checks below still bind recovery to that generation.

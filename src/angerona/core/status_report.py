@@ -25,10 +25,11 @@ from typing import List
 
 from angerona import __version__
 from angerona.core.atomic_io import replace_with_retry
+from angerona.core.breach_state import network_containment_snapshot
 from angerona.core.crashlog_status import normal_log_status
 from angerona.core.eventbus import EventBus, Severity
 from angerona.core.privilege import is_admin
-from angerona.core.subscriber_diagnostics import project_subscribers
+from angerona.core.subscriber_diagnostics import format_latency_rows, project_subscribers
 from angerona.core.telemetry_storage_policy import STORAGE_REASONS, STORAGE_STATES
 
 _THREAT = {Severity.INFO: "SECURE", Severity.LOW: "LOW", Severity.MEDIUM: "ELEVATED",
@@ -848,6 +849,7 @@ class StatusReporter:
             "telemetry_storage": _telemetry_storage_snapshot(self.storage),
             "runtime_healer": recovery,
             "automatic_response": response,
+            "network_containment": network_containment_snapshot(self.manager),
             "app_version": __version__,
             "admin": is_admin(),
             "threat_level": _THREAT[active_level],
@@ -915,6 +917,8 @@ class StatusReporter:
             telemetry_storage_status_text(s.get("telemetry_storage")),
             f" Response  : {s.get('automatic_response', {}).get('state', 'UNAVAILABLE')} "
             f"— {s.get('automatic_response', {}).get('reason', '')}",
+            f" Isolation : {s.get('network_containment', {}).get('reason', 'Unavailable.')} "
+            "Host-wide traffic blocking unverified.",
             f" Inventory : {inventory.get('state', 'unavailable')} — {inventory_error}",
             f" WER       : {wer.get('state', 'unmeasured')} — {wer.get('reason_code', 'no_observation')}",
             f"             last={wer.get('last_admission_result', 'unmeasured')} "
@@ -941,6 +945,11 @@ class StatusReporter:
                 f"  Sensor records evicted by cardinality bound: "
                 f"{coverage['evicted_sensors']}"
             )
+        completed = s.get("event_bus_subscribers", {}).get("completed") or {}
+        timings = format_latency_rows(completed.get("rows", []))
+        if timings:
+            lines += ["", " SUBSCRIBER LATENCY (highest p95 among retained samples)"]
+            lines.extend(f"  {line}" for line in timings)
         visibility = s["sensor_visibility_attestations"]
         lines += ["", " SENSOR VISIBILITY ATTESTATIONS"]
         if not visibility["authority_configured"]:

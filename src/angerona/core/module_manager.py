@@ -1211,13 +1211,16 @@ class ModuleManager:
             self._control_generation += 1
             self._runtime_active = False
             self._shutdown = True
+            # A previous watchdog admission can still have a waiter queued
+            # behind a retiring worker. Revoke it before returning from STOP.
+            for mod in tuple(self.modules.values()):
+                if isinstance(mod, BaseModule):
+                    BaseModule._fence_deferred_starts(mod)
 
     def stop_all(self) -> None:
         with self._module_control_lock:
+            self.fence_module_startup()
             self.cancel_priority_scan_focus()
-            self._control_generation += 1
-            self._runtime_active = False
-            self._shutdown = True
             failure = None
             for mod in tuple(self.modules.values()):
                 try:

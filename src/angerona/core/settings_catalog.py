@@ -18,7 +18,7 @@ AREAS = (
     SettingsArea(
         "general", "General",
         "Local model, appearance, motion, integrity, recovery storage and updates.",
-        ("ollama", "model", "theme", "appearance", "dashboard", "flow",
+        ("ollama", "model", "theme", "appearance", "dashboard", "flow", "blood", "webassembly",
          "local soc", "animation", "motion",
          "orb", "update", "github", "daily", "source update", "preserve edits", "integrity",
          "recovery storage", "recovery copies", "shadow cache", "drive space", "storage limit",

@@ -88,6 +88,7 @@ from angerona.core.capability_assurance import assess_capability, cached_declara
 from angerona.core.platforms import availability_for
 from angerona.core.eventbus import Severity
 from angerona.core.module_usage import chill_module_hold, enabled_module_items, module_counts
+from angerona.core.subscriber_diagnostics import ROW_LIMIT, recent_latency_lines
 from angerona.core.threat import (
     active_threat_events, event_disposition, recent_threat_candidates,
     threat_label_from_active,
@@ -2465,6 +2466,7 @@ class ModulesStatusWindow(QDialog):
         self.attention_summary.setToolTip(self.attention_summary.accessibleDescription())
         root.addWidget(self.attention_summary)
         self.summary = QLabel("")
+        self.summary.setTextFormat(Qt.PlainText)
         self.summary.setWordWrap(True)
         self.summary.setStyleSheet("color:#9aa4b2;")
         root.addWidget(self.summary)
@@ -2757,6 +2759,17 @@ class ModulesStatusWindow(QDialog):
             f"{overflowed} with evidence-loss history · "
             f"subscriber failures/SLO {subscriber_failures}/{subscriber_slo_violations}"
         )
+        timings = recent_latency_lines(subscriber_metrics)
+        tooltip = ""
+        if timings:
+            summary += f"\nHighest sampled subscriber {timings[0]}"
+            tooltip = (
+                f"<b>Recent subscriber latency</b><br>Up to 8 by p95 among the first "
+                f"{ROW_LIMIT} registrations. Completed calls include failures.<br><br>"
+                + "<br>".join(html.escape(line) for line in timings)
+            )
+        if self.summary.toolTip() != tooltip:
+            self.summary.setToolTip(tooltip)
         if self.summary.text() != summary:
             self.summary.setText(summary)
         self._render_modules(visible)
@@ -10151,7 +10164,11 @@ class SettingsDialog(QDialog):
         startup_thread = getattr(getattr(startup_controls, "_reader", None), "thread", None)
         if startup_thread is not None:
             workers.append(startup_thread)
-        if any(worker.is_alive() for worker in workers):
+        # A session switch started just before closing must finish once.
+        # Retain its Qt owner until the worker has delivered its result.
+        blood = getattr(self, "_blood_indicator", None)
+        if (getattr(blood, "_worker", None) is not None
+                or any(worker.is_alive() for worker in workers)):
             timer = self._settings_retirement_timer
             timer.start(min(1000, max(40, timer.interval() * 2)))
             return
@@ -10183,6 +10200,8 @@ class SettingsDialog(QDialog):
         area = resolve_area(query)
         if area is not None:
             self._select_tab(area.title)
+            if area.key == "general" and any(word in query.casefold() for word in ("blood", "webassembly")):
+                self.tabs.currentWidget().ensureWidgetVisible(self._blood_indicator)
 
     def _select_tab(self, title: str) -> bool:
         for index in range(self.tabs.count()):
@@ -10494,6 +10513,22 @@ class SettingsDialog(QDialog):
             lambda: self._ollama_host.text().strip(), w, retry=True,
         )
         lay.addWidget(self._ollama_status)
+
+        from angerona.gui.blood_indicator import BloodIndicator
+        lay.addWidget(self._section("Experimental Flow counter"))
+        blood_row = QHBoxLayout()
+        self._blood_indicator = BloodIndicator(w)
+        self._blood_indicator.setEnabled(not getattr(self.parentWidget(), "_ugcap_workspace_locked", False))
+        blood_row.addWidget(self._blood_indicator)
+        status = QLabel(self._blood_indicator.accessibleName())
+        status.setWordWrap(True)
+        self._blood_indicator.status_changed.connect(status.setText)
+        blood_row.addWidget(status, 1)
+        lay.addLayout(blood_row)
+        hint = QLabel("Click the droplet to switch between Python and Blood. "
+                      "Changes apply immediately for this session only.")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
 
         lay.addWidget(self._section("Appearance"))
         theme_row = QHBoxLayout()
