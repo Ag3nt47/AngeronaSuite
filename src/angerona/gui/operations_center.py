@@ -128,6 +128,8 @@ def _transfer_summary(report: dict, *, zeek: bool) -> str:
 class _TransferReviewDialog(QDialog):
     """Modeless, local file selection for a single completed-flow review."""
 
+    review_requested = Signal()
+
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setWindowTitle("Review encrypted transfers")
@@ -170,6 +172,7 @@ class _TransferReviewDialog(QDialog):
         actions = QHBoxLayout()
         actions.addStretch()
         self.run = QPushButton("Review")
+        self.run.clicked.connect(lambda _checked=False: self.review_requested.emit())
         actions.addWidget(self.run)
         close = QPushButton("Close")
         close.clicked.connect(self.close)
@@ -883,7 +886,7 @@ class OperationsCenterDialog(QDialog):
         self.interop_result.setStyleSheet("color:#8ea5bf")
         ingest_box.addWidget(self.interop_result)
         self.transfer_review = _TransferReviewDialog(self)
-        self.transfer_review.run.clicked.connect(self._review_encrypted_flows)
+        self.transfer_review.review_requested.connect(self._review_encrypted_flows)
         self.finished.connect(self.transfer_review.close)
         self.transfer_button = QPushButton("Review encrypted transfers…")
         self.transfer_button.clicked.connect(self.transfer_review.show)
