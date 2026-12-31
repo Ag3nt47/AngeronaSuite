@@ -7,7 +7,7 @@ import threading
 import pytest
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QFont, QResizeEvent
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import (
     QApplication, QGridLayout, QLabel, QMainWindow, QScrollArea, QSplitter,
     QVBoxLayout, QWidget,
@@ -137,7 +137,8 @@ def test_resize_burst_defers_expensive_layout_until_drag_settles(shell):
         QApplication.sendEvent(shell, event)
     assert shell.applications == 0
     assert shell._resize_timer.isActive()
-    QTest.qWait(220)
+    layout = QSignalSpy(shell._resize_timer.timeout)
+    assert layout.wait(2000), "resize burst did not trigger a layout"
     assert shell.applications == 1
     assert not shell._resize_timer.isActive()
 
@@ -150,8 +151,13 @@ def test_settings_scale_change_reflows_panels_without_a_manual_window_resize(she
     shell._resize_timer.stop()
     assert shell._top_splitter.orientation() == Qt.Horizontal
     shell.config.ui_scale_fixed = 1.35
+    applied = shell.applications
     shell.apply_theme()
-    QTest.qWait(220)
+    # Pending style changes can restart the debounce timer under load.
+    assert shell._resize_timer.isActive()
+    layout = QSignalSpy(shell._resize_timer.timeout)
+    assert layout.wait(2000), "settings change did not trigger a layout"
+    assert shell.applications > applied
     assert shell._top_splitter.orientation() == Qt.Vertical
     assert shell._console_section.orientation() == Qt.Vertical
 

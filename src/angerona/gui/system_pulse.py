@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from angerona.core.background_pacing import BackgroundPacingController
 from angerona.gui.presentation_timer import PresentationTimer
 
 
@@ -389,7 +390,7 @@ class _SystemPulseSampler:
         self.retired = threading.Event()
         self._pending = False
         self._active = False
-        self._result: dict[str, object] | None = None
+        self._result: tuple[float, dict[str, object]] | None = None
         self._accepted = self._completed = self._cancelled = 0
         self._discarded = self._failed = 0
         self.thread = threading.Thread(
@@ -426,8 +427,17 @@ class _SystemPulseSampler:
         with self._lock:
             if self.closed.is_set():
                 return None, False
-            result, self._result = self._result, None
-            return result, self.busy.is_set()
+            buffered, self._result = self._result, None
+            pending = self.busy.is_set()
+            if buffered is None:
+                return None, pending
+            started, result = buffered
+            # CPU and RAM precede Wi-Fi and speed checks. A slow check or a
+            # stalled event loop must not renew pacing with expired counters.
+            if not 0 <= time.monotonic() - started <= BackgroundPacingController.SIGNAL_TTL:
+                self._discarded += 1
+                return {"error": "Host sample expired"}, pending
+            return result, pending
 
     def snapshot(self) -> dict[str, object]:
         with self._lock:
@@ -452,6 +462,7 @@ class _SystemPulseSampler:
                     self._pending = False
                     self._active = True
                 failed = False
+                started = time.monotonic()
                 try:
                     result = self.collect()
                 except BaseException:
@@ -469,7 +480,7 @@ class _SystemPulseSampler:
                     else:
                         if self._result is not None:
                             self._discarded += 1
-                        self._result = result
+                        self._result = (started, result)
         finally:
             with self._lock:
                 self._active = False

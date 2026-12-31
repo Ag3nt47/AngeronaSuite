@@ -1,3 +1,16 @@
+**1.17.7 homelab update · December 31, 2026**
+
+Check **Angerona pace** at the bottom of the dashboard when a routine
+scan slows down. CPU, RAM and UI labels show what prompted the slowdown.
+**Recovering** means fresh readings support a gradual return to normal.
+A dash means feedback is unavailable. **Pace view paused** refers to the
+display. A priority scan and Chill have independent scheduling rules.
+
+For a long stability test, choose one uninterrupted run and a private
+report path. The [stability guide](../analysis/validation-1.17.7/README.md)
+explains the sampling schedules, hourly checkpoints and budget checks.
+The [source notes](releases/v1.17.7.md) explain the dashboard indicators.
+
 **1.17.6 homelab update · December 30, 2026**
 
 To check completed transfers against your network policy, open **Flow

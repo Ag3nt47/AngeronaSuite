@@ -8,6 +8,7 @@ import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Callable, Mapping
 
 from angerona.core.atomic_io import replace_with_retry
@@ -23,6 +24,7 @@ class PerformanceBudget:
     max_dropped_events: int = 0
     max_p95_cpu_percent: float = 25.0
     max_write_mb_per_second: float = 10.0
+    max_tick_ms: float = 1000.0
 
     def __post_init__(self) -> None:
         values = asdict(self)
@@ -102,6 +104,8 @@ class SoakEvidence:
         self._max_write_rate = 0.0
         self._min_gap, self._max_gap = math.inf, 0.0
         self._read_delta = self._write_delta = 0
+        self._intervals = {"cpu_seconds": 0, "read_bytes": 0, "write_bytes": 0}
+        self._peak_tick_ms: float | None = None
 
     def add(self, sample: RuntimeSample) -> None:
         if self._samples and sample.timestamp < self._samples[-1].timestamp:
@@ -111,7 +115,16 @@ class SoakEvidence:
         self._peaks["queue"] = max(
             self._peaks.get("queue", 0), sample.queue_depth / sample.queue_capacity,
         )
-        self._unknowns.update(str(item)[:120] for item in sample.resource_unknowns[:16])
+        for item in sample.resource_unknowns[:16]:
+            # Limit distinct diagnostics across the entire run, even if
+            # a collector returns a different message on each observation.
+            label = str(item)[:120]
+            if len(self._unknowns) >= 48 and label not in self._unknowns:
+                self._unknowns.add("additional resource diagnostics omitted")
+                break
+            self._unknowns.add(label)
+        if sample.tick_ms is not None:
+            self._peak_tick_ms = max(self._peak_tick_ms or 0, sample.tick_ms)
         if self._samples:
             previous = self._samples[-1]
             self._drops_delta += max(0, sample.dropped_events - previous.dropped_events)
@@ -126,6 +139,8 @@ class SoakEvidence:
                 if after < before:
                     self._unknowns.add(f"{field} counter regressed")
                     continue
+                if duration > 0:
+                    self._intervals[field] += 1
                 delta = after - before
                 if field == "cpu_seconds" and duration > 0:
                     self._cpu_rates.append(delta / duration / sample.logical_cpus * 100)
@@ -162,6 +177,15 @@ class SoakEvidence:
             "peak_rss_mb": self._peaks["rss_mb"],
             "thread_growth": self._peaks["threads"] - first.threads,
             "handle_growth": self._peaks["handles"] - first.handles,
+            # End-to-baseline deltas distinguish a recovered spike from
+            # retained growth. Budget checks still use the peaks above.
+            "rss_change_mb": last.rss_mb - first.rss_mb,
+            "thread_change": last.threads - first.threads,
+            "handle_change": last.handles - first.handles,
+            "cpu_intervals": self._intervals["cpu_seconds"],
+            "read_intervals": self._intervals["read_bytes"],
+            "write_intervals": self._intervals["write_bytes"],
+            "gui_samples": len(tick_values),
             "peak_process_count": self._peaks["process_count"],
             "max_queue_utilization": self._peaks["queue"],
             "dropped_events_delta": float(self._drops_delta),
@@ -171,6 +195,8 @@ class SoakEvidence:
         }
         if tick_values:
             indicators["p95_tick_ms"] = tick_values[p95_index]
+        if self._peak_tick_ms is not None:
+            indicators["peak_tick_ms"] = self._peak_tick_ms
         if self._cpu_rates:
             rates = sorted(self._cpu_rates)
             indicators["p95_cpu_percent"] = rates[max(0, math.ceil(len(rates) * .95) - 1)]
@@ -188,6 +214,7 @@ class SoakEvidence:
             ("thread_growth", self.budget.max_thread_growth),
             ("handle_growth", self.budget.max_handle_growth),
             ("p95_tick_ms", self.budget.max_p95_tick_ms),
+            ("peak_tick_ms", self.budget.max_tick_ms),
             ("max_queue_utilization", self.budget.max_queue_utilization),
             ("dropped_events_delta", self.budget.max_dropped_events),
             ("p95_cpu_percent", self.budget.max_p95_cpu_percent),
@@ -206,7 +233,14 @@ class SoakEvidence:
 
 MONTH_SECONDS = 30 * 24 * 60 * 60
 MONTH_INTERVAL_SECONDS = 60
-MONTH_JITTER_SECONDS = 5
+CONTINUOUS_JITTER_SECONDS = 5
+MONTH_JITTER_SECONDS = CONTINUOUS_JITTER_SECONDS
+_LONG_SCHEDULES = MappingProxyType({
+    "8h": (8 * 3600, 15),
+    "24h": (24 * 3600, 30),
+    "7d": (7 * 24 * 3600, 60),
+    "30d": (MONTH_SECONDS, MONTH_INTERVAL_SECONDS),
+})
 
 
 @dataclass(frozen=True)
@@ -220,16 +254,16 @@ class SoakProfile:
     name: str
     duration_seconds: int
     sample_interval_seconds: float
-    minimum_coverage_ratio: float = 0.95
+    minimum_coverage_ratio: float = 1.0
 
     def __post_init__(self) -> None:
-        if self.name not in {"smoke", "8h", "24h", "7d", "30d"}:
+        if self.name != "smoke" and self.name not in _LONG_SCHEDULES:
             raise ValueError("unsupported soak profile")
-        if self.name == "30d":
+        if self.name in _LONG_SCHEDULES:
             if (self.duration_seconds, self.sample_interval_seconds, self.minimum_coverage_ratio) != (
-                MONTH_SECONDS, MONTH_INTERVAL_SECONDS, 1.0,
+                *_LONG_SCHEDULES[self.name], 1.0,
             ):
-                raise ValueError("the 30d soak duration, interval and coverage are fixed")
+                raise ValueError(f"the {self.name} soak duration, interval and coverage are fixed")
         elif not 1 <= int(self.duration_seconds) <= 7 * 24 * 60 * 60:
             raise ValueError("invalid soak duration")
         if not 0.1 <= float(self.sample_interval_seconds) <= 300:
@@ -242,13 +276,39 @@ class SoakProfile:
         return math.ceil(self.duration_seconds / self.sample_interval_seconds) + 1
 
 
-SOAK_PROFILES: Mapping[str, SoakProfile] = {
+SOAK_PROFILES: Mapping[str, SoakProfile] = MappingProxyType({
     "smoke": SoakProfile("smoke", 10, 1.0, 0.80),
-    "8h": SoakProfile("8h", 8 * 60 * 60, 15.0),
-    "24h": SoakProfile("24h", 24 * 60 * 60, 30.0),
-    "7d": SoakProfile("7d", 7 * 24 * 60 * 60, 60.0),
-    "30d": SoakProfile("30d", MONTH_SECONDS, MONTH_INTERVAL_SECONDS, 1.0),
-}
+    **{name: SoakProfile(name, duration, interval)
+       for name, (duration, interval) in _LONG_SCHEDULES.items()},
+})
+
+
+def _coverage_issues(profile: SoakProfile, result: SLOResult) -> list[str]:
+    """Elapsed time alone cannot certify an uninterrupted set of observations."""
+    issues = []
+    if result.duration_seconds < profile.duration_seconds * profile.minimum_coverage_ratio:
+        issues.append("Insufficient observed duration")
+    if profile.name == "smoke":
+        return issues
+    if result.duration_seconds > profile.duration_seconds + CONTINUOUS_JITTER_SECONDS:
+        issues.append("Final observation exceeded the deadline")
+    if result.sample_count != profile.expected_samples:
+        issues.append("Incomplete or extra observations")
+    if result.sample_count < 2:
+        return issues
+    values = result.indicators
+    if values.get("samples_evicted") != 0:
+        issues.append("Sample retention incomplete")
+    interval = profile.sample_interval_seconds
+    if (values.get("min_sample_gap_seconds", 0) < interval - CONTINUOUS_JITTER_SECONDS
+            or values.get("max_sample_gap_seconds", math.inf) > interval + CONTINUOUS_JITTER_SECONDS):
+        issues.append("Observation spacing outside tolerance")
+    for counter in ("cpu_intervals", "read_intervals", "write_intervals"):
+        if values.get(counter) != result.sample_count - 1:
+            issues.append(f"Incomplete counter coverage: {counter}")
+    if values.get("gui_samples") not in (0, result.sample_count):
+        issues.append("Incomplete GUI timing coverage")
+    return issues
 
 
 def build_soak_report(
@@ -257,18 +317,9 @@ def build_soak_report(
 ) -> dict[str, object]:
     """Build a bounded, host-identity-free evidence document."""
     coverage = min(1.0, result.duration_seconds / profile.duration_seconds)
-    coverage_ok = coverage >= profile.minimum_coverage_ratio
-    if profile.name == "30d":
-        coverage_ok = (
-            coverage_ok and result.sample_count == profile.expected_samples
-            and result.duration_seconds <= profile.duration_seconds + MONTH_JITTER_SECONDS
-            and result.indicators.get("samples_evicted") == 0
-            and result.indicators.get("min_sample_gap_seconds", 0)
-            >= profile.sample_interval_seconds - MONTH_JITTER_SECONDS
-            and result.indicators.get("max_sample_gap_seconds", math.inf)
-            <= profile.sample_interval_seconds + MONTH_JITTER_SECONDS
-        )
-    passed = bool(completed and not interrupted and coverage_ok and result.passed)
+    issues = _coverage_issues(profile, result)
+    passed = bool(completed and not interrupted and not issues and result.passed
+                  and not result.unknowns and not result.violations)
     return {
         "schema_version": 1,
         "profile": profile.name,
@@ -278,6 +329,7 @@ def build_soak_report(
         "sample_interval_seconds": profile.sample_interval_seconds,
         "observed_duration_seconds": round(result.duration_seconds, 3),
         "coverage_ratio": round(coverage, 6),
+        "coverage_issues": issues,
         "sample_count": result.sample_count,
         "completed": bool(completed),
         "interrupted": bool(interrupted),

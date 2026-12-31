@@ -15,7 +15,7 @@ platform and installation.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Source preview 1.17.6** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1176) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
+**Source preview 1.17.7** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1177) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
 
 <a id="see-angerona-in-action"></a>
 
@@ -123,21 +123,18 @@ response authority and actual live coverage differ.
 
 </details>
 
-## What's new in 1.17.6
+## What's new in 1.17.7
 
-- **Review encrypted transfers** in **Flow Dashboard → Parity & Interop**.
-  Choose a policy and a pair of Zeek JSON logs. See which connections
-  exceeded their byte budget or went outside the allowed destinations.
-  The review lists gaps and counts matches to signed local Sysmon events
-  when available. Use stable copies of the files. If a file changes during
-  review, check the audit summary and retry with a fresh copy. Angerona
-  never decrypts traffic or triggers a response during review.
-- **SpywareGuard** can flag a sustained increase in encrypted bytes after
-  the same process reads a file or uses an API without authorization.
-  It now breaks the calculation when telemetry is lost and keeps
-  process-wide totals separate from individual destinations.
+- **See why scans slow down.** The dashboard footer now shows CPU, RAM,
+  UI lag or recovery beside the requested background pace. Missing or
+  paused feedback no longer looks like full speed.
+- **Resume at the right pace.** Old System Pulse readings expire. A new
+  RAM percentage alone cannot erase a recent low-memory warning.
+- **Spot gaps in long runs.** The 8-hour, 24-hour and 7-day tests check
+  every observation and record hourly progress. Reports distinguish a
+  temporary resource spike from growth still present at the end.
 
-[Release notes](docs/releases/v1.17.6.md) · [Changelog](CHANGELOG.md) · [Updating](docs/github-updates.md) · [Development status](#current-development-v1176)
+[Release notes](docs/releases/v1.17.7.md) · [Stability tests](analysis/validation-1.17.7/README.md) · [Changelog](CHANGELOG.md) · [Updating](docs/github-updates.md) · [Development status](#current-development-v1177)
 
 ## Measured results
 
@@ -206,6 +203,10 @@ These checks have different inputs and denominators. They are scored
 separately from the three-rule blind replay.
 
 ### Work under pressure
+
+[1.17.7 stability checks](analysis/validation-1.17.7/README.md) cover
+late readings, low memory and recovery. The dashboard percentage describes
+the requested pace for routine work. Critical events use a separate path.
 
 In a [simulated workload](tests/test_host_overload_pacing.py), sustained high
 CPU or low available memory slowed 128 routine items from 500 to about 69
@@ -433,20 +434,36 @@ Wi-Fi approval requires a current connected observation with the network name,
 access point, authentication and cipher. If collection fails, refresh the
 observation before approving.
 
-## Current development: v1.17.6
+## Current development: v1.17.7
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.6.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.7.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.17.6.md) and
+The [current source companion](docs/releases/v1.17.7.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
 <details>
-<summary>Earlier updates from 1.17.5 through 1.15.1</summary>
+<summary>Earlier updates from 1.17.6 through 1.15.1</summary>
+
+## What's new in 1.17.6
+
+- **Review encrypted transfers** in **Flow Dashboard → Parity & Interop**.
+  Choose a policy and a pair of Zeek JSON logs. See which connections
+  exceeded their byte budget or went outside the allowed destinations.
+  The review lists gaps and counts matches to signed local Sysmon events
+  when available. Use stable copies of the files. If a file changes during
+  review, check the audit summary and retry with a fresh copy. Angerona
+  never decrypts traffic or triggers a response during review.
+- **SpywareGuard** can flag a sustained increase in encrypted bytes after
+  the same process reads a file or uses an API without authorization.
+  It now breaks the calculation when telemetry is lost and keeps
+  process-wide totals separate from individual destinations.
+
+[Release notes](docs/releases/v1.17.6.md) · [Changelog](CHANGELOG.md) · [Updating](docs/github-updates.md)
 
 ## What's new in 1.17.5
 

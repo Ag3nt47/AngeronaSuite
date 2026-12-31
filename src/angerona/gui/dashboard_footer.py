@@ -29,6 +29,36 @@ def _rate(value: float | None) -> str:
     return "—"
 
 
+_PACE_CAUSES = {
+    "Host CPU pressure": "CPU",
+    "Host memory pressure": "RAM",
+    "UI responsiveness": "UI lag",
+    "UI feedback unavailable": "UI stale",
+    "Recovering": "Recovering",
+}
+
+
+def _pace_display(
+    pacing: dict, *, active: bool, ready: bool,
+) -> tuple[str, float | None, str, str]:
+    """Only the feedback controller can supply the bar's requested pace."""
+    if pacing.get("enabled") is False:
+        return "Angerona pace off", None, "", "Adaptive routine-scan pacing is off."
+    if not active and pacing.get("enabled") is True:
+        return "Pace view paused", None, "", "Pace display paused. Background work can continue."
+    multiplier = pacing.get("multiplier")
+    reason = pacing.get("reason")
+    if (pacing.get("enabled") is not True or type(multiplier) not in (int, float)
+            or multiplier not in (1, 2, 4, 8) or reason == "No recent pressure"
+            or (multiplier == 1 and not ready)):
+        return "Angerona pace —", None, "", "Waiting for current pacing feedback."
+    percent = 100.0 / multiplier
+    pace = f"Angerona pace {percent:g}%"
+    cause = _PACE_CAUSES.get(reason, "") if isinstance(reason, str) else ""
+    detail = f" {reason}." if cause or reason == "Normal responsiveness" else ""
+    return pace, percent, cause, f"{pace}.{detail} Routine interval multiplier {multiplier:g}×."
+
+
 class DashboardFooter(QAbstractButton):
     """Compact, keyboard-accessible CPU/RAM/network/posture summary.
 
@@ -57,9 +87,10 @@ class DashboardFooter(QAbstractButton):
         self._response = "Auto —"
         self._response_description = "Automatic response status has not been checked yet."
         self._fps = "FPS —"
-        self._fps_description = "Dashboard paint heartbeat has not been measured yet."
-        self._pace = "Angerona pace 100%"
-        self._pace_percent = 100.0
+        self._fps_description = "Waiting for dashboard paint and pacing feedback."
+        self._pace = "Angerona pace —"
+        self._pace_percent = None
+        self._pace_cause = ""
         self._heartbeat_requested = False
         self._rendered_accessibility = None
         self._rendered_cells = None
@@ -80,28 +111,23 @@ class DashboardFooter(QAbstractButton):
         sample = sample if isinstance(sample, dict) else {}
         fps = _number(sample.get("fps"))
         percent = _number(sample.get("percent"), percentage=True)
-        if not sample.get("active"):
+        active = sample.get("active") is True
+        ready = sample.get("ready") is True and fps is not None and percent is not None
+        if not active:
             text = "FPS paused"
             state = ("Measurement paused while the dashboard is hidden, minimized, "
                      "in Chill, or behind another application.")
-        elif not sample.get("ready") or fps is None or percent is None:
+        elif not ready:
             text = "FPS measuring…"
             state = "Collecting the first second of visible paint deliveries."
         else:
             text = f"FPS {fps:.0f} ({percent:.0f}%)"
             lag = _number(sample.get("worst_lag_ms")) or 0.0
             state = f"Observed {fps:.1f} paints/s; worst scheduling/paint delay {lag:.0f} ms."
-        pacing = sample.get("pacing") or {}
-        multiplier = _number(pacing.get("multiplier")) or 1.0
-        pace_percent = max(0.0, min(100.0, 100.0 / max(1.0, multiplier)))
-        pace = f"Angerona pace {pace_percent:g}%"
-        if pacing.get("enabled"):
-            pacing_text = (
-                f"{pace}. {pacing.get('reason', '')}. "
-                f"Routine interval multiplier {multiplier:g}×."
-            )
-        else:
-            pacing_text = "Adaptive routine-scan pacing is off."
+        pacing = sample.get("pacing")
+        if not isinstance(pacing, dict):
+            pacing = {}
+        pace, pace_percent, cause, pacing_text = _pace_display(pacing, active=active, ready=ready)
         if pacing.get("priority_focus"):
             pacing_text += " A priority scan separately slows routine work."
         if pacing.get("chill_active"):
@@ -116,6 +142,7 @@ class DashboardFooter(QAbstractButton):
             return
         self._fps, self._fps_description = text, description
         self._pace, self._pace_percent = pace, pace_percent
+        self._pace_cause = cause
         self._sync_presentation()
 
     @Slot(object)
@@ -202,8 +229,9 @@ class DashboardFooter(QAbstractButton):
                      for text in self._display_cells())
 
     def _display_cells(self) -> tuple[str, ...]:
+        pace = f"{self._pace} · {self._pace_cause}" if self._pace_cause else self._pace
         return self._metrics[:2] + (
-            self._fps, self._pace, self._metrics[2], f"{self._response} · {self._posture}",
+            self._fps, pace, self._metrics[2], f"{self._response} · {self._posture}",
         )
 
     @Slot(object)
@@ -306,9 +334,11 @@ class DashboardFooter(QAbstractButton):
                          max(0, width - 8), font_metrics.height())
             painter.setPen(self._posture_color if index == 5 and self._posture_color.isValid()
                            else self.palette().color(QPalette.WindowText))
+            if index == 3 and font_metrics.horizontalAdvance(text) > rect.width():
+                text = text.removeprefix("Angerona ")
             painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter,
                              font_metrics.elidedText(text, Qt.ElideRight, rect.width()))
-            if index == 3:
+            if index == 3 and self._pace_percent is not None:
                 bar = QRect(rect.left(), rect.bottom() + 2, rect.width(), 3)
                 painter.fillRect(bar, self.palette().color(QPalette.Mid))
                 fill = QRect(bar)

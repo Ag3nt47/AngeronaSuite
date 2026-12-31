@@ -37,6 +37,16 @@ def test_duration_override_is_smoke_only():
         run_soak._profile("smoke", 0)
 
 
+def test_initial_checkpoint_cannot_overwrite_input_metrics(tmp_path):
+    metrics = tmp_path / "metrics.json"
+    metrics.write_text("private input", encoding="utf-8")
+    with pytest.raises(SystemExit) as err:
+        run_soak.main(["--profile", "8h", "--pid", "42", "--metrics-json", str(metrics),
+                       "--output", str(metrics)])
+    assert err.value.code == 2
+    assert metrics.read_text(encoding="utf-8") == "private input"
+
+
 def test_metric_numbers_reject_booleans_and_strings():
     with pytest.raises(ValueError, match="numeric"):
         run_soak._metric_number({"tick_ms": True}, "tick_ms", 0)

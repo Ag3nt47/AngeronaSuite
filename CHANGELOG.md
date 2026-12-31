@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.17.7 — Adaptive pacing and continuous stability checks (2026-12-31)
+
+- Show the cause of routine slowdowns and recovery in the dashboard footer.
+  Distinguish missing feedback, disabled pacing and paused monitoring.
+- Expire old CPU and memory readings before accepting new feedback. Keep
+  free memory and RAM percentage on separate clocks. Reject late System
+  Pulse results.
+- Require every scheduled observation for 8-hour, 24-hour and 7-day runs.
+  Save hourly checkpoints and reject stale or inconsistent queue and GUI data.
+- Record peak GUI timing, CPU and I/O coverage and end-of-run resource
+  changes. Preserve the peak budget verdict after a spike subsides.
+- See [operator notes](docs/releases/v1.17.7.md) and
+  [validation scope](analysis/validation-1.17.7/README.md).
+
 ## 1.17.6 — Encrypted transfer review and process evidence (2026-12-30)
 
 - December 31 follow-up. Connect the Review button when the dialog is created,

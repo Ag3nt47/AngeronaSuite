@@ -7,6 +7,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from angerona.core.background_pacing import BackgroundPacingController
 from angerona.gui.dashboard_footer import DashboardFooter
 
 
@@ -102,6 +103,7 @@ def test_footer_fps_and_pacing_bar_do_not_claim_cpu_quota_or_security_percentage
         assert footer._fps == "FPS 15 (50%)"
         assert footer._pace == "Angerona pace 25%"
         assert footer._pace_percent == 25.0
+        assert footer._display_cells()[3] == "Angerona pace 25% · UI lag"
         assert "CPU: 10%" in footer.toolTip()
         assert "not GPU or display frame rate" in footer.toolTip()
         assert "not a CPU quota, measured throughput, or security coverage percentage" in footer.toolTip()
@@ -111,6 +113,72 @@ def test_footer_fps_and_pacing_bar_do_not_claim_cpu_quota_or_security_percentage
             QApplication.instance().processEvents()
             assert footer._rows == (3 if width == 480 else 1)
             assert not footer.grab().isNull()
+    finally:
+        footer.close()
+        footer.deleteLater()
+
+
+def test_footer_shows_current_pressure_cause_and_recovery_from_controller():
+    footer = DashboardFooter()
+    now = 10.0
+    controller = BackgroundPacingController(clock=lambda: now)
+
+    def display():
+        footer.update_responsiveness(dict(active=True, ready=True, fps=30, percent=100,
+                                          pacing=controller.snapshot()))
+        return footer._display_cells()[3]
+
+    try:
+        assert display() == "Angerona pace —"
+        controller.report_host(99)
+        assert display() == "Angerona pace 50% · CPU"
+        now += 2
+        controller.report_memory(55, 128 * 1024**2)
+        assert display() == "Angerona pace 25% · RAM"
+        assert "Host memory pressure" in footer.accessibleName()
+        controller.report_memory(55, 2 * 1024**3)
+        controller.report_host(30)
+        assert display() == "Angerona pace 25% · Recovering"
+        now += controller.RECOVERY_SECONDS
+        controller.report_host(30)
+        assert display() == "Angerona pace 50% · Recovering"
+        now += controller.RECOVERY_SECONDS
+        controller.report_host(30)
+        assert display() == "Angerona pace 100%"
+        assert "Recovering" not in footer.toolTip()
+        controller.report_ui(30)
+        now += controller.UI_STALE_SECONDS + 1
+        assert display() == "Angerona pace 50% · UI stale"
+        assert "UI feedback unavailable" in footer.accessibleName()
+    finally:
+        footer.close()
+        footer.deleteLater()
+
+
+def test_footer_does_not_display_full_pacing_before_feedback_or_while_paused_or_disabled():
+    footer = DashboardFooter()
+    active = dict(active=True, ready=True, fps=30, percent=100)
+    try:
+        assert footer._pace_percent is None
+        for pacing in (None, "invalid", {}, {"enabled": 1, "multiplier": 1},
+                       {"enabled": True, "multiplier": True}, {"enabled": True, "multiplier": 0},
+                       {"enabled": True, "multiplier": float("nan")}):
+            footer.update_responsiveness(dict(active, pacing=pacing))
+            assert footer._display_cells()[3] == "Angerona pace —"
+            assert footer._pace_percent is None
+        valid = {"enabled": True, "multiplier": 1, "reason": "Normal responsiveness"}
+        footer.update_responsiveness(dict(active, ready=False, pacing=valid))
+        assert footer._pace_percent is None
+        footer.update_responsiveness(dict(active, pacing=valid))
+        assert footer._pace_percent == 100
+        footer.update_responsiveness(dict(active, active=False, pacing=valid))
+        assert footer._display_cells()[3] == "Pace view paused"
+        assert footer._pace_percent is None
+        footer.update_responsiveness(dict(active, pacing=dict(valid, enabled=False, chill_active=True)))
+        assert footer._display_cells()[3] == "Angerona pace off"
+        assert footer._pace_percent is None
+        assert "Chill separately" in footer.toolTip()
+        assert not footer.findChildren(QTimer)
     finally:
         footer.close()
         footer.deleteLater()

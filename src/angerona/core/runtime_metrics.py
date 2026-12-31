@@ -177,6 +177,10 @@ def validate_metrics(value: dict, *, pid: int, process_started_at: float,
         _number(value["gui_tick_duration_ms"], "GUI tick duration")
     if not value["gui_applicable"] and value["gui_tick_duration_ms"] is not None:
         raise ValueError("Headless GUI timing must be explicitly not applicable")
+    if value["gui_applicable"] and value["tick_ms"] != max(
+        value["gui_tick_duration_ms"] or 0, value["gui_heartbeat_lag_ms"],
+    ):
+        raise ValueError("Runtime GUI timing does not match the measured duration and lag")
     return value
 
 

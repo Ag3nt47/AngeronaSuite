@@ -1,11 +1,23 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.17.6
-Date: 2026-12-30
+Version: 1.17.7
+Date: 2026-12-31
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.17.6 — Local transfer policy review and ordered access evidence)
+## LATEST (v1.17.7 — Adaptive pacing and continuous stability checks)
+
+- Read docs/releases/v1.17.7.md and analysis/validation-1.17.7/README.md.
+  The footer shows the requested adaptive pace for opted-in routine work.
+  Keep it separate from CPU use, Chill, priority scans and detection coverage.
+- CPU, RAM percentage and free memory observations expire independently.
+  Preserve visible UI heartbeat handling and critical event delivery.
+- For long soaks, require an uninterrupted schedule, full counter coverage
+  and advancing metrics for the same process lifetime. Inspect coverage_issues,
+  unknowns and violations. Never combine checkpoints or infer physical uptime
+  from synthetic clocks or a component smoke test.
+
+## PREVIOUS (v1.17.6 — Local transfer policy review and ordered access evidence)
 
 - Read docs/releases/v1.17.6.md and analysis/validation-1.17.6/README.md.
   Keep offline policy results separate from SpywareGuard detections.

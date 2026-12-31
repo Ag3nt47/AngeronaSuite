@@ -1549,8 +1549,11 @@ Acceptance gate:
   antivirus sharing locks on authenticated hunt state without hiding persistent
   failures. Full UI, disk, network, and long-duration physical-host evidence
   remains open.
+  2026-12-31 (1.17.7): The runner records CPU and process I/O coverage,
+  reports the limits used and fails a GUI sample over one second even if
+  p95 passes. Reference hardware and workload-specific budgets remain open.
 
-[TODO/P0] ENT-PERF-004  Build 8-hour, 24-hour, and 7-day soak tests.
+[PARTIAL/P0] ENT-PERF-004  Build 8-hour, 24-hour, and 7-day soak tests.
   - Eco on/off.
   - all modules.
   - event storm.
@@ -1559,6 +1562,10 @@ Acceptance gate:
   - network offline/online.
   - repeated drills.
   - bounded database/report growth.
+  2026-12-31 (1.17.7): Fixed schedules, advancing snapshots, hourly
+  checkpoints and rejection of gaps tested with simulated clocks for all
+  four long profiles. Physical-host runs and the workload matrix remain open.
+  Procedure and evidence: analysis/validation-1.17.7/README.md
 
 [PARTIAL/P0] ENT-PERF-005  Track leak indicators.
   - RSS/private bytes.
@@ -1567,6 +1574,9 @@ Acceptance gate:
   - threads/handles/timers.
   - queues/caches/history.
   - DB connections/cursors.
+  2026-12-31 (1.17.7): Reports now compare peak growth with final change
+  in RSS, threads and handles or file descriptors. Further instrumentation
+  and long-run trend analysis remain open.
 
 [PARTIAL/P0] ENT-PERF-006  Keep blocking work off the GUI thread.
   - Database scans.
@@ -1577,13 +1587,16 @@ Acceptance gate:
   - report generation.
   - update checks.
 
-[TODO/P1] ENT-PERF-007  Add a shared scheduler/resource governor.
+[PARTIAL/P1] ENT-PERF-007  Add a shared scheduler/resource governor.
   - Module priorities.
   - jitter.
   - concurrency caps.
   - load-aware deferral.
   - first-cycle sequencing.
   - critical path exemption.
+  2026-12-31 (1.17.7): The shared pacing controller now expires stale
+  observations independently and recovers after feedback loss. A system-wide
+  review of task priorities, concurrency caps and scheduling remains open.
 
 [TODO/P1] ENT-PERF-008  Move suitable CPU-bound work out of the GIL.
   - Worker process/native component after measurement.
@@ -1617,11 +1630,14 @@ Acceptance gate:
   - UI latency trace.
   - before/after benchmark per optimization.
 
-[TODO/P2] ENT-PERF-012  Add adaptive fidelity.
+[PARTIAL/P2] ENT-PERF-012  Add adaptive fidelity.
   - Reduce cosmetic refresh first.
   - Then lower low-priority collection frequency.
   - Never silently throttle high-confidence detection/response.
   - Display reduced-fidelity state.
+  2026-12-31 (1.17.7): The dashboard shows the requested routine pace and
+  reason, including recovery and stale UI feedback. Validate all modules
+  and the order of deferral under load. See docs/releases/v1.17.7.md.
 
 Initial benchmark targets (validate on defined reference hardware):
   - Eco idle CPU median <= 2%.

@@ -60,11 +60,19 @@ class HostLoad:
         return 2 if cpu >= 95 else int(cpu >= 85)
 
     @property
-    def memory_pressure(self) -> int:
+    def _ram_pressure(self) -> int:
         ram = self.ram or 0.0
-        if ram >= 92 or (self.available is not None and self.available <= 256 * 1024 ** 2):
-            return 2
-        return int(ram >= 85 or (self.available is not None and self.available <= 512 * 1024 ** 2))
+        return 2 if ram >= 92 else int(ram >= 85)
+
+    @property
+    def _headroom_pressure(self) -> int:
+        if self.available is None:
+            return 0
+        return 2 if self.available <= 256 * 1024 ** 2 else int(self.available <= 512 * 1024 ** 2)
+
+    @property
+    def memory_pressure(self) -> int:
+        return max(self._ram_pressure, self._headroom_pressure)
 
     @property
     def pressure(self) -> int:
@@ -101,6 +109,7 @@ class BackgroundPacingController:
         self._ui: tuple[float, int] | None = None
         self._host: tuple[float, int] | None = None
         self._memory: tuple[float, int] | None = None
+        self._headroom: tuple[float, int] | None = None
         self._reason = "No recent pressure"
         self._priority_focus: tuple[str, float, float, int] | None = None
 
@@ -155,7 +164,7 @@ class BackgroundPacingController:
             if not self._enabled:
                 self._reset_locked()
                 self._ui = self._host = None
-                self._memory = None
+                self._memory = self._headroom = None
 
     def set_chill_active(self, active: bool) -> None:
         """Publish quiet-mode policy independently from adaptive CPU feedback."""
@@ -172,6 +181,23 @@ class BackgroundPacingController:
         self._changed_at = float("-inf")
         self._reason = "No recent pressure" if self._enabled else "Disabled"
 
+    def _expire_locked(self, now: float) -> bool:
+        """Discard expired observations and return whether any feedback remains."""
+        # Expire before accepting new feedback as well as on reads. Otherwise
+        # a gap with no polling carries the previous slowdown into a new run.
+        if self._ui and now < self._ui[0]:
+            self._ui = None
+        if self._host and not 0 <= now - self._host[0] <= self.SIGNAL_TTL:
+            self._host = None
+        if self._memory and not 0 <= now - self._memory[0] <= self.SIGNAL_TTL:
+            self._memory = None
+        if self._headroom and not 0 <= now - self._headroom[0] <= self.SIGNAL_TTL:
+            self._headroom = None
+        if self._ui or self._host or self._memory or self._headroom:
+            return True
+        self._reset_locked()
+        return False
+
     def begin_ui_monitoring(self) -> None:
         """Arm the visible heartbeat lease before its first measured frame.
 
@@ -180,15 +206,17 @@ class BackgroundPacingController:
         """
         with self._lock:
             if self._enabled and self._ui is None:
-                self._ui = (self._clock(), 0)
+                now = self._clock()
+                self._expire_locked(now)
+                self._ui = (now, 0)
 
     def report_ui(
         self, fps: float, target_fps: float = 30.0,
         worst_lag_ms: float = 0.0, active: bool = True,
     ) -> None:
-        now = self._clock()
         measured, target, lag = map(_number, (fps, target_fps, worst_lag_ms))
         with self._lock:
+            now = self._clock()
             if not active:
                 self._ui = None
                 self._evaluate_locked(now, reset_absent=True)
@@ -198,6 +226,7 @@ class BackgroundPacingController:
                 return
             ratio = measured / target
             severity = 2 if ratio < 0.5 or lag >= 250 else int(ratio < 0.8 or lag >= 80)
+            self._expire_locked(now)
             self._ui = (now, severity)
             self._evaluate_locked(now, measured=True)
 
@@ -215,16 +244,23 @@ class BackgroundPacingController:
 
     def report_load(self, sample: HostLoad) -> None:
         """Publish paired values together. Missing readings keep their previous TTL."""
+        # The public dataclass can also be constructed without from_values().
+        sample = HostLoad.from_values(sample.cpu, sample.ram, sample.available)
         if sample.cpu is None and sample.ram is None:
             return
         with self._lock:
             if not self._enabled:
                 return
             now = self._clock()
+            self._expire_locked(now)
             if sample.cpu is not None:
                 self._host = (now, sample.cpu_pressure)
             if sample.ram is not None:
-                self._memory = (now, sample.memory_pressure)
+                self._memory = (now, sample._ram_pressure)
+                # A percentage-only observation cannot refresh or clear a
+                # recent measurement of the number of bytes still available.
+                if sample.available is not None:
+                    self._headroom = (now, sample._headroom_pressure)
             self._evaluate_locked(now, measured=True)
 
     def _evaluate_locked(
@@ -233,13 +269,9 @@ class BackgroundPacingController:
         if not self._enabled:
             self._reset_locked()
             return
-        ui = self._ui if self._ui and now >= self._ui[0] else None
-        host = self._host if self._host and 0 <= now - self._host[0] <= self.SIGNAL_TTL else None
-        memory = (self._memory if self._memory
-                  and 0 <= now - self._memory[0] <= self.SIGNAL_TTL else None)
-        if ui is None and host is None and memory is None:
-            self._reset_locked()
+        if not measured and not self._expire_locked(now):
             return
+        ui = self._ui
         # A visible heartbeat that cannot report is itself pressure. Hidden and
         # minimized/destroyed windows explicitly clear it. Prolonged missing
         # feedback falls back to conservative 2x rather than staying at 8x or
@@ -251,8 +283,10 @@ class BackgroundPacingController:
         # Mild paint jitter alone requests half pace. Host pressure keeps
         # its stronger limits, including when the UI is also a little slow.
         ui_step = 3 if ui_pressure >= 2 else ui_pressure
-        host_step = host[1] + 1 if host and host[1] else 0
-        memory_step = memory[1] + 1 if memory and memory[1] else 0
+        host_step = self._host[1] + 1 if self._host and self._host[1] else 0
+        memory_pressure = max(self._memory[1] if self._memory else 0,
+                              self._headroom[1] if self._headroom else 0)
+        memory_step = memory_pressure + 1 if memory_pressure else 0
         target = max(ui_step, host_step, memory_step)
         if target:
             if memory_step == target:
@@ -264,7 +298,7 @@ class BackgroundPacingController:
                 self._step = min(self._step, target)
             else:
                 self._reason = "UI responsiveness"
-        elif reset_absent and ui is None and memory is None:
+        elif reset_absent and ui is None and self._memory is None:
             self._reset_locked()
             return
 

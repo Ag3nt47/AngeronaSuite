@@ -2,13 +2,26 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.17.6** · **30 December 2026**
+Current source maintenance **1.17.7** · **31 December 2026**
 
-[Latest 1.17.6 source companion](releases/v1.17.6.md) · [1.17.5 source preview](releases/v1.17.5.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.17.7 source companion](releases/v1.17.7.md) · [1.17.6 source preview](releases/v1.17.6.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
 The Word/PDF manual covers **1.15.0** · **9 November 2026**. The readable export of that edition follows the source notes below. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
+
+**1.17.7 homelab update · December 31, 2026**
+
+Check **Angerona pace** at the bottom of the dashboard when a routine
+scan slows down. CPU, RAM and UI labels show what prompted the slowdown.
+**Recovering** means fresh readings support a gradual return to normal.
+A dash means feedback is unavailable. **Pace view paused** refers to the
+display. A priority scan and Chill have independent scheduling rules.
+
+For a long stability test, choose one uninterrupted run and a private
+report path. The [stability guide](../analysis/validation-1.17.7/README.md)
+explains the sampling schedules, hourly checkpoints and budget checks.
+The [source notes](releases/v1.17.7.md) explain the dashboard indicators.
 
 **1.17.6 homelab update · December 30, 2026**
 

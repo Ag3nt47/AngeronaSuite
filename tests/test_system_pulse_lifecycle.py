@@ -181,6 +181,49 @@ def test_mailbox_keeps_only_latest_completed_result_and_counts_replacement():
         _retire(state)
 
 
+@pytest.mark.parametrize("delay_during_collection", [True, False])
+def test_expired_cpu_and_ram_are_not_republished_after_slow_collection_or_delivery(
+    monkeypatch, delay_during_collection,
+):
+    ttl = system_pulse.BackgroundPacingController.SIGNAL_TTL
+    now = [100.0]
+    calls = []
+    monkeypatch.setattr(system_pulse, "time", SimpleNamespace(
+        monotonic=lambda: now[0], time=lambda: 1_700_000_000.0,
+    ))
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(
+        virtual_memory=lambda: SimpleNamespace(percent=40, available=2**30, total=2**31),
+        net_io_counters=lambda: SimpleNamespace(bytes_recv=0, bytes_sent=0),
+        cpu_percent=lambda **_kwargs: 99 if not calls else 20,
+    ))
+    monkeypatch.setattr(system_pulse, "_darwin_hardware_ports", lambda: {})
+    monkeypatch.setattr(system_pulse, "_active_connection", lambda *_a, **_kw: ("test", "Ethernet"))
+
+    def slow_speed_test():
+        calls.append(True)
+        if delay_during_collection:
+            now[0] += ttl + 1
+        return {"speed_download_mbps": 80.0, "speed_upload_mbps": 20.0}
+
+    state = _SystemPulseSampler(_SystemPulseCollector(speed_test=slow_speed_test))
+    state.thread.start()
+    try:
+        assert state.request()
+        _wait_for(lambda: state.snapshot()["completed"] == 1)
+        if not delay_during_collection:
+            now[0] += ttl + 1
+        assert state.drain() == ({"error": "Host sample expired"}, False)
+        assert state.snapshot()["discarded"] == 1
+        assert state.request()
+        _wait_for(lambda: state.snapshot()["completed"] == 2)
+        now[0] += ttl
+        fresh, pending = state.drain()
+        assert not pending and fresh["cpu"] == 20 and fresh["ram"] == 40
+        assert fresh["speed_download_mbps"] == 80 and calls == [True]
+    finally:
+        _retire(state)
+
+
 def test_completed_result_is_published_with_busy_transition_under_same_lock():
     entered, release, returning = (threading.Event() for _ in range(3))
 

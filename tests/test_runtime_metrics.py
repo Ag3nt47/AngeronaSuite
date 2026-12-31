@@ -157,3 +157,15 @@ def test_metrics_file_duplicate_fields_are_rejected(tmp_path):
     path.write_text('{"pid":1,"pid":2}', encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate"):
         run_soak._read_runtime_metrics(path)
+
+
+@pytest.mark.parametrize(("lag", "callback"), [(1200, None), (0, 1200)])
+def test_reported_gui_tick_cannot_hide_a_stall(lag, callback):
+    metrics = collect(gui=True)
+    metrics.heartbeat()
+    value = metrics.snapshot()
+    value.update(gui_heartbeat_lag_ms=lag, gui_tick_duration_ms=callback)
+    with pytest.raises(ValueError, match="GUI timing"):
+        validate(metrics, value)
+    value["tick_ms"] = 1200
+    assert validate(metrics, value)["tick_ms"] == 1200

@@ -451,36 +451,36 @@ The linked source gives the exact handler. The master manual explains supported 
 | Generated label or icon | QPushButton | `_TransferReviewDialog.__init__` | [src/angerona/gui/operations_center.py:150](../../src/angerona/gui/operations_center.py#L150) |
 | Choose policy… | QPushButton | `_TransferReviewDialog.__init__` | [src/angerona/gui/operations_center.py:152](../../src/angerona/gui/operations_center.py#L152) |
 | Choose ssl.log… | QPushButton | `_TransferReviewDialog.__init__` | [src/angerona/gui/operations_center.py:154](../../src/angerona/gui/operations_center.py#L154) |
-| Review | QPushButton | `_TransferReviewDialog.__init__` | [src/angerona/gui/operations_center.py:172](../../src/angerona/gui/operations_center.py#L172) |
-| Close | QPushButton | `_TransferReviewDialog.__init__` | `self.close` · [src/angerona/gui/operations_center.py:174](../../src/angerona/gui/operations_center.py#L174) |
-| ↻ Refresh | QPushButton | `OperationsCenterDialog.__init__` | `lambda: self.refresh_all(user_requested=True)` · [src/angerona/gui/operations_center.py:474](../../src/angerona/gui/operations_center.py#L474) |
-| Overview | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:484](../../src/angerona/gui/operations_center.py#L484) |
-| Cases | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:485](../../src/angerona/gui/operations_center.py#L485) |
-| Hunt | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:486](../../src/angerona/gui/operations_center.py#L486) |
-| Assets | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:487](../../src/angerona/gui/operations_center.py#L487) |
-| Detection Content | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:488](../../src/angerona/gui/operations_center.py#L488) |
-| Fleet Center | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:496](../../src/angerona/gui/operations_center.py#L496) |
-| DetectionForge | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:513](../../src/angerona/gui/operations_center.py#L513) |
-| AegisPath | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:519](../../src/angerona/gui/operations_center.py#L519) |
-| Parity & Interop | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:520](../../src/angerona/gui/operations_center.py#L520) |
-| Audit | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:521](../../src/angerona/gui/operations_center.py#L521) |
-| Generated label or icon | QPushButton | `OperationsCenterDialog.__init__` | `lambda _checked=False, name=key: self._callback(name)` · [src/angerona/gui/operations_center.py:534](../../src/angerona/gui/operations_center.py#L534) |
-| Close | QPushButton | `OperationsCenterDialog.__init__` | `self.close` · [src/angerona/gui/operations_center.py:538](../../src/angerona/gui/operations_center.py#L538) |
-| + Create | QPushButton | `OperationsCenterDialog._build_cases` | `self._create_case` · [src/angerona/gui/operations_center.py:656](../../src/angerona/gui/operations_center.py#L656) |
-| Legal hold | QCheckBox | `OperationsCenterDialog._build_cases` | [src/angerona/gui/operations_center.py:693](../../src/angerona/gui/operations_center.py#L693) |
-| Update | QPushButton | `OperationsCenterDialog._build_cases` | [src/angerona/gui/operations_center.py:694](../../src/angerona/gui/operations_center.py#L694) |
-| Add note | QPushButton | `OperationsCenterDialog._build_cases` | `self._add_case_note` · [src/angerona/gui/operations_center.py:705](../../src/angerona/gui/operations_center.py#L705) |
-| Export sanitized | QPushButton | `OperationsCenterDialog._build_cases` | `self._export_case` · [src/angerona/gui/operations_center.py:707](../../src/angerona/gui/operations_center.py#L707) |
-| Run hunt | QPushButton | `OperationsCenterDialog._build_hunt` | `self._run_hunt` · [src/angerona/gui/operations_center.py:744](../../src/angerona/gui/operations_center.py#L744) |
-| Attach evidence metadata | QPushButton | `OperationsCenterDialog._build_hunt` | `self._attach_hunt_evidence` · [src/angerona/gui/operations_center.py:760](../../src/angerona/gui/operations_center.py#L760) |
-| Collect inventory | QPushButton | `OperationsCenterDialog._build_assets` | `self._collect_inventory` · [src/angerona/gui/operations_center.py:780](../../src/angerona/gui/operations_center.py#L780) |
-| Stage package… | QPushButton | `OperationsCenterDialog._build_detections` | `self._stage_detection` · [src/angerona/gui/operations_center.py:799](../../src/angerona/gui/operations_center.py#L799) |
-| Activate selected | QPushButton | `OperationsCenterDialog._build_detections` | `self._activate_detection` · [src/angerona/gui/operations_center.py:801](../../src/angerona/gui/operations_center.py#L801) |
-| Rollback selected package | QPushButton | `OperationsCenterDialog._build_detections` | `self._rollback_detection` · [src/angerona/gui/operations_center.py:805](../../src/angerona/gui/operations_center.py#L805) |
-| Export append-only audit… | QPushButton | `OperationsCenterDialog._build_audit` | `self._export_audit` · [src/angerona/gui/operations_center.py:834](../../src/angerona/gui/operations_center.py#L834) |
-| Import local evidence… | QPushButton | `OperationsCenterDialog._build_interoperability` | `self._import_security_evidence` · [src/angerona/gui/operations_center.py:877](../../src/angerona/gui/operations_center.py#L877) |
-| Review encrypted transfers… | QPushButton | `OperationsCenterDialog._build_interoperability` | `self.transfer_review.show`, `self.transfer_review.raise_`, `self.transfer_review.activateWindow` · [src/angerona/gui/operations_center.py:888](../../src/angerona/gui/operations_center.py#L888) |
-| Run guarded snapshot | QPushButton | `OperationsCenterDialog._build_interoperability` | `self._run_osquery_snapshot` · [src/angerona/gui/operations_center.py:910](../../src/angerona/gui/operations_center.py#L910) |
+| Review | QPushButton | `_TransferReviewDialog.__init__` | `on_review` · [src/angerona/gui/operations_center.py:172](../../src/angerona/gui/operations_center.py#L172) |
+| Close | QPushButton | `_TransferReviewDialog.__init__` | `self.close` · [src/angerona/gui/operations_center.py:175](../../src/angerona/gui/operations_center.py#L175) |
+| ↻ Refresh | QPushButton | `OperationsCenterDialog.__init__` | `lambda: self.refresh_all(user_requested=True)` · [src/angerona/gui/operations_center.py:476](../../src/angerona/gui/operations_center.py#L476) |
+| Overview | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:486](../../src/angerona/gui/operations_center.py#L486) |
+| Cases | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:487](../../src/angerona/gui/operations_center.py#L487) |
+| Hunt | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:488](../../src/angerona/gui/operations_center.py#L488) |
+| Assets | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:489](../../src/angerona/gui/operations_center.py#L489) |
+| Detection Content | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:490](../../src/angerona/gui/operations_center.py#L490) |
+| Fleet Center | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:498](../../src/angerona/gui/operations_center.py#L498) |
+| DetectionForge | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:515](../../src/angerona/gui/operations_center.py#L515) |
+| AegisPath | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:521](../../src/angerona/gui/operations_center.py#L521) |
+| Parity & Interop | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:522](../../src/angerona/gui/operations_center.py#L522) |
+| Audit | Tab | `OperationsCenterDialog.__init__` | [src/angerona/gui/operations_center.py:523](../../src/angerona/gui/operations_center.py#L523) |
+| Generated label or icon | QPushButton | `OperationsCenterDialog.__init__` | `lambda _checked=False, name=key: self._callback(name)` · [src/angerona/gui/operations_center.py:536](../../src/angerona/gui/operations_center.py#L536) |
+| Close | QPushButton | `OperationsCenterDialog.__init__` | `self.close` · [src/angerona/gui/operations_center.py:540](../../src/angerona/gui/operations_center.py#L540) |
+| + Create | QPushButton | `OperationsCenterDialog._build_cases` | `self._create_case` · [src/angerona/gui/operations_center.py:658](../../src/angerona/gui/operations_center.py#L658) |
+| Legal hold | QCheckBox | `OperationsCenterDialog._build_cases` | [src/angerona/gui/operations_center.py:695](../../src/angerona/gui/operations_center.py#L695) |
+| Update | QPushButton | `OperationsCenterDialog._build_cases` | [src/angerona/gui/operations_center.py:696](../../src/angerona/gui/operations_center.py#L696) |
+| Add note | QPushButton | `OperationsCenterDialog._build_cases` | `self._add_case_note` · [src/angerona/gui/operations_center.py:707](../../src/angerona/gui/operations_center.py#L707) |
+| Export sanitized | QPushButton | `OperationsCenterDialog._build_cases` | `self._export_case` · [src/angerona/gui/operations_center.py:709](../../src/angerona/gui/operations_center.py#L709) |
+| Run hunt | QPushButton | `OperationsCenterDialog._build_hunt` | `self._run_hunt` · [src/angerona/gui/operations_center.py:746](../../src/angerona/gui/operations_center.py#L746) |
+| Attach evidence metadata | QPushButton | `OperationsCenterDialog._build_hunt` | `self._attach_hunt_evidence` · [src/angerona/gui/operations_center.py:762](../../src/angerona/gui/operations_center.py#L762) |
+| Collect inventory | QPushButton | `OperationsCenterDialog._build_assets` | `self._collect_inventory` · [src/angerona/gui/operations_center.py:782](../../src/angerona/gui/operations_center.py#L782) |
+| Stage package… | QPushButton | `OperationsCenterDialog._build_detections` | `self._stage_detection` · [src/angerona/gui/operations_center.py:801](../../src/angerona/gui/operations_center.py#L801) |
+| Activate selected | QPushButton | `OperationsCenterDialog._build_detections` | `self._activate_detection` · [src/angerona/gui/operations_center.py:803](../../src/angerona/gui/operations_center.py#L803) |
+| Rollback selected package | QPushButton | `OperationsCenterDialog._build_detections` | `self._rollback_detection` · [src/angerona/gui/operations_center.py:807](../../src/angerona/gui/operations_center.py#L807) |
+| Export append-only audit… | QPushButton | `OperationsCenterDialog._build_audit` | `self._export_audit` · [src/angerona/gui/operations_center.py:836](../../src/angerona/gui/operations_center.py#L836) |
+| Import local evidence… | QPushButton | `OperationsCenterDialog._build_interoperability` | `self._import_security_evidence` · [src/angerona/gui/operations_center.py:879](../../src/angerona/gui/operations_center.py#L879) |
+| Review encrypted transfers… | QPushButton | `OperationsCenterDialog._build_interoperability` | `self.transfer_review.show`, `self.transfer_review.raise_`, `self.transfer_review.activateWindow` · [src/angerona/gui/operations_center.py:889](../../src/angerona/gui/operations_center.py#L889) |
+| Run guarded snapshot | QPushButton | `OperationsCenterDialog._build_interoperability` | `self._run_osquery_snapshot` · [src/angerona/gui/operations_center.py:911](../../src/angerona/gui/operations_center.py#L911) |
 
 ## Pages
 

@@ -1,11 +1,17 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.6**. This is a present-tense capability and boundary
+Current development version: **v1.17.7**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+[1.17.7](docs/releases/v1.17.7.md) shows why routine work is slowing
+down and when adaptive pacing is recovering. Expired host observations
+cannot renew a slowdown. The [continuous checks](analysis/validation-1.17.7/README.md)
+require complete samples and track peak and final resource use separately.
+Physical-host endurance remains unverified.
 
 In [1.17.6](docs/releases/v1.17.6.md), **Flow Dashboard** checks completed
 encrypted transfers against a separate local policy. Choose paired Zeek

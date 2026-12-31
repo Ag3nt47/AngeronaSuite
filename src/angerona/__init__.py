@@ -1,4 +1,4 @@
 """Angerona — modular local-first endpoint security suite."""
 
-__version__ = "1.17.6"
+__version__ = "1.17.7"
 __all__ = ["__version__"]

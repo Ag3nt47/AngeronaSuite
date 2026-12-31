@@ -4,12 +4,12 @@ from __future__ import annotations
 import argparse
 import os
 import time
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Mapping
 
 from angerona.core.operational_slo import (
-    MONTH_JITTER_SECONDS,
+    CONTINUOUS_JITTER_SECONDS,
     SOAK_PROFILES,
     PerformanceBudget,
     ProcessTreeSampler,
@@ -72,10 +72,39 @@ def _metric_integer(
     return value
 
 
+class _ContinuityError(ValueError):
+    """Fixed diagnostic text safe for the private evidence report."""
+
+
+class _MetricsContinuity:
+    """Keep one validated snapshot's comparison fields in memory only."""
+
+    def __init__(self) -> None:
+        self.sampled_at: float | None = None
+        self.gui: bool | None = None
+        self.drops: dict[str, int] = {}
+
+    def observe(self, metrics: Mapping[str, Any]) -> None:
+        # A snapshot can still pass the freshness check twice at 15s or 30s
+        # intervals. Do not reuse it or silently lose a queue or GUI coverage.
+        drops = {row["name"]: row["dropped"] for row in metrics["queues"]}
+        if self.sampled_at is not None:
+            if metrics["sampled_at"] <= self.sampled_at:
+                raise _ContinuityError("runtime metrics did not advance")
+            if self.gui != metrics["gui_applicable"] or drops.keys() != self.drops.keys():
+                raise _ContinuityError("runtime metric coverage changed")
+            if any(count < self.drops[name] for name, count in drops.items()):
+                raise _ContinuityError("runtime queue drop counter reset")
+        self.sampled_at = metrics["sampled_at"]
+        self.gui = metrics["gui_applicable"]
+        self.drops = drops
+
+
 def _sample(
     process_id: int, metrics_path: Path | None,
     sampler: ProcessTreeSampler | None = None,
     *, engine_client=None, process_started_at: float | None = None,
+    continuity: _MetricsContinuity | None = None,
 ) -> tuple[RuntimeSample, bool]:
     metrics = engine_client.metrics() if engine_client is not None else _read_runtime_metrics(metrics_path)
     requested = engine_client is not None or metrics_path is not None
@@ -84,6 +113,8 @@ def _sample(
             import psutil
             process_started_at = psutil.Process(process_id).create_time()
         validate_metrics(metrics, pid=process_id, process_started_at=process_started_at)
+        if continuity is not None:
+            continuity.observe(metrics)
     depth = metrics["queue_depth"] if requested else 0
     capacity = metrics["queue_capacity"] if requested else 1
     dropped = metrics["dropped_events"] if requested else 0
@@ -111,7 +142,7 @@ def _profile(name: str, duration_override: int | None) -> SoakProfile:
 
 
 def _awake_seconds() -> float:
-    """Use a clock that excludes suspend for the continuous 30-day profile."""
+    """Use a clock that excludes suspend for continuous profiles."""
     if os.name != "nt":
         return time.monotonic()
     import ctypes
@@ -123,19 +154,22 @@ def _awake_seconds() -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
+    defaults = PerformanceBudget()
     parser = argparse.ArgumentParser(
         description=(
             "Collect bounded process-tree CPU/I/O/memory and UI/queue evidence. Long profiles require "
-            "a runtime metrics JSON file or authenticated engine metrics."
+            "a runtime metrics JSON file or authenticated engine metrics. The 8h, 24h and 7d "
+            "profiles permit tighter CPU and write limits. The 30d limits are fixed."
         ),
     )
     parser.add_argument("--profile", choices=tuple(SOAK_PROFILES), default="smoke")
     parser.add_argument("--pid", type=int)
     parser.add_argument("--include-pid", type=int, action="append", default=[],
                         help="Additional known root, e.g. separately started Ollama; repeatable")
-    parser.add_argument("--max-cpu-percent", type=float, default=25.0,
+    parser.add_argument("--max-cpu-percent", type=float, default=defaults.max_p95_cpu_percent,
                         help="P95 CPU budget as percent of the host's logical CPU capacity")
-    parser.add_argument("--max-write-mb-per-second", type=float, default=10.0)
+    parser.add_argument("--max-write-mb-per-second", type=float,
+                        default=defaults.max_write_mb_per_second)
     metrics_options = parser.add_mutually_exclusive_group()
     metrics_options.add_argument("--metrics-json", type=Path,
                                  help="Production diagnostics/runtime-metrics-PID.json; enable ANGERONA_RUNTIME_METRICS=1")
@@ -149,26 +183,33 @@ def main(argv: list[str] | None = None) -> int:
         profile = _profile(args.profile, args.duration_seconds)
     except ValueError as exc:
         parser.error(str(exc))
-    if profile.name != "smoke" and args.pid is None:
+    continuous = profile.name != "smoke"
+    if continuous and args.pid is None:
         parser.error("--pid is required for long-duration profiles")
-    if profile.name != "smoke" and args.metrics_json is None and not args.engine_metrics:
+    if continuous and args.metrics_json is None and not args.engine_metrics:
         parser.error("--metrics-json or --engine-metrics is required for long-duration profiles")
 
     process_id = os.getpid() if args.pid is None else args.pid
     output = (args.output or (
         ROOT / "analysis" / f"soak-evidence-local-{profile.name}.json"
     )).resolve()
-    continuous = profile.name == "30d"
+    if args.metrics_json is not None and args.metrics_json.resolve() == output:
+        parser.error("--output must differ from --metrics-json")
     try:
         budget = PerformanceBudget(
             max_p95_cpu_percent=args.max_cpu_percent,
             max_write_mb_per_second=args.max_write_mb_per_second,
         )
-        if continuous and budget != PerformanceBudget():
+        if profile.name == "30d" and budget != defaults:
             parser.error("the 30d performance budgets are fixed")
+        if continuous and (budget.max_p95_cpu_percent > defaults.max_p95_cpu_percent
+                           or budget.max_write_mb_per_second > defaults.max_write_mb_per_second):
+            parser.error("long-duration performance budgets cannot be relaxed")
     except ValueError as exc:
         parser.error(str(exc))
     evidence = SoakEvidence(budget, max_samples=profile.expected_samples)
+    continuity = _MetricsContinuity() if continuous else None
+    samples_per_hour = int(3600 / profile.sample_interval_seconds)
     completed = False
     interrupted = False
     metrics_observed = False
@@ -181,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             profile=profile, result=result, completed=completed,
             interrupted=interrupted,
         )
+        report["budgets"] = asdict(budget)
         report["metric_coverage"] = {
             "process_resources": result.sample_count > 0,
             "process_tree": True,
@@ -226,11 +268,15 @@ def main(argv: list[str] | None = None) -> int:
             engine_client = EngineClient()
         else:
             engine_client = None
+    except KeyboardInterrupt:
+        interrupted = True
+        persist()
+        return 1
     except Exception as exc:
         error = f"process sampler initialization failed ({type(exc).__name__})"
         if continuous:
             persist()
-        parser.error(str(exc) if isinstance(exc, (ValueError, RuntimeError)) else error)
+        parser.error(error)
 
     try:
         start = clock()
@@ -244,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
                     time.sleep(max(0.001, remaining))
             sample, had_metrics = _sample(
                 process_id, args.metrics_json, sampler, engine_client=engine_client,
-                process_started_at=process_started_at,
+                process_started_at=process_started_at, continuity=continuity,
             )
             evidence.add(sample)
             metrics_observed = metrics_observed or had_metrics
@@ -258,15 +304,15 @@ def main(argv: list[str] | None = None) -> int:
                 if abs((now - wall) - elapsed) > 1.0:
                     error = "suspend or clock discontinuity detected"
                     break
-                if not 0 <= sample.timestamp - deadline <= MONTH_JITTER_SECONDS:
+                if not 0 <= sample.timestamp - deadline <= CONTINUOUS_JITTER_SECONDS:
                     error = "sample outside scheduled interval"
                     break
                 previous, wall = sample.timestamp, now
                 if index == 0:
                     # Anchor all deadlines to the first actual observation so
-                    # collection latency cannot shorten the measured month.
+                    # collection latency cannot shorten the measured run.
                     start = sample.timestamp
-                elif index % 60 == 0 and index < profile.expected_samples - 1:
+                elif index % samples_per_hour == 0 and index < profile.expected_samples - 1:
                     persist()
             elif sample.timestamp - start >= profile.duration_seconds:
                 completed = True
@@ -275,6 +321,8 @@ def main(argv: list[str] | None = None) -> int:
             completed = True
     except KeyboardInterrupt:
         interrupted = True
+    except _ContinuityError as exc:
+        error = str(exc)
     except Exception as exc:  # evidence is still written for operator diagnosis
         error = f"{type(exc).__name__}: runtime sampling failed"
 
