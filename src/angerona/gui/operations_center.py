@@ -128,7 +128,7 @@ def _transfer_summary(report: dict, *, zeek: bool) -> str:
 class _TransferReviewDialog(QDialog):
     """Modeless, local file selection for a single completed-flow review."""
 
-    def __init__(self, parent: QWidget) -> None:
+    def __init__(self, parent: QWidget, on_review: Callable[[], None]) -> None:
         super().__init__(parent)
         self.setWindowTitle("Review encrypted transfers")
         self.resize(610, 450)
@@ -170,6 +170,7 @@ class _TransferReviewDialog(QDialog):
         actions = QHBoxLayout()
         actions.addStretch()
         self.run = QPushButton("Review")
+        self.run.clicked.connect(on_review)
         actions.addWidget(self.run)
         close = QPushButton("Close")
         close.clicked.connect(self.close)
@@ -234,8 +235,9 @@ class _TransferReviewDialog(QDialog):
         if self.isVisible():
             # File and parser exceptions can contain private paths or capture content.
             self.result.setPlainText(
-                "Review incomplete. Check the policy, file format, order and size limits, "
-                "then retry when local actions are available." if error else summary
+                "Review incomplete. Check the policy, file format, order and size limits. "
+                "Retry with stable local copies when local actions are available."
+                if error else summary
             )
 
 
@@ -882,8 +884,7 @@ class OperationsCenterDialog(QDialog):
         self.interop_result.setWordWrap(True)
         self.interop_result.setStyleSheet("color:#8ea5bf")
         ingest_box.addWidget(self.interop_result)
-        self.transfer_review = _TransferReviewDialog(self)
-        self.transfer_review.run.clicked.connect(self._review_encrypted_flows)
+        self.transfer_review = _TransferReviewDialog(self, self._review_encrypted_flows)
         self.finished.connect(self.transfer_review.close)
         self.transfer_button = QPushButton("Review encrypted transfers…")
         self.transfer_button.clicked.connect(self.transfer_review.show)
@@ -962,6 +963,10 @@ class OperationsCenterDialog(QDialog):
         name = self._task_workers.pop(worker, None)
         if name is not None:
             self._finish_task(name, *worker.outcome)
+            if name == "transfer-review":
+                # Both completed and rejected files produce audit records.
+                # A request held before worker admission does not.
+                self.refresh_all()
 
     def _finish_task(self, name: str, result: object, error: str) -> None:
         self._activities.finish(self._local_task_handles.pop(name, None))
@@ -972,8 +977,6 @@ class OperationsCenterDialog(QDialog):
         if name == "transfer-review":
             self.transfer_button.setEnabled(True)
             self.transfer_review.finish_review(result, error)
-            if not error:
-                self.refresh_all()
             return
         if error:
             notice = getattr(self, "_task_notice", None)

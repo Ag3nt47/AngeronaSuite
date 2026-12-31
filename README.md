@@ -129,7 +129,9 @@ response authority and actual live coverage differ.
   Choose a policy and a pair of Zeek JSON logs. See which connections
   exceeded their byte budget or went outside the allowed destinations.
   The review lists gaps and counts matches to signed local Sysmon events
-  when available. It never decrypts traffic or triggers a response.
+  when available. Use stable copies of the files. If a file changes during
+  review, check the audit summary and retry with a fresh copy. Angerona
+  never decrypts traffic or triggers a response during review.
 - **SpywareGuard** can flag a sustained increase in encrypted bytes after
   the same process reads a file or uses an API without authorization.
   It now breaks the calculation when telemetry is lost and keeps

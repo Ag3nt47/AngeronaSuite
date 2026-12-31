@@ -75,11 +75,11 @@ def _harness(monkeypatch, *, output=None):
     return state
 
 
-def test_windows_ci_streams_test_ids_and_opt_in_stages_without_changing_job_policy():
+def test_windows_ci_streams_test_ids_and_opt_in_stages_with_bounded_full_matrix():
     workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text())
     job = workflow["jobs"]["python"]
     assert type(job["timeout-minutes"]) is int
-    assert job["timeout-minutes"] == 75
+    assert job["timeout-minutes"] == 90
     assert job["strategy"]["fail-fast"] is False
     assert job["strategy"]["matrix"]["python-version"] == ["3.10", "3.11", "3.12", "3.13"]
     steps = [step for step in job["steps"] if "tools.ci_pytest" in step.get("run", "")]

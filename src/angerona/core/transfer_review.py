@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -66,18 +66,23 @@ def _local(path, limit):
             raise ValueError("File changed during review")
 
 
+@contextmanager
 def _rows(path, *, zeek):
     line_limit = _MAX_ZEEK_LINE if zeek else 2048
     count_limit = _MAX_ZEEK_ROWS if zeek else MAX_FLOWS
     cap = MAX_IMPORT_BYTES if zeek else line_limit * count_limit
-    count = total = 0
     with _local(path, cap) as stream:
-        while raw := stream.readline(line_limit + 1):
-            count += 1
-            total += len(raw)
-            if count > count_limit or len(raw) > line_limit or total > cap:
-                raise ValueError("Record budget exceeded")
-            yield count, _decode(raw)
+        yield _read_rows(stream, line_limit, count_limit, cap)
+
+
+def _read_rows(stream, line_limit, count_limit, cap):
+    count = total = 0
+    while raw := stream.readline(line_limit + 1):
+        count += 1
+        total += len(raw)
+        if count > count_limit or len(raw) > line_limit or total > cap:
+            raise ValueError("Record budget exceeded")
+        yield count, _decode(raw)
 
 
 def _micros(value, *, duration=False):
@@ -116,10 +121,10 @@ class _Flow:
                 "encrypted": True, "bytes_sent": self.sent}
 
 
-def _zeek_flows(conn_path, tls_path):
+def _zeek_flows(conn_rows, tls_rows):
     tls = {}
     identities = set()
-    for _, row in _rows(tls_path, zeek=True):
+    for _, row in tls_rows:
         uid = _uid(row, identities, "ssl")
         if (row.get("established") is True and row.get("version") in ("TLSv12", "TLSv13")
                 and row.get("proto", "tcp") == "tcp"):
@@ -127,7 +132,7 @@ def _zeek_flows(conn_path, tls_path):
 
     seen = set()
     flows = []
-    for line, row in _rows(conn_path, zeek=True):
+    for line, row in conn_rows:
         uid = _uid(row, seen, "conn")
         if (uid not in tls or row.get("proto") != "tcp" or row.get("service") != "ssl"
                 or row.get("conn_state") != "SF" or type(row.get("missed_bytes")) is not int
@@ -251,24 +256,31 @@ def _native_matches(manager, flows, reviewed_lines, clock):
 
 def review_files(policy_path, flows_path, *, tls_path=None, manager=None, clock=time.time):
     """Review local snapshots with a separate policy. No imported inputs reach the bus."""
-    with _local(policy_path, 524288) as stream:
+    # Keep every file open until scoring and matching finish. A file can
+    # change after its last row was read while another input is processed.
+    zeek = tls_path is not None
+    with (
+        _local(policy_path, 524288) as stream,
+        _rows(flows_path, zeek=zeek) as rows,
+        (_rows(tls_path, zeek=True) if zeek else nullcontext()) as handshakes,
+    ):
         raw = stream.read(524289)
-    if len(raw) > 524288:
-        raise ValueError("Oversized policy")
-    policy = _decode(raw)
-    if tls_path is None:
-        report = review_transfers(policy, (row for _, row in _rows(flows_path, zeek=False)))
-        unmatched = orphan_tls = matches = 0
-        status = "unavailable"
-    else:
-        flows, unmatched, orphan_tls = _zeek_flows(flows_path, tls_path)
-        lines = []
-        report = _review_transfers(policy, (f.event() for f in flows),
-                                   ticks_per_second=_US, reviewed_lines=lines)
-        for item in report["violations"]:
-            item["line"] = flows[item["line"] - 1].line
-        report["total"] += unmatched
-        matches, status = _native_matches(manager, flows, lines, clock)
-    report.update(unmatched=unmatched, unmatched_tls=orphan_tls, native_matches=matches,
-                  native_status=status, policy_sha256=hashlib.sha256(raw).hexdigest())
+        if len(raw) > 524288:
+            raise ValueError("Oversized policy")
+        policy = _decode(raw)
+        if handshakes is None:
+            report = review_transfers(policy, (row for _, row in rows))
+            unmatched = orphan_tls = matches = 0
+            status = "unavailable"
+        else:
+            flows, unmatched, orphan_tls = _zeek_flows(rows, handshakes)
+            lines = []
+            report = _review_transfers(policy, (f.event() for f in flows),
+                                       ticks_per_second=_US, reviewed_lines=lines)
+            for item in report["violations"]:
+                item["line"] = flows[item["line"] - 1].line
+            report["total"] += unmatched
+            matches, status = _native_matches(manager, flows, lines, clock)
+        report.update(unmatched=unmatched, unmatched_tls=orphan_tls, native_matches=matches,
+                      native_status=status, policy_sha256=hashlib.sha256(raw).hexdigest())
     return report

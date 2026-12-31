@@ -208,6 +208,44 @@ def test_unrelated_non_unicast_observation_does_not_hide_a_unique_match(native, 
     assert result["native_matches"] == 1 and result["native_status"] == "matched"
 
 
+@pytest.mark.parametrize("changed", ["policy_path", "flows_path", "tls_path"])
+def test_zeek_inputs_must_stay_stable_through_native_matching(files, native, changed):
+    paths = files()
+    manager, emit = native
+    emit()
+
+    def change_after_parsing():
+        with paths[changed].open("ab") as writer:
+            writer.write(b" ")
+        return NOW
+
+    with pytest.raises(ValueError, match="File changed during review"):
+        review_files(**paths, manager=manager, clock=change_after_parsing)
+    assert review_files(**paths)["status"] == "within_policy"
+
+
+@pytest.mark.parametrize("changed", ["policy_path", "flows_path"])
+def test_normalized_inputs_must_stay_stable_through_scoring(files, monkeypatch, changed):
+    from angerona.core import transfer_review as review
+
+    paths = files([dict(ts=NOW, flow_id=1, source_ip="10.0.0.1", destination_ip="192.0.2.8",
+                        destination_port=8443, encrypted=True, bytes_sent=60)])
+    paths.pop("tls_path")
+    score = review.review_transfers
+
+    def change_after_parsing(policy, rows):
+        result = score(policy, rows)
+        with paths[changed].open("ab") as writer:
+            writer.write(b" ")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(review, "review_transfers", change_after_parsing)
+        with pytest.raises(ValueError, match="File changed during review"):
+            review_files(**paths)
+    assert review_files(**paths)["status"] == "within_policy"
+
+
 def test_input_limits_and_file_identity(files, monkeypatch):
     from angerona.core import transfer_review as review
 

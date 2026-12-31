@@ -53,9 +53,9 @@ jobs:
   python:
     name: Python ${{ matrix.python-version }}
     runs-on: windows-latest
-    # Hosted Python 3.10 and 3.11 have reached the final test files at the 60-minute cap.
-    # Full native/Qt suite reached 90% without failures before the 60m wall limit.
-    timeout-minutes: 75
+    # Run 52796408669 spent 72m36s in pytest on 3.10. Leave room for setup,
+    # native recovery checks and cleanup without dropping any matrix coverage.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

@@ -2,6 +2,12 @@
 
 ## 1.17.6 — Encrypted transfer review and process evidence (2026-12-30)
 
+- December 31 follow-up. Connect the Review button when the dialog is created,
+  refresh the audit view after rejected files and check all selected files
+  for changes through the end of scoring and process matching.
+- Give the four Windows Python jobs 90 minutes for setup, the full suite
+  and cleanup. The Python 3.10 tests alone took over 72 minutes in
+  [CI run 312](https://github.com/Ag3nt47/AngeronaSuite/actions/runs/52796408669).
 - Review completed transfers in Flow Dashboard with normalized data or
   paired Zeek connection and TLS logs. Show policy exceptions, unmatched
   rows and corroborating local Sysmon observations separately.

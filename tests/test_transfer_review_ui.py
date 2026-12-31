@@ -180,6 +180,37 @@ def test_normalized_result_replaced_on_file_change_retry_and_error(dashboard, tm
     assert dialog.run.isEnabled() and not hasattr(dashboard, "_task_notice")
 
 
+def test_invalid_file_refreshes_audit_and_allows_corrected_retry(dashboard, tmp_path, monkeypatch):
+    dialog = _normalized(dashboard, tmp_path, monkeypatch)
+    (tmp_path / "policy.json").write_text(json.dumps({
+        "schema": "angerona.transfer-policy.v1",
+        "sources": [{"network": "10.0.0.0/24", "grants": []}],
+    }), encoding="utf-8")
+    flows = tmp_path / "flows.jsonl"
+    flows.write_text("private malformed input", encoding="utf-8")
+    refreshes = []
+    monkeypatch.setattr(dashboard, "refresh_all", lambda: refreshes.append(
+        sorted(row.entry.result for row in dashboard.service.audit_records())
+    ))
+
+    dialog.run.click()
+    _settle(dashboard)
+    assert refreshes == [["failure"]]
+    assert "Review incomplete" in dialog.result.toPlainText()
+    assert "private" not in dialog.result.toPlainText()
+    assert dialog.run.isEnabled() and dialog.inputs.isEnabled()
+
+    flows.write_text(json.dumps({
+        "ts": 1, "flow_id": 1, "source_ip": "10.0.0.1", "destination_ip": "192.0.2.1",
+        "destination_port": 443, "encrypted": True, "bytes_sent": 256,
+    }), encoding="utf-8")
+    dialog.run.click()
+    _settle(dashboard)
+    assert refreshes == [["failure"], ["failure", "success"]]
+    assert "Review required" in dialog.result.toPlainText()
+    assert "Review incomplete" not in dialog.result.toPlainText()
+
+
 def test_closed_review_drops_late_result(dashboard, tmp_path, monkeypatch):
     dialog = _normalized(dashboard, tmp_path, monkeypatch)
     entered, release = threading.Event(), threading.Event()
@@ -207,7 +238,10 @@ def test_closed_review_drops_late_result(dashboard, tmp_path, monkeypatch):
 
 def test_held_worker_admission_can_be_retried(dashboard, tmp_path, monkeypatch):
     dialog = _normalized(dashboard, tmp_path, monkeypatch)
+    refreshes = []
+    monkeypatch.setattr(dashboard, "refresh_all", lambda: refreshes.append(True))
     monkeypatch.setattr(action_worker, "start_finite_action", lambda *args, **kwargs: None)
     dialog.run.click()
     assert "Review incomplete" in dialog.result.toPlainText()
     assert dialog.run.isEnabled() and dashboard.transfer_button.isEnabled()
+    assert not refreshes and not dashboard.service.audit_records()
