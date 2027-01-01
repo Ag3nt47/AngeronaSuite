@@ -2,13 +2,28 @@
 Word source SHA256: 23cba784068a77a6459f1986f1dc7de8bf46b6e52615caacc431786a6aac85c8
 Coverage: 5549 text nodes; 5187 paragraphs; 86 tables; 12 figures. -->
 
-Current source maintenance **1.17.7** · **31 December 2026**
+Current source maintenance **1.17.8** · **31 December 2026**
 
-[Latest 1.17.7 source companion](releases/v1.17.7.md) · [1.17.6 source preview](releases/v1.17.6.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
+[Latest 1.17.8 source companion](releases/v1.17.8.md) · [1.17.7 source preview](releases/v1.17.7.md) · [Security patches and remaining exposure](releases/security-worklist-review-2026-11-13.md)
 
 The Word/PDF manual covers **1.15.0** · **9 November 2026**. The readable export of that edition follows the source notes below. Read the source companions first for current maintenance changes, watchdog modes, action holds and validation limits.
 
 [Download older PDF edition](../Angerona_Master_Manual.pdf) · [Download older Word edition](https://raw.githubusercontent.com/Ag3nt47/AngeronaSuite/main/Angerona_Master_Manual.docx) · [Repository guide](../README.md)
+
+**1.17.8 homelab update · December 31, 2026**
+
+Use **Modules → Review** on the dashboard to limit the visible rows to
+issues. Select **Show all** to return. Click the **Modules** heading to
+open the Capability Center, choose **Review all needing attention** and
+select a worker. Its explanation includes a suggested next step.
+
+A recovering worker may be waiting for the old instance to exit. Check
+for a retirement alert after two minutes. Repeated restart requests can
+make diagnosis harder. STOP and the normal module controls still apply.
+
+The [release notes](releases/v1.17.8.md) cover recovery and evidence
+search. The [test guide](../analysis/validation-1.17.8/README.md) explains
+the optional worker continuity check for long runs.
 
 **1.17.7 homelab update · December 31, 2026**
 

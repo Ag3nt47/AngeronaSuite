@@ -354,7 +354,7 @@ class AngeronaApp:
         if os.environ.get("ANGERONA_RUNTIME_METRICS") == "1":
             from angerona.core.runtime_metrics import RuntimeMetrics, optional_publisher
             self.runtime_metrics = RuntimeMetrics(
-                gui=True, recorder=self.flight_recorder_worker,
+                gui=True, recorder=self.flight_recorder_worker, manager=self.manager,
                 evidence=self.evidence_ingestion, retention=self.alert_retention_worker,
             )
             self.runtime_metrics_publisher = optional_publisher(self.runtime_metrics, self.config.data_dir)

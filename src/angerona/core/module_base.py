@@ -20,9 +20,10 @@ import time
 import traceback
 import types
 import uuid
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from angerona.core.eventbus import Event, EventBus, Severity
 
@@ -771,6 +772,10 @@ def _health_callsite(frame) -> dict[str, object]:
 
 def watchdog_fault_kind(snapshot: dict[str, object]) -> str | None:
     """Classify a worker fault from a lifecycle-bound watchdog sample."""
+    if snapshot.get("restart_pending") is True:
+        # The previous deadline can remain expired while its owner unwinds.
+        # A queued replacement is already responsible for that generation.
+        return None
     status = snapshot.get("status")
     if status == "error":
         return "error"
@@ -988,7 +993,7 @@ class BaseModule:
         note = str(snapshot["health_note"] or self.last_error)
         return False, f"status={status}, health={health}%" + (f" — {note}" if note else "")
 
-    def _spawn_generation_locked(self, initial_delay: float) -> None:
+    def _spawn_generation_locked(self, initial_delay: float, *, deferred: bool = False) -> None:
         """Start one generation. Caller must hold ``_lifecycle_lock``."""
         self._lifecycle_generation += 1
         generation = self._lifecycle_generation
@@ -1006,15 +1011,15 @@ class BaseModule:
             )
         self._generation_started_at = started_at
         self._restart_request = None
-        thread = threading.Thread(
-            target=self._wrapped_run,
-            args=(generation, stop_event, initial_delay),
-            name=self.name,
-            daemon=True,
-        )
-        self._thread = thread
-        self.status = "running"
         try:
+            thread = threading.Thread(
+                target=self._wrapped_run,
+                args=(generation, stop_event, initial_delay),
+                name=self.name,
+                daemon=True,
+            )
+            self._thread = thread
+            self.status = "running"
             thread.start()
         except Exception as exc:
             # Keep this exact generation available for guarded recovery. A
@@ -1023,7 +1028,10 @@ class BaseModule:
             self.status = "error"
             self.last_error = f"Worker startup failed ({type(exc).__name__})"
             self.set_health(0, self.last_error)
-            raise
+            # A deferred waiter has no caller to receive the exception.
+            # The terminal state above remains visible to the next sweep.
+            if not deferred:
+                raise
 
     def _fence_deferred_starts(self) -> None:
         """Permanently close queued starts when this manager shuts down."""
@@ -1032,34 +1040,55 @@ class BaseModule:
 
     def _await_stopped_generation(self, old_thread: threading.Thread) -> None:
         """Complete a deferred restart after the prior generation exits."""
-        old_thread.join()
-        with self._lifecycle_lock:
-            if self._restart_waiter is threading.current_thread():
-                self._restart_waiter = None
-            if self._thread is not old_thread:
-                return
-            request = self._restart_request
-            if request is None or request[0] != self._lifecycle_serial:
-                return
-            with self._deferred_start_lock:
-                if self._deferred_starts_fenced:
-                    self._restart_request = None
-                    self.status = "stopped"
+        while True:
+            old_thread.join()
+            with self._lifecycle_lock:
+                if self._restart_waiter is not threading.current_thread():
                     return
-                self._spawn_generation_locked(request[1])
+                request = self._restart_request
+                if request is None or request[0] != self._lifecycle_serial:
+                    self._restart_waiter = None
+                    return
+                # A new generation may have started and queued its own
+                # retirement before we reacquired the lock. Its request
+                # reused this waiter. Join that exact worker outside the
+                # lock, then recheck the serial and STOP fence from scratch.
+                if self._thread is not old_thread:
+                    old_thread = self._thread
+                    continue
+                self._restart_waiter = None
+                # Do not hold the manager's STOP fence while waiting for
+                # another reader to release telemetry custody.
+                with self._cycle_lock, self._health_lock, self._deferred_start_lock:
+                    if self._deferred_starts_fenced:
+                        self._restart_request = None
+                        self.status = "stopped"
+                        return
+                    self._spawn_generation_locked(request[1], deferred=True)
+                return
 
     def _ensure_restart_waiter_locked(self, old_thread: threading.Thread) -> threading.Thread:
         waiter = self._restart_waiter
         if waiter is not None and waiter.is_alive():
             return waiter
-        waiter = threading.Thread(
-            target=self._await_stopped_generation,
-            args=(old_thread,),
-            name=f"{self.name}-restart",
-            daemon=True,
-        )
-        self._restart_waiter = waiter
-        waiter.start()
+        try:
+            waiter = threading.Thread(
+                target=self._await_stopped_generation,
+                args=(old_thread,),
+                name=f"{self.name}-restart",
+                daemon=True,
+            )
+            self._restart_waiter = waiter
+            waiter.start()
+        except Exception as exc:
+            # A refused helper must never leave a phantom restart. Keep the
+            # stop signal and generation intact for bounded watchdog retry.
+            self._restart_waiter = None
+            self._restart_request = None
+            self.status = "error"
+            self.last_error = f"Worker restart waiter failed ({type(exc).__name__})"
+            self.set_health(0, self.last_error)
+            raise
         return waiter
 
     def start(self, initial_delay: float = 0.0) -> None:
@@ -1133,11 +1162,21 @@ class BaseModule:
             if self._lifecycle_generation != int(expected_generation):
                 return False
             old_thread = self._thread
-            if old_thread is None:
+            if old_thread is None and self._lifecycle_generation == 0:
                 return False
             # Order the fault check and stop signal against a worker's fresh
             # cycle or status publication, as well as competing lifecycle actions.
-            with self._cycle_lock, self._health_lock:
+            with self._observation_locks(blocking=not only_if_faulted) as acquired:
+                if not acquired:
+                    return False
+                if old_thread is None:
+                    # A constructor refusal can produce a real attempted
+                    # generation without ever allocating a Thread object.
+                    if self.status != "error":
+                        return False
+                    self._lifecycle_serial += 1
+                    self._spawn_generation_locked(delay)
+                    return True
                 if only_if_faulted and watchdog_fault_kind(self.operational_snapshot()) is None:
                     return False
                 self._lifecycle_serial += 1
@@ -1509,18 +1548,35 @@ class BaseModule:
         self.commit_bus_cursor(revision, priority=priority)
         return events, overflow
 
+    @contextmanager
+    def _observation_locks(self, *, blocking: bool) -> Iterator[bool]:
+        """Acquire telemetry locks in lifecycle order and release partial holds."""
+        if not self._cycle_lock.acquire(blocking=blocking):
+            yield False
+            return
+        try:
+            if not self._health_lock.acquire(blocking=blocking):
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                self._health_lock.release()
+        finally:
+            self._cycle_lock.release()
+
     def try_watchdog_snapshot(self) -> dict[str, object] | None:
         """Bind the watchdog's worker, status and generation to one lifecycle.
 
         A start or retirement in progress is unknown. A sweep never waits for
-        another thread holding the lifecycle lock, which some modules use to
-        serialize host operations. Ordinary UI readers keep their existing view.
+        another thread holding a lifecycle, cycle or health lock. Ordinary
+        UI readers keep their existing view.
         """
         if not self._lifecycle_lock.acquire(blocking=False):
             return None
         try:
-            with self._cycle_lock, self._health_lock:
-                return self.operational_snapshot()
+            with self._observation_locks(blocking=False) as acquired:
+                return self.operational_snapshot() if acquired else None
         finally:
             self._lifecycle_lock.release()
 
@@ -1575,6 +1631,7 @@ class BaseModule:
             "health_note": health_note,
             "health_evidence": health_evidence,
             "thread_alive": thread_alive,
+            "restart_pending": self._restart_request is not None,
             "lifecycle_generation": int(self._lifecycle_generation),
             "generation_uptime_seconds": uptime,
             "first_cycle_complete": self.first_cycle_complete,

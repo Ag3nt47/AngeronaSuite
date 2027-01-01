@@ -1,11 +1,18 @@
 # Angerona Capabilities
 
-Current development version: **v1.17.7**. This is a present-tense capability and boundary
+Current development version: **v1.17.8**. This is a present-tense capability and boundary
 summary. Operating detail is in the [online Master Manual](docs/master-manual.md)
 or its [PDF](Angerona_Master_Manual.pdf);
 engineering evidence is in
 the [September 23 upgrade](analysis/upgrade-20260923/README.md) and historical
 [`analysis/loop/`](analysis/loop/) records.
+
+[1.17.8](docs/releases/v1.17.8.md) adds a filtered module review and
+worker-specific next steps. The watchdog tracks pending replacements and
+alerts on prolonged retirement. Local evidence hunts read bounded pages
+and can run alongside writes in WAL mode. An optional
+[continuity check](analysis/validation-1.17.8/README.md) tracks worker
+interruptions during endurance tests.
 
 [1.17.7](docs/releases/v1.17.7.md) shows why routine work is slowing
 down and when adaptive pacing is recovering. Expired host observations

@@ -680,9 +680,9 @@ Individual test: [src/angerona/modules/intel_sync.py:715](../../src/angerona/mod
 
 Self-healing supervisor: detects crashed/hung modules and restarts them (throttled).
 
-Category: Resilience. Source: [src/angerona/modules/watchdog_monitor.py:53](../../src/angerona/modules/watchdog_monitor.py#L53).
+Category: Resilience. Source: [src/angerona/modules/watchdog_monitor.py:60](../../src/angerona/modules/watchdog_monitor.py#L60).
 
-Individual test: [src/angerona/modules/watchdog_monitor.py:296](../../src/angerona/modules/watchdog_monitor.py#L296). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
+Individual test: [src/angerona/modules/watchdog_monitor.py:370](../../src/angerona/modules/watchdog_monitor.py#L370). This module declares a dedicated self-test. Inspect the method for its sample, limits and asserted postconditions.
 
 ## WFP Controller
 

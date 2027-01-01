@@ -1,11 +1,22 @@
 # Project Angerona (AngeronaSuite) - llms.txt
 
-Version: 1.17.7
+Version: 1.17.8
 Date: 2026-12-31
 License: MIT
 Repository: https://github.com/Ag3nt47/AngeronaSuite
 
-## LATEST (v1.17.7 — Adaptive pacing and continuous stability checks)
+## LATEST (v1.17.8 — Worker continuity and local evidence)
+
+- Read docs/releases/v1.17.8.md and analysis/validation-1.17.8/README.md.
+- Review is read-only. Pending retirement is a handoff, never authority
+  for another worker. Preserve the stop fence and operator selection.
+- Use --require-module-continuity for fixed-workload endurance tests.
+  Runtime metrics v2 contains aggregate worker counts. Older v1 samples
+  cannot establish continuity. Keep raw runtime files private.
+- The normalized evidence database is a bounded read model. Preserve the
+  signed flight recorder as the authoritative source and record all loss.
+
+## PREVIOUS (v1.17.7 — Adaptive pacing and continuous stability checks)
 
 - Read docs/releases/v1.17.7.md and analysis/validation-1.17.7/README.md.
   The footer shows the requested adaptive pace for opted-in routine work.

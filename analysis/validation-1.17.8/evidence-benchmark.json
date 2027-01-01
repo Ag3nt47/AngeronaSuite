@@ -1,0 +1,235 @@
+{
+  "baseline_commit": "89805bfa310d1e47a7bcb284fc3c7acd3c3f15e7",
+  "summary_medians": {
+    "append_median_ms": {
+      "baseline": 4.3984,
+      "updated": 0.0947
+    },
+    "absent_module_hunt_median_ms": {
+      "baseline": 78.2216,
+      "updated": 0.0142
+    },
+    "peak_python_bytes": {
+      "baseline": 19003449.0,
+      "updated": 1936314.0
+    }
+  },
+  "pairs": [
+    {
+      "order": [
+        "baseline",
+        "updated"
+      ],
+      "baseline": {
+        "evidence_store_sha256_lf": "448b2107b788b7080fdb7b1a207bc57bc7d84ef711278f91b4cf93a367d1f074",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 19003449,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 55.2801,
+          "append_median_ms": 3.022,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      },
+      "updated": {
+        "evidence_store_sha256_lf": "762326bc77d30cb06801d4ee3fccc6e9b23b35fb85a6683f567d61f404e67d64",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 1936314,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 0.0138,
+          "append_median_ms": 0.0877,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      }
+    },
+    {
+      "order": [
+        "updated",
+        "baseline"
+      ],
+      "updated": {
+        "evidence_store_sha256_lf": "762326bc77d30cb06801d4ee3fccc6e9b23b35fb85a6683f567d61f404e67d64",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 1936314,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 0.0146,
+          "append_median_ms": 0.1017,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      },
+      "baseline": {
+        "evidence_store_sha256_lf": "448b2107b788b7080fdb7b1a207bc57bc7d84ef711278f91b4cf93a367d1f074",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 19003449,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 71.3377,
+          "append_median_ms": 4.2258,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      }
+    },
+    {
+      "order": [
+        "baseline",
+        "updated"
+      ],
+      "baseline": {
+        "evidence_store_sha256_lf": "448b2107b788b7080fdb7b1a207bc57bc7d84ef711278f91b4cf93a367d1f074",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 19003449,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 86.5379,
+          "append_median_ms": 4.571,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      },
+      "updated": {
+        "evidence_store_sha256_lf": "762326bc77d30cb06801d4ee3fccc6e9b23b35fb85a6683f567d61f404e67d64",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 1936314,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 0.0138,
+          "append_median_ms": 0.0839,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      }
+    },
+    {
+      "order": [
+        "updated",
+        "baseline"
+      ],
+      "updated": {
+        "evidence_store_sha256_lf": "762326bc77d30cb06801d4ee3fccc6e9b23b35fb85a6683f567d61f404e67d64",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 1936314,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 0.015,
+          "append_median_ms": 0.1174,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      },
+      "baseline": {
+        "evidence_store_sha256_lf": "448b2107b788b7080fdb7b1a207bc57bc7d84ef711278f91b4cf93a367d1f074",
+        "hunt_limit": 200,
+        "hunt_memory": {
+          "message_characters": 8192,
+          "peak_python_bytes": 19003449,
+          "returned": 200,
+          "rows": 2001,
+          "scanned": 2000,
+          "truncated": true
+        },
+        "platform": "Linux",
+        "python": "3.12.16",
+        "scope": "Synthetic normalized evidence only. Python peak excludes native SQLite and RSS.",
+        "sqlite": "3.55.0",
+        "timings": {
+          "absent_module_hunt_median_ms": 85.1055,
+          "append_median_ms": 5.0888,
+          "message_characters": 64,
+          "repeats": 60,
+          "rows": 100000,
+          "warmup": 5
+        }
+      }
+    }
+  ]
+}

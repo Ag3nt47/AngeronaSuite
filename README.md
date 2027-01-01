@@ -15,7 +15,7 @@ platform and installation.
 [![Security](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml/badge.svg)](https://github.com/Ag3nt47/AngeronaSuite/actions/workflows/security.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Source preview 1.17.7** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1177) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
+**Source preview 1.17.8** · [Downloads](#downloads) · [Capabilities](#capabilities) · [What's new](#whats-new-in-1178) · [Benchmarks](#measured-results) · [Manual](docs/master-manual.md)
 
 <a id="see-angerona-in-action"></a>
 
@@ -123,20 +123,31 @@ response authority and actual live coverage differ.
 
 </details>
 
-## What's new in 1.17.7
+## What's new in 1.17.8
 
-- **See why scans slow down.** The dashboard footer now shows CPU, RAM,
-  UI lag or recovery beside the requested background pace. Missing or
-  paused feedback no longer looks like full speed.
-- **Resume at the right pace.** Old System Pulse readings expire. A new
-  RAM percentage alone cannot erase a recent low-memory warning.
-- **Spot gaps in long runs.** The 8-hour, 24-hour and 7-day tests check
-  every observation and record hourly progress. Reports distinguish a
-  temporary resource spike from growth still present at the end.
+- **Find the module that needs attention.** Choose **Review** beside
+  **Modules** to see overdue workers, failed starts and evidence gaps.
+  The Capability Center explains what to check for each issue.
+- **Recover without overlapping workers.** A slow shutdown no longer uses
+  up the same worker's restart budget on successive checks. Angerona flags
+  a replacement still waiting after two minutes.
+- **Keep evidence flowing during a hunt.** Searches use bounded pages.
+  The ingestion worker isolates malformed inputs so their neighbors can
+  still reach the local evidence database.
+- **Check worker continuity.** The optional long-run check catches a worker
+  that crashed and recovered between readings, even with normal resource use.
 
-[Release notes](docs/releases/v1.17.7.md) · [Stability tests](analysis/validation-1.17.7/README.md) · [Changelog](CHANGELOG.md) · [Updating](docs/github-updates.md) · [Development status](#current-development-v1177)
+[Release notes and screenshot](docs/releases/v1.17.8.md) · [Stability tests and measurements](analysis/validation-1.17.8/README.md) · [Changelog](CHANGELOG.md) · [Updating](docs/github-updates.md) · [Development status](#current-development-v1178)
 
 ## Measured results
+
+### Local evidence on 1.17.8
+
+With a synthetic 100,000-row store at capacity, median time to append one
+event fell from **4.40 ms to 0.095 ms**. A separate search returned the
+same 200 large records with **89.8% less peak Python allocation**. These
+figures cover the local evidence database. [See the workloads, limits and
+four paired runs](analysis/validation-1.17.8/README.md).
 
 ### Encrypted transfers on 1.17.6
 
@@ -434,20 +445,33 @@ Wi-Fi approval requires a current connected observation with the network name,
 access point, authentication and cipher. If collection fails, refresh the
 observation before approving.
 
-## Current development: v1.17.7
+## Current development: v1.17.8
 
 This open-source homelab build includes worker recovery, device checks and
 operator controls. Source Observe still has a known network containment gap.
 See the [earlier review](docs/releases/v1.16.1.md) for the evidence and limits.
 
-Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.7.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
+Further reading: [13 November security review and remaining exposure](docs/releases/security-worklist-review-2026-11-13.md) · [current release notes](docs/releases/v1.17.8.md) · [earlier 1.15 security summary (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/docs/releases/Angerona_1.15_Security_Patch_Summary.docx) · [Master Manual (Word)](https://github.com/Ag3nt47/AngeronaSuite/raw/refs/heads/main/Angerona_Master_Manual.docx)
 
 The downloadable Word/PDF manual is the earlier **1.15.0 / 9 November** edition.
-The [current source companion](docs/releases/v1.17.7.md) and
+The [current source companion](docs/releases/v1.17.8.md) and
 [readable manual introduction](docs/master-manual.md) explain the current source changes.
 
 <details>
-<summary>Earlier updates from 1.17.6 through 1.15.1</summary>
+<summary>Earlier updates from 1.17.7 through 1.15.1</summary>
+
+## What's new in 1.17.7
+
+- **See why scans slow down.** The dashboard footer now shows CPU, RAM,
+  UI lag or recovery beside the requested background pace. Missing or
+  paused feedback no longer looks like full speed.
+- **Resume at the right pace.** Old System Pulse readings expire. A new
+  RAM percentage alone cannot erase a recent low-memory warning.
+- **Spot gaps in long runs.** The 8-hour, 24-hour and 7-day tests check
+  every observation and record hourly progress. Reports distinguish a
+  temporary resource spike from growth still present at the end.
+
+[Release notes](docs/releases/v1.17.7.md) · [Stability tests](analysis/validation-1.17.7/README.md) · [Changelog](CHANGELOG.md) · [Updating](docs/github-updates.md)
 
 ## What's new in 1.17.6
 

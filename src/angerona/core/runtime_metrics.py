@@ -15,8 +15,10 @@ import time
 from typing import Callable
 
 from .engine_transport import canonical
+from .module_continuity import ModuleObserver, validate_summary
 
 SCHEMA = "angerona.runtime-metrics/v1"
+MODULE_SCHEMA = "angerona.runtime-metrics/v2"
 MAX_BYTES = 64 * 1024
 MAX_AGE_SECONDS = 35.0
 
@@ -34,13 +36,14 @@ def _number(value, name, *, minimum=0):
 
 
 class RuntimeMetrics:
-    def __init__(self, *, gui: bool, recorder=None, evidence=None, retention=None,
+    def __init__(self, *, gui: bool, recorder=None, evidence=None, retention=None, manager=None,
                  extra_queues: dict[str, Callable[[], dict]] | None = None,
                  clock=time.monotonic, wall_clock=time.time):
         import psutil
         self.pid = os.getpid()
         self.process_started_at = psutil.Process(self.pid).create_time()
         self.gui = gui
+        self.modules = ModuleObserver(manager) if manager is not None else None
         self.recorder, self.evidence, self.retention = recorder, evidence, retention
         self.extra_queues = extra_queues or {}
         if len(self.extra_queues) > 8:
@@ -126,6 +129,9 @@ class RuntimeMetrics:
                   "gui_heartbeat_age_seconds": age if self.gui else None,
                   "gui_heartbeat_lag_ms": lag if self.gui else None,
                   "gui_tick_duration_ms": duration if self.gui else None}
+        if self.modules is not None:
+            result["schema"] = MODULE_SCHEMA
+            result["module_health"] = self.modules.snapshot()
         if len(canonical(result)) > MAX_BYTES:
             raise ValueError("Runtime metrics exceeded byte bound")
         return result
@@ -138,7 +144,12 @@ def validate_metrics(value: dict, *, pid: int, process_started_at: float,
                 "queue_capacity", "queue_scope", "queues", "dropped_events", "drop_scope",
                 "gui_applicable", "tick_ms", "gui_heartbeat_age_seconds",
                 "gui_heartbeat_lag_ms", "gui_tick_duration_ms"}
-    if not isinstance(value, dict) or set(value) != required or value["schema"] != SCHEMA:
+    if isinstance(value, dict) and value.get("schema") == MODULE_SCHEMA:
+        required.add("module_health")
+        validate_summary(value.get("module_health"))
+    elif not isinstance(value, dict) or value.get("schema") != SCHEMA:
+        raise ValueError("Runtime metrics schema is incomplete or unsupported")
+    if set(value) != required:
         raise ValueError("Runtime metrics schema is incomplete or unsupported")
     if _integer(value["pid"], "PID", minimum=1) != pid:
         raise ValueError("Runtime metrics belong to a different PID")

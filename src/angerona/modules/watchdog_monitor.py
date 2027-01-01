@@ -48,6 +48,13 @@ class _RestartState:
     stable_since: float = 0.0
     terminal_reported: bool = False
     last_reason: str = ""
+    stable_worker: tuple[int, int] | None = None
+    retiring_since: float | None = None
+    retirement_reported: bool = False
+
+    def interrupt_stability(self) -> None:
+        self.stable_since = 0.0
+        self.stable_worker = None
 
 
 class WatchdogMonitor(BaseModule):
@@ -61,11 +68,13 @@ class WatchdogMonitor(BaseModule):
     SWEEP_SECONDS = 8.0
     RESTART_BACKOFF_SECONDS = (8.0, 30.0, 120.0)
     STABILITY_RESET_SECONDS = 300.0
+    RETIREMENT_ALERT_SECONDS = 120.0
 
     def __init__(self) -> None:
         super().__init__()
         self._mgr = None
         self._restart_state: dict[str, _RestartState] = {}
+        self._notice_failures = 0
 
     def bind_manager(self, manager) -> None:
         """Called by ModuleManager at discovery so we can see/restart siblings."""
@@ -136,19 +145,62 @@ class WatchdogMonitor(BaseModule):
         restart = getattr(mod, "restart_if_generation", None)
         return bool(callable(restart) and restart(generation))
 
-    def _healthy_state(self, name: str, mod, now: float) -> bool:
-        """Age and eventually discard restart debt after proven stability."""
+    def _report_recovery(self, message: str, severity, **details) -> None:
+        """A failed alert sink must not prevent checks of later workers."""
+        try:
+            self.emit(message, severity, **details)
+        except Exception as exc:
+            self._notice_failures += 1
+            self.last_error = f"Recovery alert delivery failed ({type(exc).__name__})"
+
+    def _healthy_state(self, name: str, mod, snapshot: dict, now: float) -> bool:
+        """Only a live generation with completed work can clear retry debt."""
         state = self._restart_state.get(name)
         if state is None:
             return False
-        if state.module_identity != id(mod):
+        if state.module_identity != id(mod) or state.attempts == 0:
             self._restart_state.pop(name, None)
             return False
-        if state.stable_since <= 0:
+        state.retiring_since = None
+        if (snapshot.get("status") not in ("running", "healthy")
+                or snapshot.get("thread_alive") is not True
+                or snapshot.get("first_cycle_complete") is not True):
+            state.interrupt_stability()
+            return True
+        # A local retry may start and finish between sweeps. Its crash
+        # counter changes even when its generation number does not.
+        worker = (snapshot["lifecycle_generation"], snapshot.get("crash_count", 0))
+        if state.stable_worker != worker:
+            state.stable_worker = worker
             state.stable_since = now
         if now - state.stable_since >= self.STABILITY_RESET_SECONDS:
             self._restart_state.pop(name, None)
             return False
+        return True
+
+    def _retirement_stalled(self, name: str, mod, generation: int, now: float) -> bool:
+        """Observe one queued handoff without scheduling or charging it again."""
+        state = self._restart_state.get(name)
+        if state is None or state.module_identity != id(mod):
+            state = self._restart_state[name] = _RestartState(module_identity=id(mod))
+        state.interrupt_stability()
+        if state.retiring_since is None or state.incident_generation != generation:
+            state.incident_generation = generation
+            state.retiring_since = now
+            state.retirement_reported = False
+        if now - state.retiring_since < self.RETIREMENT_ALERT_SECONDS:
+            return False
+        if not state.retirement_reported:
+            state.retirement_reported = True
+            self._report_recovery(
+                f"Module '{name}' is still retiring after {self.RETIREMENT_ALERT_SECONDS:.0f}s. "
+                "Replacement held until the previous worker exits. Manual attention needed.",
+                Severity.CRITICAL,
+                module=name,
+                lifecycle_generation=generation,
+                finding_code="watchdog.restart.retirement_stalled",
+                response_authorized=False,
+            )
         return True
 
     def _sweep(self) -> None:
@@ -157,9 +209,12 @@ class WatchdogMonitor(BaseModule):
             self.set_health(60, "manager not bound — detection only")
             return
         now = time.monotonic()
+        self._notice_failures = 0
         recovery_scheduled = 0
         unresolved = 0
         terminal = 0
+        retiring = 0
+        stalled = 0
         stabilizing = 0
         unavailable = 0
         monitored = 0
@@ -179,6 +234,10 @@ class WatchdogMonitor(BaseModule):
                     generation = snapshot.get("lifecycle_generation")
                     if type(generation) is not int or generation < 0:
                         raise ValueError("invalid lifecycle generation")
+                    pending = snapshot.get("restart_pending", False)
+                    crashes = snapshot.get("crash_count", 0)
+                    if type(pending) is not bool or type(crashes) is not int or crashes < 0:
+                        raise ValueError("invalid recovery evidence")
                     fault = self._module_fault(snapshot)
             except Exception as exc:
                 self.last_error = f"Lifecycle sample failed for {name}: {type(exc).__name__}"
@@ -189,10 +248,15 @@ class WatchdogMonitor(BaseModule):
                 unavailable += 1
                 state = self._restart_state.get(name)
                 if state is not None and state.module_identity == id(mod):
-                    state.stable_since = 0.0
+                    state.interrupt_stability()
+                continue
+            if pending:
+                unresolved += 1
+                retiring += 1
+                stalled += int(self._retirement_stalled(name, mod, generation, now))
                 continue
             if fault is None:
-                if self._healthy_state(name, mod, now):
+                if self._healthy_state(name, mod, snapshot, now):
                     stabilizing += 1
                 continue
             unresolved += 1
@@ -200,7 +264,8 @@ class WatchdogMonitor(BaseModule):
             if state is None or state.module_identity != id(mod):
                 state = _RestartState(module_identity=id(mod))
                 self._restart_state[name] = state
-            state.stable_since = 0.0
+            state.interrupt_stability()
+            state.retiring_since = None
             state.incident_generation = generation
             state.last_reason = fault
 
@@ -208,7 +273,7 @@ class WatchdogMonitor(BaseModule):
                 terminal += 1
                 if not state.terminal_reported:
                     state.terminal_reported = True
-                    self.emit(
+                    self._report_recovery(
                         f"Module '{name}' remains unavailable after "
                         f"{self.MAX_RESTARTS} bounded restart attempts; manual attention needed.",
                         Severity.CRITICAL,
@@ -235,7 +300,9 @@ class WatchdogMonitor(BaseModule):
                 state.last_reason = f"restart authority failed: {type(exc).__name__}"
             if accepted:
                 recovery_scheduled += 1
-                self.emit(
+                state.retiring_since = now
+                state.retirement_reported = False
+                self._report_recovery(
                     f"Watchdog scheduled exact-generation recovery for '{name}' "
                     f"(attempt {attempt}/{self.MAX_RESTARTS}).",
                     Severity.HIGH,
@@ -246,7 +313,7 @@ class WatchdogMonitor(BaseModule):
                     response_authorized=True,
                 )
             else:
-                self.emit(
+                self._report_recovery(
                     f"Watchdog rejected stale or unauthorized recovery for '{name}'.",
                     Severity.HIGH,
                     module=name,
@@ -276,7 +343,7 @@ class WatchdogMonitor(BaseModule):
         elif stabilizing:
             health = 85
             note = (
-                f"{stabilizing} recovered module(s) remain inside the "
+                f"{stabilizing} module(s) awaiting completion of the "
                 f"{self.STABILITY_RESET_SECONDS:.0f}s stability window"
             )
         elif unavailable:
@@ -288,9 +355,16 @@ class WatchdogMonitor(BaseModule):
                 f"{monitored} enabled sibling workers have no observed "
                 "lifecycle/deadline faults; detector coverage is separate."
             )
+        if retiring:
+            note += f"; {retiring} awaiting worker retirement, {stalled} stalled"
+            if stalled:
+                health = min(health, 20)
         if unavailable:
             health = min(health, 60)
             note += f"; {unavailable} lifecycle sample(s) unavailable during worker transition or operation"
+        if self._notice_failures:
+            health = min(health, 60)
+            note += f"; {self._notice_failures} recovery alert delivery failure(s)"
         self.set_health(health, note)
 
     def self_test(self) -> tuple[bool, str]:

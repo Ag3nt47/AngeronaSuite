@@ -253,3 +253,48 @@ def test_early_wake_rechecks_deadline_with_engine_metrics(simulation, monkeypatc
     assert waits[1] == pytest.approx(0.01)
     assert report["sample_count"] == 2 and report["interrupted"]
     assert report["metric_coverage"]["runtime_metrics_source"] == "authenticated-engine"
+
+
+def test_required_worker_gate_rejects_old_snapshots_before_waiting(simulation):
+    assert run_soak.main([*_args("8h"), "--require-module-continuity"]) == 1
+    report = simulation.records[-1]
+    assert report["gate_status"] == "fail" and not report["completed"]
+    assert report["module_continuity"]["issues"] == ["Worker observations unavailable"]
+    assert report["module_continuity"]["peak_counts"] is None
+    assert simulation.awake == 100
+
+
+@pytest.mark.parametrize(("required", "change", "passed"), [
+    (True, {}, True),
+    (True, {"roster_changes": 1}, False),
+    (True, {"incomplete_observations": 2}, False),
+    (True, {"overflow_changes": 1}, False),
+    (True, {"incomplete_observations": 0}, False),
+    (True, {"ready": 1}, False),
+    (False, {"roster_changes": 1}, True),
+])
+def test_long_profile_module_coverage(simulation, monkeypatch, required, change, passed):
+    from angerona.core.module_continuity import COUNTERS, STATES
+    original = run_soak._read_runtime_metrics
+
+    def read(path):
+        value = original(path)
+        row = dict.fromkeys(STATES + COUNTERS, 0)
+        row.update(inventory_available=True, ready=2, held=1, incomplete_observations=1)
+        if simulation.awake >= 3700:
+            row.update(change)
+        value.update(schema=runtime_metrics.MODULE_SCHEMA, module_health=row)
+        return value
+
+    monkeypatch.setattr(run_soak, "_read_runtime_metrics", read)
+    args = [*_args("8h"), "--require-module-continuity"] if required else _args("8h")
+    assert run_soak.main(args) == (0 if passed else 1)
+    report = simulation.records[-1]
+    assert report["completed"] is passed
+    assert report["gate_status"] == ("pass" if passed else "fail")
+    block = report["module_continuity"]
+    assert block["required"] is required
+    assert bool(block["issues"]) is bool(change)
+    assert block["peak_counts"]["ready"] == 2
+    assert not simulation.records[0]["module_continuity"]["observations"]
+    assert block["observations"] == (1921 if passed else 241)

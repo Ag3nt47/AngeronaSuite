@@ -42,7 +42,7 @@ class EvidenceIngestionWorker:
         self._queue: queue.Queue[EvidenceEnvelope | Event] = queue.Queue(
             maxsize=int(queue_capacity)
         )
-        self._batch_size = min(int(batch_size), int(queue_capacity))
+        self._batch_size = min(int(batch_size), int(queue_capacity), EvidenceStore.MAX_BATCH_SIZE)
         self._flush_interval = float(flush_interval)
         self._state_lock = threading.Lock()
         self._metrics_lock = threading.Lock()
@@ -102,13 +102,40 @@ class EvidenceIngestionWorker:
             return
         persisted = duplicates = failed = 0
         try:
-            envelopes = [
-                EvidenceEnvelope.from_event(item)
-                if isinstance(item, Event) else item
-                for item in batch
-            ]
+            envelopes = []
+            for item in batch:
+                try:
+                    if isinstance(item, Event):
+                        envelope = EvidenceEnvelope.from_event(item)
+                    elif isinstance(item, EvidenceEnvelope):
+                        # A frozen envelope can still contain mutable mappings.
+                        # Copy and revalidate them on this worker. Reject
+                        # non-scalar fields before SQLite binds the batch.
+                        envelope = EvidenceEnvelope(**item.to_dict())
+                        if not all(isinstance(value, str) for value in (
+                            envelope.event_id, envelope.category, envelope.activity, envelope.module,
+                        )):
+                            raise ValueError("invalid evidence text fields")
+                        # sqlite3 binds Python integers as signed 64-bit even
+                        # for a REAL column. One oversized timestamp must not
+                        # invalidate every valid row in the same transaction.
+                        observed = envelope.observed_at
+                        if (type(observed) not in (float, int)
+                                or (type(observed) is int and not -(2**63) <= observed < 2**63)
+                                or not isinstance(envelope.severity, int)):
+                            raise ValueError("invalid evidence numeric fields")
+                    else:
+                        raise TypeError("expected an Event or EvidenceEnvelope")
+                    if envelope.source != "local":
+                        raise ValueError("expected a local evidence envelope")
+                except Exception:
+                    # One malformed sensor event cannot discard unrelated
+                    # evidence. Preserve a visible failure for this item.
+                    failed += 1
+                    continue
+                envelopes.append(envelope)
             append_many = getattr(self._store, "append_many", None)
-            if callable(append_many):
+            if envelopes and callable(append_many):
                 persisted, duplicates = append_many(envelopes)
             else:  # small injectable test/durable-store compatibility seam
                 for envelope in envelopes:
@@ -117,7 +144,7 @@ class EvidenceIngestionWorker:
                     else:
                         duplicates += 1
         except Exception:
-            failed = len(batch)
+            failed = len(batch) - persisted - duplicates
         finally:
             for _item in batch:
                 self._queue.task_done()

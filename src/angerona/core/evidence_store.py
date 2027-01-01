@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 import threading
 import time
@@ -22,6 +23,7 @@ from angerona.core.eventbus import Event
 SCHEMA_NAME = "angerona.evidence"
 SCHEMA_VERSION = "1.0"
 _MAX_QUERY_LIMIT = 1000
+_HUNT_PAGE_SIZE = 32
 _MAX_PREDICATES = 12
 _MAX_VALUE_LENGTH = 1024
 _OPERATORS = frozenset({"eq", "in", "contains", "prefix", "exists"})
@@ -67,6 +69,8 @@ class EvidenceEnvelope:
             raise ValueError("unsupported evidence schema")
         if not self.event_id or len(self.event_id) > 128:
             raise ValueError("event_id must contain 1-128 characters")
+        if not math.isfinite(float(self.observed_at)):
+            raise ValueError("observed_at must be finite")
         if not 0 <= int(self.severity) <= 4:
             raise ValueError("severity must be between 0 and 4")
         if not 0 <= int(self.confidence) <= 100:
@@ -179,6 +183,8 @@ class HuntResult:
 class EvidenceStore:
     """Bounded SQLite evidence read model; local-origin writes by default."""
 
+    MAX_BATCH_SIZE = 1000
+
     def __init__(
         self,
         db_path: Path,
@@ -198,7 +204,7 @@ class EvidenceStore:
         self.candidate_limit = min(int(candidate_limit), 20_000)
         self._lock = threading.RLock()
         self._db = sqlite3.connect(str(self._path), check_same_thread=False)
-        self._db.execute("PRAGMA journal_mode=WAL")
+        journal = self._db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.execute("PRAGMA busy_timeout=3000")
         self._db.execute("""
@@ -221,27 +227,27 @@ class EvidenceStore:
             "CREATE INDEX IF NOT EXISTS idx_evidence_hunt "
             "ON normalized_evidence(category, severity, observed_at)"
         )
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_evidence_module_time "
+            "ON normalized_evidence(module, observed_at)"
+        )
         self._db.commit()
+        # Hold one committed read snapshot across hunt pages. A slow JSON
+        # predicate must not hold the ingestion lock while WAL is available.
+        # Private in-memory databases cannot share a second connection.
+        self._reader = self._db
+        self._read_lock = self._lock
+        if journal == "wal":
+            self._read_lock = threading.RLock()
+            self._reader = sqlite3.connect(
+                str(self._path), timeout=3.0, check_same_thread=False,
+            )
+            self._reader.execute("PRAGMA query_only=ON")
 
     def append(self, evidence: EvidenceEnvelope) -> bool:
         """Insert one envelope. Duplicate event IDs are idempotently ignored."""
-        if self.local_only and evidence.source != "local":
-            raise ValueError("remote evidence is disabled for this local-only store")
-        encoded = _canonical(evidence.to_dict())
-        with self._lock:
-            cursor = self._db.execute(
-                "INSERT OR IGNORE INTO normalized_evidence "
-                "(event_id,observed_at,category,activity,severity,module,source,envelope_json) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (evidence.event_id, evidence.observed_at, evidence.category,
-                 evidence.activity, evidence.severity, evidence.module,
-                 evidence.source, encoded),
-            )
-            inserted = cursor.rowcount == 1
-            if inserted:
-                self._prune_locked()
-            self._db.commit()
-        return inserted
+        inserted, _ = self.append_many((evidence,))
+        return inserted == 1
 
     def append_many(
         self, evidence_items: Sequence[EvidenceEnvelope],
@@ -253,8 +259,8 @@ class EvidenceStore:
         a partial batch.
         """
         items = tuple(evidence_items)
-        if len(items) > 1000:
-            raise ValueError("evidence batch exceeds 1000 records")
+        if len(items) > self.MAX_BATCH_SIZE:
+            raise ValueError(f"evidence batch exceeds {self.MAX_BATCH_SIZE} records")
         rows = []
         for evidence in items:
             if self.local_only and evidence.source != "local":
@@ -266,18 +272,18 @@ class EvidenceStore:
             ))
         if not rows:
             return 0, 0
-        with self._lock:
-            before = self._db.total_changes
-            self._db.executemany(
-                "INSERT OR IGNORE INTO normalized_evidence "
+        # Roll back the entire batch, including age and row pruning, if any
+        # statement fails. Only the event ID conflict represents a duplicate.
+        with self._lock, self._db:
+            cursor = self._db.executemany(
+                "INSERT INTO normalized_evidence "
                 "(event_id,observed_at,category,activity,severity,module,source,envelope_json) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING",
                 rows,
             )
-            inserted = self._db.total_changes - before
+            inserted = cursor.rowcount
             if inserted:
                 self._prune_locked()
-            self._db.commit()
         return int(inserted), len(rows) - int(inserted)
 
     def append_event(self, event: Event, **normalization: Any) -> bool:
@@ -288,16 +294,21 @@ class EvidenceStore:
         self._db.execute(
             "DELETE FROM normalized_evidence WHERE observed_at < ?", (cutoff,)
         )
-        self._db.execute(
-            "DELETE FROM normalized_evidence WHERE seq IN ("
-            "SELECT seq FROM normalized_evidence ORDER BY observed_at DESC, seq DESC "
-            "LIMIT -1 OFFSET ?)", (self.max_rows,)
-        )
+        # SQLite optimizes an unfiltered COUNT(*) with a B-tree count. Walk
+        # only the excess entries from the oldest end of the time index.
+        # Recount inside this write transaction so a second writer, expired
+        # rows, duplicate IDs or a smaller cap after restart cannot skew it.
+        excess = self.count() - self.max_rows
+        if excess > 0:
+            self._db.execute(
+                "DELETE FROM normalized_evidence WHERE seq IN ("
+                "SELECT seq FROM normalized_evidence ORDER BY observed_at, seq "
+                "LIMIT ?)", (excess,)
+            )
 
     def enforce_retention(self, *, now: float | None = None) -> None:
-        with self._lock:
+        with self._lock, self._db:
             self._prune_locked(now)
-            self._db.commit()
 
     @staticmethod
     def _field(item: EvidenceEnvelope, name: str) -> Any:
@@ -351,28 +362,43 @@ class EvidenceStore:
         order = "DESC" if query.newest_first else "ASC"
         fetch_limit = min(self.candidate_limit, max(query.limit * 10, query.limit + 1))
         sql = (
-            "SELECT envelope_json FROM normalized_evidence" + where  # nosec B608
+            "SELECT seq FROM normalized_evidence" + where  # nosec B608
             # Fields/operators above are closed allowlists; all caller-controlled
             # values remain parameterized.
             + f" ORDER BY observed_at {order}, seq {order} LIMIT ?"
         )
         params.append(fetch_limit + 1)
-        with self._lock:
-            rows = self._db.execute(sql, params).fetchall()
-        candidates = rows[:fetch_limit]
         matches: list[EvidenceEnvelope] = []
-        for (encoded,) in candidates:
-            item = EvidenceEnvelope(**json.loads(encoded))
-            if all(self._matches(item, predicate) for predicate in residual):
-                matches.append(item)
+        with self._read_lock, self._reader as reader:
+            reader.execute("BEGIN")
+            # Count the same candidate window and lookahead as before using
+            # narrow IDs. Fetch only bounded pages of actual envelopes.
+            ids = [row[0] for row in reader.execute(sql, params)]
+            scanned = min(len(ids), fetch_limit)
+            needed = scanned if residual else min(scanned, query.limit)
+            for start in range(0, needed, _HUNT_PAGE_SIZE):
+                page = ids[start:min(start + _HUNT_PAGE_SIZE, needed)]
+                placeholders = ",".join("?" for _ in page)
+                payloads = dict(reader.execute(
+                    "SELECT seq, envelope_json FROM normalized_evidence "  # nosec B608
+                    f"WHERE seq IN ({placeholders})", page,
+                ))
+                # IN has no ordering guarantee. Preserve the original
+                # timestamp/sequence order, including equal timestamps.
+                for seq in page:
+                    item = EvidenceEnvelope(**json.loads(payloads.pop(seq)))
+                    if all(self._matches(item, predicate) for predicate in residual):
+                        matches.append(item)
+                        if len(matches) >= query.limit:
+                            break
                 if len(matches) >= query.limit:
                     break
-        truncated = len(rows) > fetch_limit or (
-            len(matches) >= query.limit and len(candidates) > len(matches)
+        truncated = len(ids) > fetch_limit or (
+            len(matches) >= query.limit and scanned > len(matches)
         )
         return HuntResult(
             evidence=tuple(matches),
-            scanned=len(candidates),
+            scanned=scanned,
             truncated=truncated,
             elapsed_ms=(time.perf_counter() - started) * 1000,
         )
@@ -385,7 +411,9 @@ class EvidenceStore:
         return int(row[0] if row else 0)
 
     def close(self) -> None:
-        with self._lock:
+        with self._read_lock, self._lock:
+            if self._reader is not self._db:
+                self._reader.close()
             self._db.close()
 
     def __enter__(self) -> "EvidenceStore":

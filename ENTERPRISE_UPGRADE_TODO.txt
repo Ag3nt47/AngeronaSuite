@@ -1566,6 +1566,9 @@ Acceptance gate:
   checkpoints and rejection of gaps tested with simulated clocks for all
   four long profiles. Physical-host runs and the workload matrix remain open.
   Procedure and evidence: analysis/validation-1.17.7/README.md
+  2026-12-31 (1.17.8): Long profiles can require continuity of active workers.
+  Synthetic coverage includes same-generation recovery, contention and overflow.
+  Physical runs remain open. See analysis/validation-1.17.8/README.md.
 
 [PARTIAL/P0] ENT-PERF-005  Track leak indicators.
   - RSS/private bytes.
@@ -1615,13 +1618,17 @@ Acceptance gate:
   exposes drop/queue counters. Canary echoes retain the newest 64. Remaining
   components still require a complete bound/eviction audit.
 
-[TODO/P1] ENT-PERF-010  Optimize database access.
+[PARTIAL/P1] ENT-PERF-010  Optimize database access.
   - WAL/transaction strategy.
   - indexes verified by query plan.
   - pagination.
   - batched writes.
   - retention/vacuum windows.
   - lock timeout and degradation behavior.
+  2026-12-31 (1.17.8): Normalized evidence hunts use a WAL read snapshot,
+  indexed module selection and bounded payload pages. Pruning walks excess rows
+  oldest first. See analysis/validation-1.17.8/README.md for paired measurements.
+  Other databases and checkpoint behavior under prolonged load remain open.
 
 [TODO/P1] ENT-PERF-011  Add profiling artifacts.
   - CPU flame graphs.
@@ -1785,6 +1792,9 @@ Acceptance gate:
   - queue/lag.
   - credential expiry.
   - data freshness.
+  2026-12-31 (1.17.8): Core metrics v2 exposes bounded worker counts and
+  continuity changes without module names. Capability Center shows overdue
+  work, pending recovery and evidence gaps. Full dependency status is open.
 
 [PARTIAL/P1] ENT-OBS-004  Add low-cardinality metrics discipline.
   - Never put raw host/user/path/hash in metric labels.
@@ -2082,6 +2092,9 @@ Acceptance gate:
   Evidence:
   - generation-owned BaseModule restart tests prove interruptible and deferred
     restarts never overlap, and stop cancels a deferred restart.
+  - 2026-12-31 (1.17.8): tests/test_supervised_module_recovery.py covers
+    one pending replacement per retirement, worker lock contention, refused
+    thread launches and failed alert delivery with real threads and fake time.
   - shutdown drain tests keep databases open under live writers.
   - asynchronous dialogs ignore results after close; System Pulse now suppresses
     post-shutdown samples.
@@ -2254,12 +2267,15 @@ Acceptance gate:
   - cross-host pivoting.
   - no tenant-permission bypass through links.
 
-[TODO/P2] ENT-UX-012  Add user-facing error recovery.
+[PARTIAL/P2] ENT-UX-012  Add user-facing error recovery.
   - Plain language.
   - technical detail expansion.
   - copy-safe diagnostic ID.
   - suggested next action.
   - no secret leakage.
+  2026-12-31 (1.17.8): Modules review filters and selection-specific next
+  actions now cover worker faults and missing evidence. Cross-application
+  diagnostic IDs and broader recovery guidance remain open.
 
 [TODO/P2] ENT-UX-013  Add internationalization readiness.
   - Externalize strings.

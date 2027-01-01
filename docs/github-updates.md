@@ -1,6 +1,6 @@
 # GitHub update checks and preserving custom code
 
-Current development version: **v1.17.7**. Source updates have separate checks,
+Current development version: **v1.17.8**. Source updates have separate checks,
 candidate preparation, review and activation decisions. Downloading or preparing
 a candidate does not authorize applying it or stopping the running suite.
 
@@ -28,7 +28,7 @@ a reviewed manual update.**
    reconciled any local edits. A fresh clone does not transfer custom work.
 4. Follow the [source setup for your platform](../README.md#choose-your-installation).
    Launch the new checkout. On Windows use `start-angerona.bat`. Confirm
-   that the top-left badge shows [**v1.17.7**](releases/v1.17.7.md) or the
+   that the top-left badge shows [**v1.17.8**](releases/v1.17.8.md) or the
    newer version you reviewed.
 
 For a clean checkout, these read-only checks and fetch help with step 2.

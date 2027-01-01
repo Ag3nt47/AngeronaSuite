@@ -1,3 +1,18 @@
+**1.17.8 homelab update · December 31, 2026**
+
+Use **Modules → Review** on the dashboard to limit the visible rows to
+issues. Select **Show all** to return. Click the **Modules** heading to
+open the Capability Center, choose **Review all needing attention** and
+select a worker. Its explanation includes a suggested next step.
+
+A recovering worker may be waiting for the old instance to exit. Check
+for a retirement alert after two minutes. Repeated restart requests can
+make diagnosis harder. STOP and the normal module controls still apply.
+
+The [release notes](releases/v1.17.8.md) cover recovery and evidence
+search. The [test guide](../analysis/validation-1.17.8/README.md) explains
+the optional worker continuity check for long runs.
+
 **1.17.7 homelab update · December 31, 2026**
 
 Check **Angerona pace** at the bottom of the dashboard when a routine

@@ -21,6 +21,7 @@ from angerona.core.operational_slo import (
     write_soak_report,
 )
 from angerona.core.runtime_metrics import validate_metrics
+from angerona.core.module_continuity import COUNTERS, STATES, complete
 
 ROOT = Path(__file__).resolve().parents[1]
 _MAX_METRICS_BYTES = 64 * 1024
@@ -79,10 +80,56 @@ class _ContinuityError(ValueError):
 class _MetricsContinuity:
     """Keep one validated snapshot's comparison fields in memory only."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, require_modules: bool = False) -> None:
         self.sampled_at: float | None = None
         self.gui: bool | None = None
         self.drops: dict[str, int] = {}
+        self.require_modules = require_modules
+        self.module_samples = 0
+        self.module_baseline: dict | None = None
+        self.module_previous: dict | None = None
+        self.module_peaks = dict.fromkeys(STATES, 0)
+        self.module_issues: set[str] = set()
+
+    def _observe_modules(self, row: dict | None) -> None:
+        if row is None:
+            self.module_issues.add("Worker observations unavailable")
+        else:
+            self.module_samples += 1
+            if not complete(row):
+                self.module_issues.add("Incomplete worker readiness")
+            if self.module_previous is not None:
+                for key in COUNTERS:
+                    if row[key] < self.module_previous[key]:
+                        self.module_issues.add("Worker counters regressed")
+                    elif row[key] > self.module_previous[key]:
+                        self.module_issues.add({
+                            "incomplete_observations": "Worker readiness gap",
+                            "roster_changes": "Active workers or generations changed",
+                            "overflow_changes": "Worker event cursor overflow changed",
+                            "crash_changes": "Worker crash counter changed",
+                        }[key])
+                if (sum(row[k] for k in ("ready", "degraded")) !=
+                        sum(self.module_previous[k] for k in ("ready", "degraded"))):
+                    self.module_issues.add("Live worker count changed")
+            for key in STATES:
+                self.module_peaks[key] = max(self.module_peaks[key], row[key])
+            self.module_baseline = self.module_baseline or row
+            self.module_previous = row
+        if self.require_modules and self.module_issues:
+            raise _ContinuityError("required module continuity unavailable or interrupted")
+
+    def module_report(self) -> dict:
+        first, last = self.module_baseline, self.module_previous
+        return {
+            "required": self.require_modules,
+            "observations": self.module_samples,
+            "issues": sorted(self.module_issues),
+            "peak_counts": dict(self.module_peaks) if last else None,
+            "last_counts": {key: last[key] for key in STATES} if last else None,
+            "counter_deltas": {key: last[key] - first[key] for key in COUNTERS}
+            if first and last else None,
+        }
 
     def observe(self, metrics: Mapping[str, Any]) -> None:
         # A snapshot can still pass the freshness check twice at 15s or 30s
@@ -95,6 +142,7 @@ class _MetricsContinuity:
                 raise _ContinuityError("runtime metric coverage changed")
             if any(count < self.drops[name] for name, count in drops.items()):
                 raise _ContinuityError("runtime queue drop counter reset")
+        self._observe_modules(metrics.get("module_health"))
         self.sampled_at = metrics["sampled_at"]
         self.gui = metrics["gui_applicable"]
         self.drops = drops
@@ -175,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
                                  help="Production diagnostics/runtime-metrics-PID.json; enable ANGERONA_RUNTIME_METRICS=1")
     metrics_options.add_argument("--engine-metrics", action="store_true",
                                  help="Read authenticated live metrics from the detached protection engine")
+    parser.add_argument("--require-module-continuity", action="store_true",
+                        help="For long runs, fail on worker gaps, generation changes or cursor overflow")
     parser.add_argument("--duration-seconds", type=int)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
@@ -184,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
     continuous = profile.name != "smoke"
+    if args.require_module_continuity and not continuous:
+        parser.error("--require-module-continuity requires an 8h, 24h, 7d or 30d profile")
     if continuous and args.pid is None:
         parser.error("--pid is required for long-duration profiles")
     if continuous and args.metrics_json is None and not args.engine_metrics:
@@ -208,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
     evidence = SoakEvidence(budget, max_samples=profile.expected_samples)
-    continuity = _MetricsContinuity() if continuous else None
+    continuity = _MetricsContinuity(require_modules=args.require_module_continuity) if continuous else None
     samples_per_hour = int(3600 / profile.sample_interval_seconds)
     completed = False
     interrupted = False
@@ -223,6 +275,13 @@ def main(argv: list[str] | None = None) -> int:
             interrupted=interrupted,
         )
         report["budgets"] = asdict(budget)
+        if continuity is not None:
+            report["module_continuity"] = continuity.module_report()
+            report["limitations"].append(
+                "Module continuity covers enabled, unheld workers at observation times. "
+                "A completed cycle does not prove detection coverage. "
+                "Worker gaps affect the gate only with --require-module-continuity."
+            )
         report["metric_coverage"] = {
             "process_resources": result.sample_count > 0,
             "process_tree": True,

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.17.8 — Module recovery, health review and evidence search (2026-12-31)
+
+- Add **Review** to the Modules panel and show causes and next steps in
+  the Capability Center. Keep overdue workers visible even with a high
+  last-reported health score.
+- Keep one pending replacement per retiring worker, report prolonged
+  retirement, and verify sustained progress before clearing restart debt.
+- Count malformed evidence separately, bound ingestion batches, roll back
+  failed transactions and page search results on a consistent snapshot.
+- Add aggregate worker measurements to Core runtime metrics. Long tests
+  can require stable worker generations and record gaps between readings.
+- See the [operator guide](docs/releases/v1.17.8.md) and
+  [validation evidence](analysis/validation-1.17.8/README.md).
+
 ## 1.17.7 — Adaptive pacing and continuous stability checks (2026-12-31)
 
 - Show the cause of routine slowdowns and recovery in the dashboard footer.

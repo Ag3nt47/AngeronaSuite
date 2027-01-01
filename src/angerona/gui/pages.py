@@ -2381,7 +2381,15 @@ class _ModuleEnableAllJob:
                     else "Finished reviewing all modules.", done=True)
 
 
-_ATTENTION_STATES = ("held", "not running", "overdue", "degraded", "evidence loss", "health unknown")
+_ATTENTION_STATES = {
+    "held": "Check the policy or setup requirement before requesting a start.",
+    "not running": "Inspect recent events and dependencies before considering a restart.",
+    "overdue": "The worker missed its check-in. Wait for a fresh cycle before relying on coverage.",
+    "recovering": "A restart is in progress. Wait for a fresh cycle before requesting another restart.",
+    "degraded": "Review the health evidence and check which observations are missing.",
+    "evidence loss": "Check the event history for gaps. A new cycle cannot restore lost evidence.",
+    "health unknown": "Refresh the status and inspect recent events if the health report stays unavailable.",
+}
 
 
 def _live_module_health(module) -> tuple[str, int, str]:
@@ -2415,23 +2423,53 @@ def _module_review_state(module, policy: str, operational: dict, now: float) -> 
     if policy != "enabled":
         return policy
     status = operational["status"]
-    if operational["health_state"] == "unknown":
+    if operational["health_state"] == "unknown" or type(operational["health"]) is not int:
         return "health unknown"
-    if status not in {"running", "restarting"} or not operational["thread_alive"]:
+    if status == "restarting" or operational.get("restart_pending"):
+        return "recovering"
+    if status == "starting":
+        return "starting"
+    if status != "running" or not operational["thread_alive"]:
         return "not running"
     # Match BaseModule's existing cadence-aware watchdog deadline. Long sleeps
     # and pauses can extend it. Never poll the collector to find out its age.
-    deadline = getattr(module, "_watchdog_deadline_at", 0.0)
-    if (getattr(module, "watchdog_liveness_enabled", False)
-            and type(deadline) in (float, int) and 0 < deadline < now):
+    missed = operational.get("watchdog_deadline_missed")
+    if missed is None:
+        deadline = getattr(module, "_watchdog_deadline_at", 0.0)
+        missed = (getattr(module, "watchdog_liveness_enabled", False)
+                  and type(deadline) in (float, int) and 0 < deadline < now)
+    if missed:
         return "overdue"
     if operational["health_state"] != "ok" or operational["health"] < 100:
         return "degraded"
     if operational["event_overflow_count"]:
         return "evidence loss"
-    if status == "restarting" or not operational["first_cycle_complete"]:
+    if not operational["first_cycle_complete"]:
         return "starting"
     return "running"
+
+
+def _module_review_details(module, review: str, operational: dict, policy_reason: str) -> str:
+    """Explain a row using existing scalar readings only, without probing a worker."""
+    lines = [f"Needs attention — {review}. {_ATTENTION_STATES[review]}"]
+    if review == "held":
+        lines.append(policy_reason)
+    elif review == "not running":
+        if operational["status"] == "running":
+            lines.append("The worker reported running, but no live thread was observed.")
+        else:
+            lines.append(f"Last worker status — {operational['status']}.")
+    if review not in {"held", "health unknown"}:
+        if operational["health"] < 100:
+            # BaseModule stores a bounded plain string. Never invoke a custom
+            # descriptor or format arbitrary objects on the display thread.
+            note = getattr(module, "__dict__", {}).get("health_note")
+            if type(note) is str and note:
+                text = " ".join(note[:240].split())
+                lines.append(f"Last health note — {text}" + ("…" if len(note) > 240 else ""))
+        if operational["event_overflow_count"]:
+            lines.append(f"Recorded event overflows — {operational['event_overflow_count']}.")
+    return "\n".join(lines)
 
 
 class ModulesStatusWindow(QDialog):
@@ -2495,7 +2533,7 @@ class ModulesStatusWindow(QDialog):
         self.status_filter.setAccessibleName("Module status")
         self.status_filter.addItems(
             ["All status", "running", "offline", "stopped", "unavailable", "error", "restarting", "off", "held",
-             "Needs attention"]
+             "Needs attention", *(state for state in _ATTENTION_STATES if state != "held")]
         )
         self.status_filter.currentIndexChanged.connect(self._refresh)
         filters.addWidget(self.status_filter)
@@ -2516,7 +2554,8 @@ class ModulesStatusWindow(QDialog):
         )
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         # Reserve space for the warning icon alongside the longest status.
-        status_width = (self.table.fontMetrics().horizontalAdvance("unavailable")
+        status_width = (max(self.table.fontMetrics().horizontalAdvance(text)
+                            for text in ("unavailable", "evidence loss"))
                         + self.style().pixelMetric(QStyle.PM_SmallIconSize) + 28)
         self.table.setColumnWidth(1, max(124, status_width))
         self.table.setColumnWidth(2, 88)
@@ -2534,6 +2573,13 @@ class ModulesStatusWindow(QDialog):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         root.addWidget(self.table)
+        self.review_details = QPlainTextEdit()
+        self.review_details.setReadOnly(True)
+        self.review_details.setAccessibleName("Selected module issue and suggested next step")
+        self.review_details.setMaximumHeight(self.review_details.fontMetrics().lineSpacing() * 4 + 24)
+        self.review_details.hide()
+        root.addWidget(self.review_details)
+        self.table.currentCellChanged.connect(self._show_review_details)
 
         self.bulk_status = QLabel(
             "Start eligible modules with current settings. Chill, integrity holds and separate consent stay in force."
@@ -2612,6 +2658,23 @@ class ModulesStatusWindow(QDialog):
         if self.table.rowCount():
             self.table.setCurrentCell(0, 0)
             self.table.setFocus()
+
+    def _show_review_details(self, *_args) -> None:
+        # Sorting and removal can change the current row during reconciliation.
+        # Only use a finished presentation and its exact registered module.
+        if self._last_snapshot is None:
+            return
+        row = self.table.currentRow()
+        module = self._displayed_module(row)
+        detail = ""
+        if module is not None:
+            name = self.table.item(row, 0).data(Qt.UserRole)
+            _, _, _, _, reason, review, _ = self._last_snapshot[name]
+            if review in _ATTENTION_STATES:
+                detail = f"{name} · {reason}"
+        if detail != self.review_details.toPlainText():
+            self.review_details.setPlainText(detail)
+            self.review_details.setVisible(bool(detail))
 
     def _open_current_cell(self) -> None:
         if self.table.currentRow() >= 0:
@@ -2701,6 +2764,9 @@ class ModulesStatusWindow(QDialog):
             if status_filter == "Needs attention":
                 if review not in _ATTENTION_STATES:
                     continue
+            elif status_filter in _ATTENTION_STATES:
+                if review != status_filter:
+                    continue
             elif status_filter != "All status" and display_status != status_filter:
                 continue
             contract = _capability_summary(mod)
@@ -2732,9 +2798,7 @@ class ModulesStatusWindow(QDialog):
             native += contract.get("metadata_level") == "native"
             sub_full_assurance += assurance.score < 100
             if review in _ATTENTION_STATES:
-                reason = f"Needs attention — {review}. {reason}"
-            if display_status == "offline":
-                reason += " The worker reported running, but no live thread was observed."
+                reason = _module_review_details(mod, review, operational, reason)
             fields = (
                 str(contract.get("mode", "legacy")),
                 ", ".join(contract.get("supported_platforms", ())),
@@ -2807,7 +2871,10 @@ class ModulesStatusWindow(QDialog):
                     name_item.setToolTip(_table_text_tooltip(name))
                     table.setItem(row, 0, name_item)
                 _, (status, health, state), assurance, display_status, reason, review, fields = values
-                st_item = QTableWidgetItem(display_status)
+                # A live thread may still be overdue or have evidence gaps.
+                # Preserve the underlying worker status for filtering and counts.
+                label = review if review in {"overdue", "evidence loss"} else display_status
+                st_item = QTableWidgetItem(label)
                 if review in _ATTENTION_STATES:
                     st_item.setIcon(warning)
                 color = STATUS_COLOR.get(display_status, "#e5e7eb")
@@ -2820,10 +2887,12 @@ class ModulesStatusWindow(QDialog):
                 st_item.setForeground(QColor(color))
                 report = _worker_report(status, health, state)
                 st_item.setToolTip(_table_text_tooltip(f"{reason}\n{report}"))
-                st_item.setData(Qt.AccessibleDescriptionRole, reason)
+                st_item.setData(Qt.AccessibleDescriptionRole, f"{reason}\n{report}")
                 table.setItem(row, 1, st_item)
-                h_item = _PercentTableItem(health if display_status == "running" else None)
-                h_item.setForeground(QColor(HEALTH_COLOR.get(state, color) if display_status == "running" else color))
+                current = display_status == "running" and review != "overdue"
+                h_item = _PercentTableItem(health if current else None)
+                health_color = HEALTH_COLOR.get(state, color) if current and state != "ok" else color
+                h_item.setForeground(QColor(health_color))
                 h_item.setToolTip(st_item.toolTip())
                 table.setItem(row, 2, h_item)
                 assurance_item = _PercentTableItem(assurance.score)
@@ -2841,6 +2910,7 @@ class ModulesStatusWindow(QDialog):
         finally:
             table.setSortingEnabled(sorting)
             table.setUpdatesEnabled(updates)
+        self._show_review_details()
 
     def _displayed_module(self, row):
         item = self.table.item(row, 0) if row >= 0 else None
@@ -4006,7 +4076,13 @@ class ModulesPanel(_MinimizableDashboardFrame):
         self._title.clicked.connect(self._open_overview)
         title_row = QHBoxLayout()
         title_row.addWidget(self._title, 1)
+        self._review_button = QPushButton("Review 0")
+        self._review_button.setCheckable(True)
+        self._review_button.setStyleSheet("padding-left: 4px; padding-right: 4px;")
+        self._review_button.toggled.connect(self._filter_attention)
+        title_row.addWidget(self._review_button)
         self._columns_button = QPushButton("Columns")
+        self._columns_button.setStyleSheet("padding-left: 4px; padding-right: 4px;")
         self._columns_button.setCheckable(True)
         self._columns_button.setToolTip(
             "Show category, capability mode and implementation version. "
@@ -4081,6 +4157,7 @@ class ModulesPanel(_MinimizableDashboardFrame):
             shortcut.activated.connect(self._open_selected_module)
         body.addWidget(self.table)
         self._rendered_rows = None
+        self._projected_rows = {}
         self._refresh_items = []
         self._refresh_rows = {}
         self._refresh_index = 0
@@ -4171,7 +4248,34 @@ class ModulesPanel(_MinimizableDashboardFrame):
             name: self._project_module_row(name, mod)
             for name, mod in self._sorted_items()
         }
-        self._render_rows(rows)
+        self._show_projection(rows)
+
+    def _filter_attention(self, _checked: bool) -> None:
+        # Reuse the last complete search/mode result. A policy write invalidates
+        # that view, in which case reproject in the normal bounded batches.
+        if self._rendered_rows is None or any(
+            id(self.manager.modules.get(name)) != identity
+            for name, (identity, _, _) in self._projected_rows.items()
+        ):
+            self.refresh_incremental()
+        else:
+            self._show_projection(self._projected_rows)
+
+    def _show_projection(self, rows) -> None:
+        self._projected_rows = rows
+        only_issues = self._review_button.isChecked()
+        count = sum(review in _ATTENTION_STATES for _, review, _ in rows.values())
+        caption = "Show all" if only_issues else f"Review {count}"
+        action = "Show all matching modules." if only_issues else "Show only modules needing attention."
+        tip = f"{count} of {len(rows)} modules matching the search and mode need attention. {action}"
+        if self._review_button.text() != caption:
+            self._review_button.setText(caption)
+        if self._review_button.toolTip() != tip:
+            self._review_button.setToolTip(tip)
+            self._review_button.setAccessibleName(tip)
+        self._review_button.setEnabled(only_issues or count > 0)
+        self._render_rows({name: values for name, (_, review, values) in rows.items()
+                           if not only_issues or review in _ATTENTION_STATES})
 
     def _project_module_row(self, name, mod):
         usage_reader = getattr(self.manager, "module_usage", None)
@@ -4191,21 +4295,30 @@ class ModulesPanel(_MinimizableDashboardFrame):
         assurance = _module_assurance(self.manager, mod, operational, enabled=enabled)
         contract = _capability_summary(mod)
         display_status = _module_display_status(policy, operational)
-        if health_state == "unknown":
-            display_color = HEALTH_COLOR["off" if policy == "off" else "failed"]
-            status_note = f"{reason}\n{_worker_report(status, health, health_state)}"
-        elif display_status == "offline":
-            display_color = HEALTH_COLOR["failed"]
-            status_note = f"{reason}\nThe worker reported running, but no live thread was observed."
-        elif policy == "enabled":
-            if status == "running":
+        review = _module_review_state(mod, policy, operational, time.monotonic())
+        display_color = HEALTH_COLOR.get(health_state, "#e5e7eb")
+        status_note = reason
+        if review in _ATTENTION_STATES:
+            if review in {"overdue", "recovering", "evidence loss"}:
+                display_status = review
+            elif review == "degraded":
                 display_status = f"{status} {health}%"
-            display_color = HEALTH_COLOR.get(health_state, "#e5e7eb")
-            status_note = reason
+            if review in {"health unknown", "not running"}:
+                display_color = HEALTH_COLOR["failed"]
+            elif review == "held" or health_state == "ok":
+                display_color = HEALTH_COLOR["degraded"]
+            status_note = _module_review_details(mod, review, operational, reason)
+            status_note += f"\n{_worker_report(status, health, health_state)}"
+        elif policy == "off":
+            display_color = HEALTH_COLOR["off"]
+            status_note += f"\n{_worker_report(status, health, health_state)}"
+        elif review == "starting":
+            display_status = "starting"
+            display_color = STATUS_COLOR.get("starting", "#9ca3af")
+            status_note += "\nWaiting for the first completed cycle."
         else:
-            display_color = HEALTH_COLOR["off" if policy == "off" else "degraded"]
-            status_note = f"{reason}\n{_worker_report(status, health, health_state)}"
-        return (
+            display_status = f"{status} {health}%"
+        return id(mod), review, (
             enabled,
             f"{_avatar(mod.category)}  {mod.name}",
             display_status,
@@ -4287,6 +4400,8 @@ class ModulesPanel(_MinimizableDashboardFrame):
                     if table.item(row, column).toolTip() != full_text:
                         table.item(row, column).setToolTip(full_text)
                 status_item = table.item(row, 2)
+                if status_item.data(Qt.AccessibleDescriptionRole) != status_note:
+                    status_item.setData(Qt.AccessibleDescriptionRole, status_note)
                 status_color = QColor(color)
                 if status_item.foreground().color() != status_color:
                     status_item.setForeground(status_color)
@@ -4348,7 +4463,7 @@ class ModulesPanel(_MinimizableDashboardFrame):
                         return
                     rows = self._refresh_rows
                     self._cancel_refresh()
-                    self._render_rows(rows)
+                    self._show_projection(rows)
                     return
                 name, mod = self._refresh_items[self._refresh_index]
                 # Discovery/removal during a batch cannot publish departed rows.
@@ -5473,11 +5588,20 @@ class ModuleInspector(QDialog):
         note = f" · {health_note}" if health_note else ""
         if policy == "enabled" and status == "running" and operational.get("thread_alive") is False:
             color = HEALTH_COLOR["failed"]
-            self.status_lbl.setText(
-                f"Worker — offline · no live thread observed · last reported health {health_value}%{note}"
-            )
+            worker = f"Worker — offline · no live thread observed · last reported health {health_value}%{note}"
         else:
-            self.status_lbl.setText(f"Worker — {status} · health {health_value}%{note}")
+            worker = f"Worker — {status} · health {health_value}%{note}"
+        if _SCALAR_OPERATIONAL_FIELDS.issubset(operational) and "watchdog_deadline_missed" in operational:
+            review = _module_review_state(self.module, policy, operational, time.monotonic())
+            if review in _ATTENTION_STATES:
+                if review == "recovering" and operational.get("restart_pending"):
+                    advice = "A replacement is queued. Wait for the previous worker to exit."
+                else:
+                    advice = _ATTENTION_STATES[review]
+                if color == HEALTH_COLOR["ok"]:
+                    color = HEALTH_COLOR["degraded"]
+                worker += f"\nNeeds attention — {review}. {advice}"
+        self.status_lbl.setText(worker)
         self.status_lbl.setStyleSheet(f"color:{color};")
         self.policy_lbl.setText(f"Effective policy — {policy.title()}. {reason}")
         self.policy_lbl.setStyleSheet(

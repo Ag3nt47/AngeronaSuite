@@ -25,7 +25,7 @@ def runtime_evidence(module) -> dict | None:
     if snapshot is None:
         return None
     fields = (
-        "status", "health", "health_state", "health_note", "thread_alive",
+        "status", "health", "health_state", "health_note", "thread_alive", "restart_pending",
         "lifecycle_generation", "first_cycle_complete", "cycle_count",
         "last_cycle_age_seconds", "watchdog_deadline_missed", "event_overflow_count",
     )

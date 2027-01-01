@@ -223,11 +223,6 @@ def _run_headless_graph(*, resources, high_water_provider, runtime_control, forc
     from angerona.core.eventbus import Severity
     alert_retention = resources.retention = AlertRetentionWorker(config.data_dir, RetentionPolicy.from_config(config))
     alert_retention.start()
-    from angerona.core.runtime_metrics import MetricsPublisher, RuntimeMetrics
-    runtime_metrics = RuntimeMetrics(gui=False, recorder=recorder_worker, retention=alert_retention)
-    if os.environ.get("ANGERONA_RUNTIME_METRICS") == "1":
-        publisher = resources.metrics_publisher = MetricsPublisher(runtime_metrics, config.data_dir)
-        publisher.start()
 
     def _retain_alert(event):
         if event.severity >= Severity.MEDIUM:
@@ -256,6 +251,13 @@ def _run_headless_graph(*, resources, high_water_provider, runtime_control, forc
         recorder=storage,
         high_water_provider=high_water_provider,
     )
+    from angerona.core.runtime_metrics import MetricsPublisher, RuntimeMetrics
+    runtime_metrics = RuntimeMetrics(gui=False, recorder=recorder_worker,
+                                     retention=alert_retention, manager=manager)
+    if os.environ.get("ANGERONA_RUNTIME_METRICS") == "1":
+        publisher = resources.metrics_publisher = MetricsPublisher(runtime_metrics, config.data_dir)
+        publisher.start()
+
     manager.flow_recorder_status = getattr(recorder_worker, "flow_snapshot", None)
     from angerona.core.recorder_integrity_runtime import RecorderIntegrityRuntime
     integrity = resources.recorder_integrity = RecorderIntegrityRuntime(config, bus, high_water_provider)
