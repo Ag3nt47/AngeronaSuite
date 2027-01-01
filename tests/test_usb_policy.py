@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
+from angerona.core import usb_policy
 from angerona.core.eventbus import EventBus, Severity
 from angerona.core.usb_policy import (
     UsbApprovalPolicy,
@@ -82,15 +84,22 @@ def test_usb_pin_confirmation_failure_never_calls_protected_writer() -> None:
     assert writes == []
 
 
-def test_usb_approval_views_and_decisions_never_expose_pin() -> None:
-    policy = UsbApprovalPolicy(pin_loader=lambda: "987654")
-    request = policy.request("/media/usb", autorun_present=False)
-    decision = policy.verify(request.approval_id, "987654")
+def test_usb_approval_views_and_decisions_never_expose_pin(monkeypatch) -> None:
+    # The real timestamp 1798765447 contained the fixture PIN. Control both
+    # variable public fields so we can keep checking the entire payload.
+    monkeypatch.setattr(usb_policy, "secrets", SimpleNamespace(token_urlsafe=lambda _: "fixture-approval"))
+    configured = "987654"
+    for presented, approved in ((configured, True), ("123456", False)):
+        policy = UsbApprovalPolicy(pin_loader=lambda: configured, clock=_Clock())
+        request = policy.request("/media/usb", autorun_present=False)
+        decision = policy.verify(request.approval_id, presented)
+        assert decision.approved is approved
 
-    serialized = repr(request.event_details()) + repr(decision.event_details())
-    assert "987654" not in serialized
-    assert request.event_details()["raw_device_access_blocked"] is False
-    assert decision.event_details()["scope"] == "angerona-workflows-only"
+        serialized = repr(request.event_details()) + repr(decision.event_details())
+        assert configured not in serialized
+        assert presented not in serialized
+        assert request.event_details()["raw_device_access_blocked"] is False
+        assert decision.event_details()["scope"] == "angerona-workflows-only"
 
 
 def test_live_usb_scan_authorization_tracks_exact_mount_state(tmp_path) -> None:
